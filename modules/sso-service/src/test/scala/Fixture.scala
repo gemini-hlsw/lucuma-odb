@@ -66,6 +66,10 @@ trait Fixture { self: CatsEffectSuite =>
       )
     )
 
+  // An API key in the old `<id>.<secret>` format, which is revoked.
+  lazy val LegacyKey: String =
+    "10d.3b9e2adc5bffdac72f487a2760061bcfebc44037b69f2085c9a1ba10aa5d2d338421fc0d79f45cfd07666617ac4e2c89"
+
   def expectLoggedInAsPi(p: OrcidPerson, u: User): IO[Unit] =
     u match {
       case StandardUser(_, Pi(_), Nil, OrcidProfile(_, UserProfile(Some(first), Some(last), None, email))) =>

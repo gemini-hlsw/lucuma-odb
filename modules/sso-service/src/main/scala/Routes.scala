@@ -3,6 +3,7 @@
 
 package lucuma.sso.service
 
+import cats.data.Validated
 import cats.effect.*
 import cats.implicits.*
 import lucuma.common.config.Environment
@@ -47,6 +48,8 @@ object Routes {
   // Keeps printable ASCII only, so an attacker-controlled value cannot forge or reshape log lines.
   def loggable(s: String): String =
     s.filter(c => c >= ' ' && c <= '~').take(200)
+
+  val InvalidRole: String = "Invalid role id."
 
   // This is the main event. Here are the routes we're serving.
   def apply[F[_]: Async: Logger: Tracer](
@@ -100,9 +103,9 @@ object Routes {
     // Some parameter matchers. The parameter names are NOT arbitrary! They are requied by ORCID.
     object OrcidCode   extends QueryParamDecoderMatcher[String]("code")
     object RedirectUri extends QueryParamDecoderMatcher[String]("state")
-    object OrcidState  extends QueryParamDecoderMatcher[String]("state")
-    object Key         extends QueryParamDecoderMatcher[ApiKey]("key")
-    object Role        extends QueryParamDecoderMatcher[StandardRole.Id]("role")
+    object OrcidState  extends ValidatingQueryParamDecoderMatcher[LoginState]("state")
+    object Key         extends ValidatingQueryParamDecoderMatcher[ApiKey]("key")
+    object Role        extends ValidatingQueryParamDecoderMatcher[StandardRole.Id]("role")
 
     // Complete authentication stage 2, after the login state is verified. Insert/update a standard
     // user, set a refresh token, and redirect to wherever the user asked to go in Stage 1.
@@ -129,7 +132,7 @@ object Routes {
                       case None => Async[F].raiseError(RuntimeException(s"Unpossible: promoteGuestUser returned a non-standard token for $existing"))
                 }
             }
-          cookie   <- cookies.sessionCookie(token)
+          cookie    = cookies.sessionCookie(token)
           res      <- Found(Location(redir))
         } yield res.addCookie(cookie)
       } .recoverWith:
@@ -158,7 +161,7 @@ object Routes {
               _   <- traceUser(user)
               jwt <- jwtWriter.newJwt(user)
               res <- Created(jwt)
-              coo <- cookies.sessionCookie(token)
+              coo  = cookies.sessionCookie(token)
             } yield res.addCookie(coo)
           }
         }
@@ -167,7 +170,7 @@ object Routes {
       // TODO: If it's a guest user, delete that user.
       case r@(POST -> Root / "api" / "v1" / "logout") =>
         cookies.findSessionToken(r).flatMap:
-          case None      => Ok("Logged out.").flatMap(cookies.removeCookie)
+          case None      => Ok("Logged out.").map(cookies.removeCookie)
           case Some(tok) =>
             dbPool.use: db =>
               for {
@@ -175,12 +178,14 @@ object Routes {
                 _   <- ou.traverse_(traceUser(_))
                 _   <- db.deleteSessionToken(tok)
                 res <- Ok("Logged out.")
-                out <- cookies.removeCookie(res)
-              } yield out
+              } yield cookies.removeCookie(res)
 
       // Start a new session wih the same user, but a different role. On success we replace the
       // session cookie and return a new JWT.
-      case r@(GET -> Root / "auth" / "v1" / "set-role" :? Role(rid)) =>
+      case GET -> Root / "auth" / "v1" / "set-role" :? Role(Validated.Invalid(_)) =>
+        BadRequest(InvalidRole)
+
+      case r@(GET -> Root / "auth" / "v1" / "set-role" :? Role(Validated.Valid(rid))) =>
         cookies.findSessionToken(r).flatMap {
           case None      => Forbidden("Not logged in.")
           case Some(tok) =>
@@ -196,7 +201,7 @@ object Routes {
                       case Some(r) =>
                         for {
                           tok <- db.createStandardUserSessionToken(r.id)
-                          coo <- cookies.sessionCookie(tok)
+                          coo  = cookies.sessionCookie(tok)
                           usr <- db.getStandardUserFromToken(tok)
                           jwt <- jwtWriter.newJwt(usr)
                           res <- Ok(jwt)
@@ -207,7 +212,10 @@ object Routes {
         }
 
       // Create an API key
-      case r@(POST -> Root / "api" / "v1" / "create-api-key" :? Role(rid)) =>
+      case POST -> Root / "api" / "v1" / "create-api-key" :? Role(Validated.Invalid(_)) =>
+        BadRequest(InvalidRole)
+
+      case r@(POST -> Root / "api" / "v1" / "create-api-key" :? Role(Validated.Valid(rid))) =>
         jwtReader.findStandardUser(r).flatMap {
           case None    => Forbidden("Standard user required.")
           case Some(u) =>
@@ -219,8 +227,12 @@ object Routes {
             }
         }
 
+      case GET -> Root / "api" / "v1" / "exchange-api-key" :? Key(Validated.Invalid(failures)) =>
+        val reason = failures.head.details
+        Logger[F].warn(s"Refused API key: $reason") *> BadRequest(reason)
+
       // Exchange an API key for a JWT
-      case r@(GET -> Root / "api" / "v1" / "exchange-api-key" :? Key(apiKey)) =>
+      case r@(GET -> Root / "api" / "v1" / "exchange-api-key" :? Key(Validated.Valid(apiKey))) =>
         jwtReader.findServiceUser(r).flatMap {
           case None     => Forbidden("Service user required.")
           case Some(su) =>
@@ -241,7 +253,7 @@ object Routes {
           // The login nonce goes in a cookie and in the `state` that ORCID passes back to stage 2.
           state  <- LoginState.random[F](redirectUrl)
           uri    <- orcid.authenticationUri(Stage2Uri, Some(state.encode))
-          cookie <- cookies.loginNonceCookie(state.nonce)
+          cookie  = cookies.loginNonceCookie(state.nonce)
           res    <- Found(Location(uri))
         } yield res.addCookie(cookie)
 
@@ -249,23 +261,24 @@ object Routes {
         invalidRedirect(state)
 
       // Authentication Stage 2: The user has returned from ORCID.
-      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& OrcidState(rawState)) =>
-        LoginState.decode(rawState) match {
-          case None                                            => BadRequest("Invalid login state.")
-          case Some(state) if !isValidRedirect(state.redirect) => invalidRedirect(state.redirect.renderString)
-          case Some(state)                                     =>
-            cookies.findLoginNonce(r).flatMap {
-              case Some(nonce) if state.nonceMatches(nonce) =>
-                completeLogin(r, code, state.redirect)
-                  .handleErrorWith(loginFailed)
-                  .flatMap(cookies.removeLoginNonceCookie)
-              case Some(_) =>
-                Logger[F].warn("ORCID login refused: the login state does not match this browser's login nonce.") *>
-                Forbidden(NotStartedInThisBrowser)
-              case None    =>
-                Logger[F].warn(s"ORCID login refused: no login nonce cookie. The login expired (${LoginNonceCookies.MaxAge}), was already used, or stage 1 was not on host $Stage2Host.") *>
-                Forbidden(NotStartedInThisBrowser)
-            }
+      case GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(_) +& OrcidState(Validated.Invalid(failures)) =>
+        BadRequest(failures.head.details)
+
+      case GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(_) +& OrcidState(Validated.Valid(state)) if !isValidRedirect(state.redirect) =>
+        invalidRedirect(state.redirect.renderString)
+
+      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& OrcidState(Validated.Valid(state))) =>
+        cookies.findLoginNonce(r) match {
+          case Some(nonce) if state.nonceMatches(nonce) =>
+            completeLogin(r, code, state.redirect)
+              .handleErrorWith(loginFailed)
+              .map(cookies.removeLoginNonceCookie)
+          case Some(_) =>
+            Logger[F].warn("ORCID login refused: the login state does not match this browser's login nonce.") *>
+            Forbidden(NotStartedInThisBrowser)
+          case None    =>
+            Logger[F].warn(s"ORCID login refused: no login nonce cookie. The login expired (${LoginNonceCookies.MaxAge}), was already used, or stage 1 was not on host $Stage2Host.") *>
+            Forbidden(NotStartedInThisBrowser)
         }
 
     }

@@ -3,9 +3,7 @@
 
 package lucuma.sso.service
 
-import cats.Applicative
 import cats.MonadThrow
-import cats.data.OptionT
 import cats.syntax.all.*
 import org.http4s.HttpDate
 import org.http4s.Request
@@ -20,7 +18,7 @@ import scala.concurrent.duration.*
 trait CookieReader[F[_]] {
 
   /** Find the session cookie in `req`, if any. */
-  def findCookie(req: Request[F]): F[Option[RequestCookie]]
+  def findCookie(req: Request[F]): Option[RequestCookie]
 
   /**
    * Find the session cookie in `req`, if any, and decode it as a SessionToken. If the cookie's content is
@@ -29,7 +27,7 @@ trait CookieReader[F[_]] {
   def findSessionToken(req: Request[F]): F[Option[SessionToken]]
 
   /** Find the session cookie in `req`, if any. */
-  def findCookie(res: Response[F]): F[Option[ResponseCookie]]
+  def findCookie(res: Response[F]): Option[ResponseCookie]
 
   def getCookie(res: Response[F]): F[ResponseCookie]
 
@@ -50,24 +48,23 @@ object CookieReader {
   def apply[F[_]: MonadThrow]: CookieReader[F] =
     new CookieReader[F] {
 
-      def findCookie(req: Request[F]): F[Option[RequestCookie]] =
-        req.cookies.find(_.name == CookieName).pure[F]
+      def findCookie(req: Request[F]): Option[RequestCookie] =
+        req.cookies.find(_.name == CookieName)
 
       def getCookie(res: Response[F]): F[ResponseCookie] =
-        findCookie(res).flatMap(_.toRight(new RuntimeException(s"Missing cookie.")).liftTo[F])
+        findCookie(res).toRight(new RuntimeException(s"Missing cookie.")).liftTo[F]
 
       def findSessionToken(req: Request[F]): F[Option[SessionToken]] =
-        OptionT(findCookie(req)).semiflatMap { c =>
-          Either.catchOnly[IllegalArgumentException](SessionToken(UUID.fromString(c.content))).liftTo[F]
-        } .value
+        findCookie(req).traverse(c => decodeSessionToken(c.content))
 
-      def findCookie(res: Response[F]): F[Option[ResponseCookie]] =
-        res.cookies.find(_.name == CookieName).pure[F]
+      def findCookie(res: Response[F]): Option[ResponseCookie] =
+        res.cookies.find(_.name == CookieName)
 
       def findSessionToken(res: Response[F]): F[Option[SessionToken]] =
-        OptionT(findCookie(res)).semiflatMap { c =>
-          Either.catchOnly[IllegalArgumentException](SessionToken(UUID.fromString(c.content))).liftTo[F]
-        } .value
+        findCookie(res).traverse(c => decodeSessionToken(c.content))
+
+      def decodeSessionToken(content: String): F[SessionToken] =
+        Either.catchOnly[IllegalArgumentException](SessionToken(UUID.fromString(content))).liftTo[F]
 
       def getSessionToken(res: Response[F]): F[SessionToken] =
         findSessionToken(res).flatMap(_.toRight(new RuntimeException(s"Missing or invalid session token.")).liftTo[F])
@@ -78,10 +75,10 @@ object CookieReader {
 trait CookieWriter[F[_]] {
 
   /** Construct a non-expiring session cookie containing the specified token. */
-  def sessionCookie(token: SessionToken): F[ResponseCookie]
+  def sessionCookie(token: SessionToken): ResponseCookie
 
   /** Construct an empty and expired session cookie. */
-  def removeCookie(res: Response[F]): F[Response[F]]
+  def removeCookie(res: Response[F]): Response[F]
 
 }
 
@@ -89,7 +86,7 @@ object CookieWriter {
 
   private[service] val CookieName = CookieReader.CookieName
 
-  def apply[F[_]: Applicative](
+  def apply[F[_]](
     domain: String,
     secure: Boolean,
   ): CookieWriter[F] =
@@ -106,14 +103,14 @@ object CookieWriter {
           path     = Some("/"),
         )
 
-      def sessionCookie(token: SessionToken): F[ResponseCookie] =
+      def sessionCookie(token: SessionToken): ResponseCookie =
         emptyCookie.copy(
           content = token.value.toString(),
           expires = Some(HttpDate.MaxValue),
-        ).pure[F]
+        )
 
-      def removeCookie(res: Response[F]): F[Response[F]] =
-        res.removeCookie(emptyCookie).pure[F]
+      def removeCookie(res: Response[F]): Response[F] =
+        res.removeCookie(emptyCookie)
 
     }
 
@@ -126,13 +123,13 @@ object CookieWriter {
 trait LoginNonceCookies[F[_]] {
 
   /** Construct a short-lived cookie that holds the login nonce. */
-  def loginNonceCookie(nonce: String): F[ResponseCookie]
+  def loginNonceCookie(nonce: String): ResponseCookie
 
   /** Find the login nonce in `req`, if any. */
-  def findLoginNonce(req: Request[F]): F[Option[String]]
+  def findLoginNonce(req: Request[F]): Option[String]
 
   /** Remove the login nonce cookie. */
-  def removeLoginNonceCookie(res: Response[F]): F[Response[F]]
+  def removeLoginNonceCookie(res: Response[F]): Response[F]
 
 }
 
@@ -151,7 +148,7 @@ object LoginNonceCookies {
   /** The cookie name when the cookie is not Secure (local development over http). */
   val InsecureName: String = "lucuma-login-nonce"
 
-  def apply[F[_]: Applicative](secure: Boolean): LoginNonceCookies[F] =
+  def apply[F[_]](secure: Boolean): LoginNonceCookies[F] =
     new LoginNonceCookies[F] {
 
       val name: String =
@@ -169,17 +166,17 @@ object LoginNonceCookies {
           path     = Some("/"),
         )
 
-      def loginNonceCookie(nonce: String): F[ResponseCookie] =
+      def loginNonceCookie(nonce: String): ResponseCookie =
         emptyCookie.copy(
           content = nonce,
           maxAge  = Some(MaxAge.toSeconds),
-        ).pure[F]
+        )
 
-      def findLoginNonce(req: Request[F]): F[Option[String]] =
-        req.cookies.find(_.name == name).map(_.content).pure[F]
+      def findLoginNonce(req: Request[F]): Option[String] =
+        req.cookies.find(_.name == name).map(_.content)
 
-      def removeLoginNonceCookie(res: Response[F]): F[Response[F]] =
-        res.removeCookie(emptyCookie).pure[F]
+      def removeLoginNonceCookie(res: Response[F]): Response[F] =
+        res.removeCookie(emptyCookie)
 
     }
 
@@ -199,16 +196,16 @@ object CookieService {
         val reader = CookieReader[F]
         val writer = CookieWriter[F](domain, secure)
         val nonces = LoginNonceCookies[F](secure)
-        def findCookie(req: Request[F]): F[Option[RequestCookie]] = reader.findCookie(req)
+        def findCookie(req: Request[F]): Option[RequestCookie] = reader.findCookie(req)
         def getCookie(res: Response[F]): F[ResponseCookie] = reader.getCookie(res)
         def findSessionToken(req: Request[F]): F[Option[SessionToken]] = reader.findSessionToken(req)
-        def findCookie(res: Response[F]): F[Option[ResponseCookie]] = reader.findCookie(res)
+        def findCookie(res: Response[F]): Option[ResponseCookie] = reader.findCookie(res)
         def findSessionToken(res: Response[F]): F[Option[SessionToken]] = reader.findSessionToken(res)
-        def sessionCookie(token: SessionToken): F[ResponseCookie] = writer.sessionCookie(token)
+        def sessionCookie(token: SessionToken): ResponseCookie = writer.sessionCookie(token)
         def getSessionToken(res: Response[F]): F[SessionToken] = reader.getSessionToken(res)
-        def removeCookie(res: Response[F]): F[Response[F]] = writer.removeCookie(res)
-        def loginNonceCookie(nonce: String): F[ResponseCookie] = nonces.loginNonceCookie(nonce)
-        def findLoginNonce(req: Request[F]): F[Option[String]] = nonces.findLoginNonce(req)
-        def removeLoginNonceCookie(res: Response[F]): F[Response[F]] = nonces.removeLoginNonceCookie(res)
+        def removeCookie(res: Response[F]): Response[F] = writer.removeCookie(res)
+        def loginNonceCookie(nonce: String): ResponseCookie = nonces.loginNonceCookie(nonce)
+        def findLoginNonce(req: Request[F]): Option[String] = nonces.findLoginNonce(req)
+        def removeLoginNonceCookie(res: Response[F]): Response[F] = nonces.removeLoginNonceCookie(res)
       }
 }

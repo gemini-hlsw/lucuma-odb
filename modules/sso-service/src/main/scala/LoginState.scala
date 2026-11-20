@@ -5,6 +5,8 @@ package lucuma.sso.service
 
 import cats.effect.Sync
 import cats.syntax.all.*
+import org.http4s.ParseFailure
+import org.http4s.QueryParamDecoder
 import org.http4s.Uri
 
 import java.nio.charset.StandardCharsets.US_ASCII
@@ -54,5 +56,8 @@ object LoginState {
       case WirePattern(nonce, redirect) => Uri.fromString(redirect).toOption.map(LoginState(nonce, _))
       case _                            => None
     }
+
+  given QueryParamDecoder[LoginState] =
+    QueryParamDecoder[String].emap(s => decode(s).toRight(ParseFailure("<state>", "Invalid login state.")))
 
 }

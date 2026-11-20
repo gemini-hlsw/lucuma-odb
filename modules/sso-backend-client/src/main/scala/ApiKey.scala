@@ -5,7 +5,7 @@ package lucuma.sso.client
 
 import cats.Order
 import cats.effect.Concurrent
-import cats.implicits.*
+import cats.syntax.all.*
 import eu.timepit.refined.cats.*
 import eu.timepit.refined.types.numeric.PosLong
 import monocle.Prism
@@ -20,14 +20,18 @@ import org.http4s.QueryParamEncoder
 import scala.util.matching.Regex
 
 /**
- * An API key consists of an id (a positive Long) and a cleartext body (a 96-char lowecase hex
- * string). API keys have a canonical string representation `id.body` where `id` is in lowercase
- * hex, for example:
+ * An API key consists of an id (a positive Long) and a cleartext secret (a 64-char lowercase hex
+ * string, which encodes 32 random bytes). API keys have a canonical string representation
+ * `gpp_id_secret` where `id` is in lowercase hex, for example:
  * {{{
- * 10d.3b9e2adc5bffdac72f487a2760061bcfebc44037b69f2085c9a1ba10aa5d2d338421fc0d79f45cfd07666617ac4e2c89
+ * gpp_10d_3b9e2adc5bffdac72f487a2760061bcfebc44037b69f2085c9a1ba10aa5d2d
  * }}}
+ * Keys in the old `id.secret` format (with a 96-char secret) were revoked. `fromString` does not
+ * accept them; use `parse` to get an error message that reports one.
  */
-final case class ApiKey(id: ApiKey.Id, body: String)
+final case class ApiKey(id: ApiKey.Id, body: String):
+  def show: String = s"${ApiKey.Prefix}${id.value.toHexString}_${body}"
+
 object ApiKey {
 
   type Id = PosLong
@@ -45,38 +49,58 @@ object ApiKey {
 
   }
 
+  /** The prefix of every API key. */
+  val Prefix: String = "gpp_"
+
   private val R: Regex =
-    raw"^([0-9a-f]{3,})\.([0-9a-f]{96})$$".r
+    raw"^gpp_([0-9a-f]{3,})_([0-9a-f]{64})$$".r
+
+  private val Legacy: Regex =
+    raw"^[0-9a-f]{3,}\.[0-9a-f]{96}$$".r
+
+  /** The expected format of an API key, for error messages. */
+  val ExpectedFormat: String =
+    s"$Prefix<id>_<secret>, where <id> is lowercase hex and <secret> is 64 lowercase hex characters"
+
+  /**
+   * True if `s` is meant as an API key: it has the API key prefix, or it is in the old `id.secret`
+   * format. A token that is not meant as an API key can be a JWT.
+   */
+  def looksLikeKey(s: String): Boolean =
+    s.startsWith(Prefix) || Legacy.matches(s)
+
+  /**
+   * Parse `s` as an API key or give an error for invalid formats or old keys.
+   */
+  def parse(s: String): Either[String, ApiKey] =
+    if Legacy.matches(s) then Left(SsoClient.RevokedApiKey)
+    else fromString.getOption(s).toRight(SsoClient.MalformedApiKey)
 
   val fromString: Prism[String, ApiKey] =
     Prism[String, ApiKey] {
       case R(sid, body) => Id.fromString.getOption(sid).map(ApiKey(_, body))
       case _            => None
-     } { k =>
-      s"${k.id.value.toHexString}.${k.body}"
-    }
+     } { _.show }
 
-  implicit val OrderApiKey: Order[ApiKey] =
-    Order.by(k => (k.id, k.body))
+  given OrderApiKey: Order[ApiKey] = Order.by(k => (k.id, k.body))
 
-  implicit val OrderingApiKey: Ordering[ApiKey] =
-    OrderApiKey.toOrdering
+  given OrderingApiKey: Ordering[ApiKey] = OrderApiKey.toOrdering
 
-  implicit def entityEncoder[F[_]]: EntityEncoder[F, ApiKey] =
-    EntityEncoder[F, String].contramap(fromString.reverseGet)
+  given entityEncoder[F[_]]: EntityEncoder[F, ApiKey] =
+    EntityEncoder[F, String].contramap(_.show)
 
-  implicit def entityDecoder[F[_]: Concurrent]: EntityDecoder[F, ApiKey] =
-    EntityDecoder.text[F].map(fromString.getOption).flatMapR {
-      case Some(ak) => DecodeResult.success(ak.pure[F])
-      case None     => DecodeResult.failure(Concurrent[F].pure(MalformedMessageBodyFailure("Invalid API Key")))
-    }
+  given entityDecoder[F[_]: Concurrent]: EntityDecoder[F, ApiKey] =
+    EntityDecoder.text[F].flatMapR(parse(_) match 
+      case Right(ak) => DecodeResult.successT(ak)
+      case Left(msg) => DecodeResult.failureT(MalformedMessageBodyFailure(msg))
+    )
 
-  implicit val queryParamDecoder: QueryParamDecoder[ApiKey] =
+  given queryParamDecoder: QueryParamDecoder[ApiKey] =
     QueryParamDecoder[String]
-      .map(fromString.getOption)
-      .emap(_.toRight(ParseFailure("<redacted>", "Invalid API Key")))
+      .map(parse)
+      .emap(_.leftMap(ParseFailure("<redacted>", _)))
 
-  implicit val queryParamEncoder: QueryParamEncoder[ApiKey] =
+  given queryParamEncoder: QueryParamEncoder[ApiKey] =
     QueryParamEncoder[String].contramap(fromString.reverseGet)
 
 }

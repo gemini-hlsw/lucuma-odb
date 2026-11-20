@@ -18,17 +18,13 @@ class CookieServiceSuite extends CatsEffectSuite {
     val cookies = CookieService[IO]("gemini.edu", secure)
 
     test(s"session cookie is HttpOnly (secure = $secure)") {
-      cookies.sessionCookie(token).map { c =>
-        assert(c.httpOnly, "session cookie must be HttpOnly")
-        assertEquals(c.secure, secure)
-      }
+      val c = cookies.sessionCookie(token)
+      assert(c.httpOnly, "session cookie must be HttpOnly")
+      assertEquals(c.secure, secure)
     }
 
     test(s"removal cookie is HttpOnly (secure = $secure)") {
-      for {
-        res <- cookies.removeCookie(Response[IO]())
-        c   <- cookies.getCookie(res)
-      } yield {
+      cookies.getCookie(cookies.removeCookie(Response[IO]())).map { c =>
         assert(c.httpOnly, "removal cookie must be HttpOnly")
         assertEquals(c.secure, secure)
       }
