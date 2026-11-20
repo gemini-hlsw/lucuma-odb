@@ -15,6 +15,7 @@ import org.http4s.ResponseCookie
 import org.http4s.SameSite
 
 import java.util.UUID
+import scala.concurrent.duration.*
 
 trait CookieReader[F[_]] {
 
@@ -118,9 +119,76 @@ object CookieWriter {
 
 }
 
+/**
+ * The login nonce cookie ties the ORCID callback (login stage 2) to the browser that started the
+ * login (stage 1). See `LoginState`.
+ */
+trait LoginNonceCookies[F[_]] {
+
+  /** Construct a short-lived cookie that holds the login nonce. */
+  def loginNonceCookie(nonce: String): F[ResponseCookie]
+
+  /** Find the login nonce in `req`, if any. */
+  def findLoginNonce(req: Request[F]): F[Option[String]]
+
+  /** Remove the login nonce cookie. */
+  def removeLoginNonceCookie(res: Response[F]): F[Response[F]]
+
+}
+
+object LoginNonceCookies {
+
+  /** How long a login can take, from stage 1 to stage 2. A new ORCID user must register first. */
+  val MaxAge: FiniteDuration = 15.minutes
+
+  // The `__Host-` prefix makes the browser refuse the cookie unless it is Secure, host-only and
+  // has `Path=/`, so a different host (a sibling subdomain, for example) cannot set it. Browsers
+  // refuse the prefix on a cookie that is not Secure, so we use it only when `secure` is true.
+
+  /** The cookie name when the cookie is Secure. */
+  val SecureName: String = "__Host-lucuma-login-nonce"
+
+  /** The cookie name when the cookie is not Secure (local development over http). */
+  val InsecureName: String = "lucuma-login-nonce"
+
+  def apply[F[_]: Applicative](secure: Boolean): LoginNonceCookies[F] =
+    new LoginNonceCookies[F] {
+
+      val name: String =
+        if (secure) SecureName else InsecureName
+
+      // Host-only (no Domain) because only SSO reads it. SameSite=Lax and not Strict, because the
+      // browser must send the cookie when ORCID (a different site) redirects back to stage 2.
+      val emptyCookie: ResponseCookie =
+        ResponseCookie(
+          name     = name,
+          content  = "",
+          sameSite = Some(SameSite.Lax),
+          secure   = secure,
+          httpOnly = true,
+          path     = Some("/"),
+        )
+
+      def loginNonceCookie(nonce: String): F[ResponseCookie] =
+        emptyCookie.copy(
+          content = nonce,
+          maxAge  = Some(MaxAge.toSeconds),
+        ).pure[F]
+
+      def findLoginNonce(req: Request[F]): F[Option[String]] =
+        req.cookies.find(_.name == name).map(_.content).pure[F]
+
+      def removeLoginNonceCookie(res: Response[F]): F[Response[F]] =
+        res.removeCookie(emptyCookie).pure[F]
+
+    }
+
+}
+
 trait CookieService[F[_]]
   extends CookieReader[F]
      with CookieWriter[F]
+     with LoginNonceCookies[F]
 
 object CookieService {
     def apply[F[_]: MonadThrow](
@@ -130,6 +198,7 @@ object CookieService {
       new CookieService[F] {
         val reader = CookieReader[F]
         val writer = CookieWriter[F](domain, secure)
+        val nonces = LoginNonceCookies[F](secure)
         def findCookie(req: Request[F]): F[Option[RequestCookie]] = reader.findCookie(req)
         def getCookie(res: Response[F]): F[ResponseCookie] = reader.getCookie(res)
         def findSessionToken(req: Request[F]): F[Option[SessionToken]] = reader.findSessionToken(req)
@@ -138,5 +207,8 @@ object CookieService {
         def sessionCookie(token: SessionToken): F[ResponseCookie] = writer.sessionCookie(token)
         def getSessionToken(res: Response[F]): F[SessionToken] = reader.getSessionToken(res)
         def removeCookie(res: Response[F]): F[Response[F]] = writer.removeCookie(res)
+        def loginNonceCookie(nonce: String): F[ResponseCookie] = nonces.loginNonceCookie(nonce)
+        def findLoginNonce(req: Request[F]): F[Option[String]] = nonces.findLoginNonce(req)
+        def removeLoginNonceCookie(res: Response[F]): F[Response[F]] = nonces.removeLoginNonceCookie(res)
       }
 }

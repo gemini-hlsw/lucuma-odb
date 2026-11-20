@@ -118,6 +118,9 @@ trait SsoSimulator extends TestContainerForAll { self: Suite =>
     val config =
       Config.local(null, None)
         .copy(scheme = Uri.Scheme.https) // no ORCID config since we're faking ORCID
+        // The ORCID callback (stage 2) goes to the public URI, which must be on the same host as
+        // stage 1 (Fixture.SsoRoot), because the login nonce cookie is host-only.
+        .copy(hostname = Fixture.SsoHost)
         .copy(database = DatabaseConnection(
           host     = Host.fromString(container.containerIpAddress).get,
           port     = Port.fromInt(container.mappedPort(POSTGRESQL_PORT)).get,
@@ -161,9 +164,13 @@ trait SsoSimulator extends TestContainerForAll { self: Suite =>
           null // !!!
         ), config.ssoJwtReader, config.ssoJwtWriter)
 
-    /** An Http client that hits an SSO server backed by a simulated ORCID server. */
-    def apply[F[_]: Async: Logger: Console: Network]: Resource[F, (Resource[F, Database[F]], OrcidSimulator[F], Client[F], SsoJwtReader[F], SsoJwtWriter[F])] = {
-      httpRoutes[F].flatMap { case (pool, sim, routes, reader, writer) =>
+    /**
+     * An SSO server backed by a simulated ORCID server. The `F[Client[F]]` makes a new client with
+     * its own empty cookie jar each time it runs, so a test can act as more than one browser
+     * against the same server.
+     */
+    def browsers[F[_]: Async: Logger: Console: Network]: Resource[F, (Resource[F, Database[F]], OrcidSimulator[F], F[Client[F]], SsoJwtReader[F], SsoJwtWriter[F])] =
+      httpRoutes[F].map { case (pool, sim, routes, reader, writer) =>
         val client = Client.fromHttpApp(Router("/" -> routes).orNotFound)
         val clientʹ = Client[F] { req =>
           for {
@@ -172,11 +179,14 @@ trait SsoSimulator extends TestContainerForAll { self: Suite =>
             _   <- Resource.eval(Logger[F].debug(s"""Response(status=${res.status}, headers=${res.headers})"""))
           } yield res
         }
-        Resource.eval(CookieJar.impl[F](PublicSuffixMatcher.default)(clientʹ)).map { client =>
-          (pool, sim, client, reader, writer)
-        }
+        (pool, sim, CookieJar.impl[F](PublicSuffixMatcher.default)(clientʹ), reader, writer)
       }
-    }
+
+    /** An Http client that hits an SSO server backed by a simulated ORCID server. */
+    def apply[F[_]: Async: Logger: Console: Network]: Resource[F, (Resource[F, Database[F]], OrcidSimulator[F], Client[F], SsoJwtReader[F], SsoJwtWriter[F])] =
+      browsers[F].evalMap { case (pool, sim, newBrowser, reader, writer) =>
+        newBrowser.map(client => (pool, sim, client, reader, writer))
+      }
 
   }
 }
