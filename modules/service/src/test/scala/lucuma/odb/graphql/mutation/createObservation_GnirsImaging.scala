@@ -341,7 +341,7 @@ class createObservation_GnirsImaging extends OdbSuite:
   test("create GNIRS imaging rejects a non-imaging explicit acquisition filter"):
     createWithAcquisition("{ explicitFilter: ORDER5 }", "explicitFilter").flatMap: q =>
       expect(pi, q,
-        List("Argument 'input.SET.observingMode.gnirsImaging.acquisition' is invalid: 'explicitFilter' must contain one of: Y, ORDER6, J, ORDER4, H2, K").asLeft)
+        List("Argument 'input.SET.observingMode.gnirsImaging.acquisition' is invalid: 'explicitFilter' must contain one of: Y, ORDER6, J, ORDER4, H2, K, PAH").asLeft)
 
   test("create GNIRS imaging rejects a sky offset without FAINT acquisition type"):
     createWithAcquisition(
