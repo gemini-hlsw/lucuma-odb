@@ -1564,7 +1564,7 @@ class spectroscopyTimeAndCountSuite extends GraphQLSuite:
             mode: {
               flamingos2Spectroscopy: {
                 exposureTimeMode: { timeAndCount: { time: { seconds: 2 }, count: 3, at: { nanometers: 60 } } },
-                filter: Y,
+                filter: J_LOW,
                 fpu: { builtin: LONG_SLIT_1 },
                 disperser: R3000,
                 readMode: FAINT
