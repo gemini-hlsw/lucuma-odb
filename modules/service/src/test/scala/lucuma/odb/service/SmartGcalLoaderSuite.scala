@@ -24,9 +24,9 @@ class SmartGcalLoaderSuite extends OdbSuite:
   private val F2Header: String =
     "Disperser,Filter,Focal Plane Unit,,/=>/,,Calibration Observe,Calibration Filter,Calibration Diffuser,Calibration Lamps,Calibration Shutter,Calibration Exposure Time,Calibration Coadds,Calibration Basecal"
 
-  private val Flat: String      = "None,Y (1.02 um),Imaging (none),,,,6,ND4.0,IR,IR grey body - high,Open,20,1,Day"
-  private val NoFlat: String    = "None,Y (1.02 um),Imaging (none),,,,0,ND4.0,IR,IR grey body - high,Open,20,1,Day"
-  private val Arc: String       = "None,Y (1.02 um),Imaging (none),,,,1,ND2.0,IR,Ar arc,Closed,30,1,Day"
+  private val Flat: String      = "None,J-low (1.15 um),Imaging (none),,,,6,ND4.0,IR,IR grey body - high,Open,20,1,Day"
+  private val NoFlat: String    = "None,J-low (1.15 um),Imaging (none),,,,0,ND4.0,IR,IR grey body - high,Open,20,1,Day"
+  private val Arc: String       = "None,J-low (1.15 um),Imaging (none),,,,1,ND2.0,IR,Ar arc,Closed,30,1,Day"
   private val OtherFlat: String = "None,H (1.65 um),Imaging (none),,,,6,ND4-5,IR,IR grey body - high,Open,3,1,Day"
 
   private val GmosHeader: String =
