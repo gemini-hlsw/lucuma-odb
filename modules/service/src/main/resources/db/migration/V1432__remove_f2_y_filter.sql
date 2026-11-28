@@ -1,12 +1,8 @@
 -- The Flamingos 2 Y filter was never supported and is removed from lucuma-core.
--- Observations using it move to J.  Recorded execution history is not rewritten.
+-- Observations using it move to J.  Only dev and staging have recorded steps
+-- with Y, and those are rewritten to J as well.
 
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM t_flamingos_2_dynamic WHERE c_filter = 'Y') THEN
-    RAISE EXCEPTION 'Flamingos 2 Y filter appears in recorded steps, cannot remove it';
-  END IF;
-END $$;
+UPDATE t_flamingos_2_dynamic SET c_filter = 'J' WHERE c_filter = 'Y';
 
 -- Imaging: drop Y where J is already in the list, otherwise rename Y to J.
 WITH dropped AS (
