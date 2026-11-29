@@ -5,6 +5,7 @@ package lucuma.odb.graphql
 package attachments
 
 import cats.effect.IO
+import cats.effect.Resource
 import cats.syntax.all.*
 import eu.timepit.refined.types.string.NonEmptyString
 import io.circe.Json
@@ -29,7 +30,7 @@ import skunk.syntax.all.*
 
 import java.util.UUID
 
-class attachments extends AttachmentsSuite {
+class attachments extends AttachmentsSuite:
 
   def assertAttachmentsGql(
     user:        User,
@@ -236,6 +237,18 @@ class attachments extends AttachmentsSuite {
              )
     } yield ()
   }
+
+  test("responses forbid caching, including the not found response"):
+    def cacheControl(resp: Resource[IO, Response[IO]]): IO[Option[String]] =
+      resp.use(r => r.body.compile.drain.as(r.headers.headerValue(ci"Cache-Control")))
+    val notFound = server.flatMap(svr => client.run(Request[IO](uri = svr.baseUri / "no-such-path")))
+    for {
+      pid <- createProgramAs(pi)
+      aid <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
+      _   <- cacheControl(getAttachment(pi, aid)).assertEquals("no-store".some)
+      _   <- cacheControl(getPresignedUrl(pi, aid)).assertEquals("no-store".some)
+      _   <- cacheControl(notFound).assertEquals("no-store".some)
+    } yield ()
 
   test("successful insert, download and delete of multiple files") {
     for {
@@ -894,7 +907,7 @@ class attachments extends AttachmentsSuite {
     } yield ()
   }
 
-  test("pi cannot update single attachment metadata: checked") {
+  test("pi cannot update single attachment metadata: checked"):
     for {
       pid  <- createProgramAs(pi)
       aid  <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
@@ -905,9 +918,8 @@ class attachments extends AttachmentsSuite {
                                    List("User cannot set the `checked` property of the attachment.").asLeft
               )
     } yield ()
-  }
 
-  test("staff can update single attachment metadata: checked") {
+  test("staff can update single attachment metadata: checked"):
     for {
       pid  <- createProgramAs(pi)
       aid  <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
@@ -918,9 +930,8 @@ class attachments extends AttachmentsSuite {
                                    (aid, newTa)
               )
     } yield ()
-  }
-
-  test("staff can update checked for all attachments in a program") {
+  
+  test("staff can update checked for all attachments in a program"):
     for {
       pid  <- createProgramAs(pi)
       aid1 <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
@@ -934,9 +945,8 @@ class attachments extends AttachmentsSuite {
                                    (aid2, newTa2)
               )
     } yield ()
-  }
 
-  test("bulk update attachments metadata: by name") {
+  test("bulk update attachments metadata: by name"):
     for {
       pid    <- createProgramAs(pi)
       aid1   <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
@@ -952,9 +962,8 @@ class attachments extends AttachmentsSuite {
                                      (aid2, newTa2)
                 )
     } yield ()
-  }
-
-  test("bulk update attachments metadata: by ids") {
+  
+  test("bulk update attachments metadata: by ids"):
     for {
       pid   <- createProgramAs(pi)
       aid1  <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
@@ -969,9 +978,8 @@ class attachments extends AttachmentsSuite {
                                     (aid3, newTa3)
                )
     } yield ()
-  }
 
-  test("update attachments metadata: by checked") {
+  test("update attachments metadata: by checked"):
     for {
       pid   <- createProgramAs(pi)
       aid1  <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
@@ -990,9 +998,8 @@ class attachments extends AttachmentsSuite {
                                     (aid3, newTa3)
                )
     } yield ()
-  }
-
-  test("update attachments metadata: by decription") {
+  
+  test("update attachments metadata: by decription"):
     for {
       pid   <- createProgramAs(pi)
       aid1  <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
@@ -1007,9 +1014,8 @@ class attachments extends AttachmentsSuite {
                                     (aid3, newTa3)
                )
     } yield ()
-  }
-
-  test("update attachments metadata: by null decription") {
+  
+  test("update attachments metadata: by null decription"):
     for {
       pid   <- createProgramAs(pi)
       aid1  <- insertAttachment(pi, pid, mosMask1B).toAttachmentId
@@ -1022,9 +1028,8 @@ class attachments extends AttachmentsSuite {
                                     (aid1, newTa1)
                )
     } yield ()
-  }
-
-  test("update attachments metadata: by attachment type") {
+  
+  test("update attachments metadata: by attachment type"):
     for {
       pid   <- createProgramAs(pi)
       aid1  <- insertAttachment(pi, pid, mosMask1B).toAttachmentId
@@ -1039,9 +1044,8 @@ class attachments extends AttachmentsSuite {
                                     (aid2, newTa2)
                )
     } yield ()
-  }
 
-  test("update attachments metadata: no matches") {
+  test("update attachments metadata: no matches"):
     for {
       pid   <- createProgramAs(pi)
       aid1  <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
@@ -1050,7 +1054,6 @@ class attachments extends AttachmentsSuite {
                                     SET = """{ description: "Found" }"""
                )
     } yield ()
-  }
 
   List(mosMask1A, mosMask1Lower, engMask, svMask, gppMask, gppMaskLower).foreach: ta =>
     test(s"mask name of '${ta.fileName}' is '${ta.maskName.orEmpty}'"):
@@ -1149,4 +1152,3 @@ class attachments extends AttachmentsSuite {
              )
     } yield ()
 
-}
