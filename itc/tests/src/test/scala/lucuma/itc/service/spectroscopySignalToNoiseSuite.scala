@@ -830,7 +830,7 @@ class spectroscopySignalToNoiseSuite extends GraphQLSuite:
             mode: {
               flamingos2Spectroscopy: {
                 exposureTimeMode: { signalToNoise: { value: 2, at: { nanometers: 60 } } },
-                filter: Y,
+                filter: J_LOW,
                 fpu: { builtin: LONG_SLIT_1 },
                 disperser: R3000,
                 readMode: FAINT

@@ -216,6 +216,7 @@ echo "🍏 Starting service to test migrations..."
 # We need these environment variables, for the most part they are not used
 export DATABASE_URL="postgres://$PG_USER:$PGPASSWORD@$PG_HOST:5432/$PG_DATABASE"
 export PORT=8080
+export ODB_ENVIRONMENT="local"
 export ODB_ITC_ROOT="http://localhost:9090"
 export ODB_SSO_ROOT="http://localhost:9091"
 export ODB_SSO_PUBLIC_KEY="-----BEGIN PGP PUBLIC KEY BLOCK-----
