@@ -212,6 +212,19 @@ class calibrations_gmosSpecPhotDaytimeArc
       assertEquals(queued, "pending")
       assertEquals(after, ObservationWorkflowState.Inactive)
 
+  test("a started daytime arc is not queued when its standard is deactivated"):
+    for
+      (pid, _, spec, arc) <- setup
+      vid                 <- recordVisitAs(serviceUser, arc)
+      _                   <- addSequenceEventAs(serviceUser, vid, SequenceCommand.Start)
+      _                   <- runProgramObscalc(pid)
+      before              <- queryWorkflowState(arc)
+      _                   <- setObservationWorkflowState(pi, spec, ObservationWorkflowState.Inactive)
+      queued              <- obscalcStateOf(arc)
+    yield
+      assertEquals(before, ObservationWorkflowState.Ongoing)
+      assertEquals(queued, "ready")
+
   private def obscalcStateOf(oid: Observation.Id): IO[String] =
     session.use(
       _.unique(sql"""

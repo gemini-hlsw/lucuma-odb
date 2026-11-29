@@ -205,6 +205,12 @@ group of its own nested in the program's Calibrations group. None normally has
 transitions of its own — each inherits the user state of the parent observation in
 its group. SC-8458 carves out one exception, for tellurics only.
 
+The inherited state is stored with the rest of the workflow, so a change to the
+parent's user state has to queue the calibration for recalculation. A science
+observation does so through the calibrations pass that follows its own
+recalculation. A spectrophotometric standard queues no such pass, so a trigger
+queues its daytime arc directly, unless the arc has started executing.
+
 A telluric that is `Inactive` only because its science observation is inactive
 offers no transitions — there is no override to clear. Both calibration carve-outs
 apply only while `state <= Ready`; once execution begins the generic rules resume,
