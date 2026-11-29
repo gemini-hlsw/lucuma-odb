@@ -272,7 +272,7 @@ class exactConstraintsSuite extends GraphQLSuite:
               "flamingos2Spectroscopy": {
                 "exposureTimeMode": { "timeAndCount": { "time": { "seconds": 10 }, "count": 2, "at": { "nanometers": "500" } } },
                 "disperser": "R3000",
-                "filter": "Y",
+                "filter": "J_LOW",
                 "fpu": { "builtin": "LONG_SLIT_1" },
                 "readMode": "FAINT"
               }
