@@ -5,6 +5,7 @@ package lucuma.sso.service
 
 import cats.effect.*
 import cats.implicits.*
+import lucuma.common.config.Environment
 import lucuma.common.middleware.CorsMiddleware
 import lucuma.core.model.StandardRole
 import lucuma.core.util.Gid
@@ -14,6 +15,7 @@ import lucuma.sso.service.database.Database
 import lucuma.sso.service.database.RoleRequest
 import lucuma.sso.service.orcid.OrcidService
 import org.http4s.*
+import org.http4s.Uri.Scheme
 import org.http4s.dsl.Http4sDsl
 import org.http4s.headers.Location
 import org.typelevel.log4cats.Logger
@@ -28,6 +30,23 @@ object Routes {
       Gid[A].fromString.getOption(s).toRight(ParseFailure("<gid>", "Invalid GID"))
     }
 
+  // Post-auth redirects come from the caller-supplied `state` value.
+  // Only an absolute URI on the cookie domain is accepted. Scheme-only forms such as
+  // `http:attacker.example` have no host for http4s but browsers still resolve them, so the scheme
+  // and the authority are both required.
+  def validRedirect(uri: Uri, cookieDomain: String, allowHttp: Boolean): Boolean =
+    val schemeOk = uri.scheme.exists(s => s === Scheme.https || (allowHttp && s === Scheme.http))
+    val hostOk   = uri.authority.exists: a =>
+      a.userInfo.isEmpty &&
+      a.host.value.forall(c => c.isLetterOrDigit && c < 128 || c === '.' || c === '-') &&
+      CorsMiddleware.isAllowed(a.host, List(cookieDomain))
+    val renderOk = !uri.renderString.exists(c => c === '\\' || c.isControl)
+    schemeOk && hostOk && renderOk
+
+  // Keeps printable ASCII only, so an attacker-controlled value cannot forge or reshape log lines.
+  def loggable(s: String): String =
+    s.filter(c => c >= ' ' && c <= '~').take(200)
+
   // This is the main event. Here are the routes we're serving.
   def apply[F[_]: Async: Logger: Tracer](
     dbPool:    Resource[F, Database[F]],
@@ -38,6 +57,7 @@ object Routes {
     cookies:   CookieService[F],
     publicUri: Uri,
     cookieDomain: String,
+    environment: Environment,
   ): HttpRoutes[F] = {
     object FDsl extends Http4sDsl[F]
     import FDsl._
@@ -47,18 +67,18 @@ object Routes {
     val Stage2Uri: Uri =
       publicUri.copy(path = Path.unsafeFromString("/auth/v1/stage2"))
 
-    // Post-auth redirects come from the caller-supplied `state` value, thus it could be any domain.
-    // Only allow relative URIs (same origin) or absolute URIs whose host is the cookie domain
-    // or a subdomain of it
-    // Otherwise the auth flow is an open redirect / phishing vector.
-    def validRedirect(uri: Uri): Boolean =
-      uri.host match
-        case None    => true // relative, same-origin
-        case Some(h) => CorsMiddleware.isAllowed(h, List(cookieDomain))
+    // A `state` that does not parse as a URI is rejected the same way as one that is not allowed.
+    object ValidRedirect:
+      def unapply(state: String): Option[Uri] =
+        Uri.fromString(state).toOption.filter(Routes.validRedirect(_, cookieDomain, environment.isLocal))
+
+    def invalidRedirect(state: String): F[Response[F]] =
+      Logger[F].warn(s"Rejected redirect URI: ${loggable(state)}") *>
+      BadRequest("Invalid redirect URI.")
 
     // Some parameter matchers. The parameter names are NOT arbitrary! They are requied by ORCID.
     object OrcidCode   extends QueryParamDecoderMatcher[String]("code")
-    object RedirectUri extends QueryParamDecoderMatcher[Uri]("state")
+    object RedirectUri extends QueryParamDecoderMatcher[String]("state")
     object Key         extends QueryParamDecoderMatcher[ApiKey]("key")
     object Role        extends QueryParamDecoderMatcher[StandardRole.Id]("role")
 
@@ -162,21 +182,18 @@ object Routes {
         }
 
       // Authentication Stage 1: Send the user to ORCID.
-      case GET -> Root / "auth" / "v1" / "stage1" :? RedirectUri(redirectUrl) =>
-        if (!validRedirect(redirectUrl))
-          BadRequest("Invalid redirect URI.")
-        else
-          for {
-            uri <- orcid.authenticationUri(Stage2Uri, Some(redirectUrl.toString))
-            res <- Found(Location(uri))
-          } yield res
+      case GET -> Root / "auth" / "v1" / "stage1" :? RedirectUri(ValidRedirect(redirectUrl)) =>
+        for {
+          uri <- orcid.authenticationUri(Stage2Uri, Some(redirectUrl.toString))
+          res <- Found(Location(uri))
+        } yield res
+
+      case GET -> Root / "auth" / "v1" / "stage1" :? RedirectUri(state) =>
+        invalidRedirect(state)
 
       // Authentication Stage 2: The user has returned from ORCID.
       // Insert/update a standard user, set a refresh token, and redirect to wherever the user asked to go in Stage 1.
-      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& RedirectUri(redir)) if !validRedirect(redir) =>
-        BadRequest("Invalid redirect URI.")
-
-      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& RedirectUri(redir)) =>
+      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& RedirectUri(ValidRedirect(redir))) =>
         dbPool.use { db =>
           for {
             access   <- orcid.getAccessToken(Stage2Uri, code) // when this fails we get a 400 back so we need to handle that case somehow
@@ -204,6 +221,9 @@ object Routes {
           } yield res.addCookie(cookie)
         } .recoverWith:
           case Database.UserDisabled(id = _) => Forbidden("Account disabled.")
+
+      case GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(_) +& RedirectUri(state) =>
+        invalidRedirect(state)
 
     }
   }

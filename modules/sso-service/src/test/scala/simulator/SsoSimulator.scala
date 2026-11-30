@@ -153,6 +153,7 @@ trait SsoSimulator extends TestContainerForAll { self: Suite =>
           publicUri = config.publicUri,
           cookies   = CookieService[F]("gemini.edu", true),
           cookieDomain = "gemini.edu",
+          environment = Environment.Production,
         ) <+> GraphQLRoutes(
           LocalSsoClient(config.ssoJwtReader, dbPool),
           service,

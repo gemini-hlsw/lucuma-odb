@@ -24,6 +24,7 @@ class CorsSuite extends SsoSuite {
         publicUri = uri"http://unused",
         cookies   = null,
         cookieDomain = domain,
+        environment = Environment.Production,
       )
     )
 
