@@ -358,26 +358,33 @@ object GroupService {
           if mayEditSystemGroups(user) then void"" else void" AND c_system = FALSE"
         void"SELECT c_group_id FROM t_group WHERE c_group_id IN (" |+| which |+| void")" |+| access
 
+      // Names `d` the groups `which` selects that the user may edit, plus every group below them.
+      private def withDescendants(which: AppliedFragment): AppliedFragment =
+        void"WITH RECURSIVE d(c_group_id) AS (" |+| editableGroups(which) |+|
+          void" UNION SELECT g.c_group_id FROM d JOIN t_group g ON g.c_parent_id = d.c_group_id) "
+
       override def selectCascadeObservations(which: AppliedFragment, target: Existence): F[List[Observation.Id]] =
         val af: AppliedFragment =
-          void"""
-            SELECT DISTINCT o.c_observation_id
-            FROM   v_group_ancestor a
-            JOIN   t_observation o ON o.c_group_id = a.c_group_id
-            WHERE  o.c_calibration_role IS NULL
-            AND    a.c_ancestor_id IN (""" |+| editableGroups(which) |+| void") AND o.c_existence <> " |+| sql"$existence"(target)
+          withDescendants(which) |+|
+            void"""
+              SELECT o.c_observation_id
+              FROM   d
+              JOIN   t_observation o ON o.c_group_id = d.c_group_id
+              WHERE  o.c_calibration_role IS NULL
+              AND    o.c_existence <> """ |+| sql"$existence"(target)
         session.prepareR(af.fragment.query(observation_id)).use(_.stream(af.argument, 1024).compile.toList)
 
       // The calibrations under the groups `which` selects that the Calibrations cleanup would keep.
       override def selectProtectedCalibrations(which: AppliedFragment): F[List[Observation.Id]] =
         val af: AppliedFragment =
-          void"""
-            SELECT DISTINCT o.c_observation_id
-            FROM   v_group_ancestor a
-            JOIN   t_observation o ON o.c_group_id = a.c_group_id
-            WHERE  o.c_calibration_role IS NOT NULL
-            AND    o.c_existence = 'present'
-            AND    a.c_ancestor_id IN (""" |+| editableGroups(which) |+| void")"
+          withDescendants(which) |+|
+            void"""
+              SELECT o.c_observation_id
+              FROM   d
+              JOIN   t_observation o ON o.c_group_id = d.c_group_id
+              WHERE  o.c_calibration_role IS NOT NULL
+              AND    o.c_existence = 'present'
+            """
         for
           all       <- session.prepareR(af.fragment.query(observation_id)).use(_.stream(af.argument, 1024).compile.toList)
           deletable <- calibrationQueries.excludeObsCalibrationsFromDeletion(all, identity[Observation.Id])
@@ -388,16 +395,18 @@ object GroupService {
         which:        AppliedFragment,
         observations: AccessControl.Checked[ObservationPropertiesInput.Edit]
       )(using Transaction[F]): F[Result[Unit]] =
+        // Names `b` every group below the groups `which` selects.
         val below: AppliedFragment =
-          void"""
-            SELECT a.c_group_id FROM v_group_ancestor a
-            WHERE  a.c_group_id <> a.c_ancestor_id
-            AND    a.c_ancestor_id IN (""" |+| editableGroups(which) |+| void")"
+          void"WITH RECURSIVE b(c_group_id) AS (SELECT g.c_group_id FROM t_group g WHERE g.c_parent_id IN (" |+|
+            editableGroups(which) |+|
+            void") UNION SELECT g.c_group_id FROM b JOIN t_group g ON g.c_parent_id = b.c_group_id) "
         val setGroups: AppliedFragment =
-          sql"""
-            UPDATE t_group SET c_existence = $existence
-            WHERE  c_system = FALSE
-            AND    c_group_id IN ("""(target) |+| below |+| void")"
+          below |+|
+            sql"""
+              UPDATE t_group SET c_existence = $existence
+              WHERE  c_system = FALSE
+              AND    c_group_id IN (SELECT c_group_id FROM b)
+            """(target)
         for
           _ <- session.execute(sql"SET CONSTRAINTS ALL DEFERRED".command)
           r <- observationService.updateObservations(observations)

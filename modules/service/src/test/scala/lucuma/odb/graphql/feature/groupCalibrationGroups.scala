@@ -229,6 +229,24 @@ class groupCalibrationGroups
       _               <- assertUntouched(u, cg, oid, inCal)
     yield ()
 
+  test("a delete without cascade fails when the science observation is deleted but a telluric is protected"):
+    for
+      (pid, u, oid, cg) <- scienceInUserGroup
+      tellurics         <- telluricsOf(cg)
+      _                 <- declareExecutionComplete(tellurics.head) // a completed telluric is protected from deletion
+      _                 <- deleteObservation(pi, oid)
+      _                 <- recalculateCalibrations(pid, when, oid)
+      kept              <- queryObservationExists(tellurics.head)
+      _                 <- expectOdbError(
+                             user     = pi,
+                             query    = s"""mutation { updateGroups(input: { SET: { existence: DELETED }, WHERE: { id: { EQ: "$u" } } }) { groups { id } } }""",
+                             expected = { case OdbError.InvalidArgument(Some(msg)) if msg.contains(tellurics.head.toString) => () }
+                           )
+      uEx               <- groupExistence(u)
+    yield
+      assert(kept, "the service removed the protected telluric")
+      assertEquals(uEx, Existence.Present)
+
   test("restoring only the science observation of a deleted group is rejected"):
     for
       (_, u, oid, _) <- scienceInUserGroup

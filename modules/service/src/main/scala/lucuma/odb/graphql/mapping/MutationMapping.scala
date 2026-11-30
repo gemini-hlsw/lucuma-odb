@@ -1216,15 +1216,18 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
           case SqlState.RaiseException(ex) =>
             OdbError.InconsistentGroupError(Some(ex.message)).asFailure
 
+      // Fails a delete that would strand calibrations the Calibrations cleanup would keep.
+      def checkProtectedCalibrations(which: AppliedFragment, target: Option[Existence])(using Services[F], NoTransaction[F]): F[Result[Unit]] =
+        if target.contains(Existence.Deleted) then
+          groupService.selectProtectedCalibrations(which).map:
+            case Nil     => Result.unit
+            case blocked =>
+              OdbError.InvalidArgument(s"Cannot delete: calibration observation(s) ${blocked.mkString(", ")} are protected from deletion.".some).asFailure
+        else Result.unit.pure[F]
+
       // Checks, outside any transaction, that every observation under the groups can take the existence change.
       def checkCascade(which: AppliedFragment, target: Existence)(using Services[F], NoTransaction[F]): F[Result[AccessControl.Checked[ObservationPropertiesInput.Edit]]] =
-        // Checked outside the transaction, before anything changes: calibrations the Calibrations cleanup would keep.
-        val protectedCalibrations: F[List[Observation.Id]] =
-          if target === Existence.Deleted then groupService.selectProtectedCalibrations(which) else List.empty[Observation.Id].pure[F]
-        protectedCalibrations.flatMap:
-          case blocked if blocked.nonEmpty =>
-            OdbError.InvalidArgument(s"Cannot delete: calibration observation(s) ${blocked.mkString(", ")} are protected from deletion.".some).asFailureF
-          case _ => checkObservations(which, target)
+        ResultT(checkProtectedCalibrations(which, target.some)).flatMap(_ => ResultT(checkObservations(which, target))).value
 
       def checkObservations(which: AppliedFragment, target: Existence)(using Services[F], NoTransaction[F]): F[Result[AccessControl.Checked[ObservationPropertiesInput.Edit]]] =
         groupService.selectCascadeObservations(which, target).flatMap: candidates =>
@@ -1239,8 +1242,8 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
                 includeDeleted = Some(true)
               ),
               false // ignore calibrations
-            ).map: r =>
-              r.flatMap: checked =>
+            ).map:
+              _.flatMap: checked =>
                 val allowed: Set[Observation.Id] = checked.idsOrEmpty.toSet
                 val blocked: List[Observation.Id] = candidates.filterNot(allowed.contains)
                 if blocked.isEmpty then Result(checked)
@@ -1248,12 +1251,16 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
 
       input.SET.existence.filter(_ => input.cascade) match
         case None         =>
-          recoverInconsistent:
-            services.useTransactionally:
-              whichGroups.flatTraverse: which =>
-                groupService.updateGroups(input.SET, which).map: r =>
-                  r.flatMap: selected =>
-                    groupResultSubquery(selected, input.LIMIT, child)
+          whichGroups.flatTraverse: which =>
+            services
+              .useNonTransactionally(checkProtectedCalibrations(which, input.SET.existence))
+              .flatMap:
+                _.flatTraverse: _ =>
+                  recoverInconsistent:
+                    services.useTransactionally:
+                      groupService.updateGroups(input.SET, which).map:
+                        _.flatMap: selected =>
+                          groupResultSubquery(selected, input.LIMIT, child)
         case Some(target) =>
           whichGroups.flatTraverse: which =>
             services
