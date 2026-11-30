@@ -19,9 +19,11 @@ import lucuma.odb.service.Services
 import lucuma.odb.service.UserService
 import lucuma.otel.HttpInstrumentation
 import lucuma.sso.client.SsoClient
+import org.http4s.CacheDirective
 import org.http4s.HttpApp
 import org.http4s.HttpRoutes
 import org.http4s.dsl.Http4sDsl
+import org.http4s.headers.`Cache-Control`
 import org.http4s.otel4s.middleware.server.RouteClassifier
 import org.typelevel.log4cats.Logger
 import org.typelevel.otel4s.context.ContextManager
@@ -87,7 +89,16 @@ object ServerMiddleware {
   def instrumentation[F[_]: Async: TracerProvider: MeterProvider: ContextManager]: F[Endo[HttpApp[F]]] =
     HttpInstrumentation.server[F](routeClassifier[F], recordHeaders = true)
 
-  /** A middleware that composes all the others defined in this module, except instrumentation. */
+  /**
+   * Forbids caching of every response that does not set its own `Cache-Control`. Apply to the
+   * final app, after `orNotFound`.
+   */
+  def noStore[F[_]: Functor]: Endo[HttpApp[F]] =
+    _.map: resp =>
+      if resp.headers.contains[`Cache-Control`] then resp
+      else resp.putHeaders(`Cache-Control`(CacheDirective.`no-store`))
+
+  /** A middleware that composes all the others defined in this module, except instrumentation and `noStore`. */
   def apply[F[_]: Async: Tracer: Logger](
     environment: Environment,
     domain: List[String],

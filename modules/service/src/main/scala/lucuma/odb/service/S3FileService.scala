@@ -179,6 +179,7 @@ object S3FileService {
             .builder()
             .bucket(awsConfig.bucketName.value.value)
             .key(filePath.toKeyString)
+            .responseCacheControl("no-store")
 
           val objectRequest = headers
             .fold(builder)(h =>
