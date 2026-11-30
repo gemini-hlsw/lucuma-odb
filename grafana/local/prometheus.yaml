@@ -1,0 +1,13 @@
+# Metrics arrive from the collector on the OTLP receiver. There is nothing to scrape.
+# The promoted resource attributes give the labels that Grafana Cloud gives.
+otlp:
+  promote_resource_attributes:
+    - service.name
+    - service.namespace
+    - service.instance.id
+    - service.version
+    - deployment.environment.name
+
+storage:
+  tsdb:
+    out_of_order_time_window: 10m

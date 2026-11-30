@@ -1,0 +1,77 @@
+# Local telemetry stack for testing: OpenTelemetry Collector, Tempo, Prometheus and Grafana.
+#
+#   docker compose -f grafana/local/docker-compose.yml up -d
+#
+# Send OTLP to localhost:4317 (gRPC) or http://localhost:4318 (HTTP).
+# Grafana is at http://localhost:3000, with no login.
+name: lucuma-telemetry
+
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - 4317:4317
+      - 4318:4318
+    depends_on:
+      - tempo
+      - prometheus
+
+  tempo:
+    image: grafana/tempo:2.8.2
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml:ro
+    ports:
+      - 3200:3200
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --web.enable-otlp-receiver
+    volumes:
+      - ./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+
+  # Renders dashboard-templates/ for the "local" environment, in the format that Grafana
+  # provisions from files. Run it again after a template change:
+  #   docker compose -f grafana/local/docker-compose.yml run --rm dashboards
+  dashboards:
+    image: alpine:3.22
+    volumes:
+      - ..:/grafana:ro
+      - dashboards:/out
+    command:
+      - sh
+      - -ec
+      - |
+        apk add --no-cache --quiet jq
+        for template in /grafana/dashboard-templates/*.json; do
+          jq --arg env local -f /grafana/render-dashboard.jq "$$template" \
+            | jq .spec > "/out/$$(basename "$$template")"
+        done
+        ls /out
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - 3000:3000
+    depends_on:
+      dashboards:
+        condition: service_completed_successfully
+      tempo:
+        condition: service_started
+      prometheus:
+        condition: service_started
+
+volumes:
+  dashboards:

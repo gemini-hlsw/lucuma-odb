@@ -10,14 +10,7 @@ trap 'rm -rf "$out"' EXIT
 for template in "$here"/dashboard-templates/*.json; do
   base="$(basename "$template" .json)"
   for env in dev staging production; do
-    jq --arg env "$env" '
-      .metadata.name += "-" + $env
-      | .spec.uid += "-" + $env
-      | .spec.title += " (" + $env + ")"
-      | .spec.tags += [$env]
-      | .spec.templating.list |= map(select(.name != "env"))
-      | walk(if type == "string" then gsub("\\$env\\b"; $env) else . end)
-    ' "$template" > "$out/$base-$env.json"
+    jq --arg env "$env" -f "$here/render-dashboard.jq" "$template" > "$out/$base-$env.json"
   done
 done
 
