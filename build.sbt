@@ -34,7 +34,7 @@ val keySemaphoreVersion          = "0.3.0"
 val kittensVersion               = "3.5.0"
 val logbackVersion               = "1.6.8"
 val log4catsVersion              = "2.8.0"
-val lucumaCoreVersion            = "0.289.0"
+val lucumaCoreVersion            = "0.290.0"
 val lucumaGraphQLRoutesVersion   = "0.17.3"
 val lucumaRefinedVersion         = "0.1.4"
 val monocleVersion               = "3.3.0"
@@ -79,7 +79,7 @@ ThisBuild / libraryDependencySchemes ++= Seq(
 ThisBuild / libraryDependencySchemes +=
   "org.typelevel" %% "grackle-core" % VersionScheme.Always
 
-ThisBuild / tlBaseVersion      := "0.113"
+ThisBuild / tlBaseVersion      := "0.114"
 ThisBuild / scalaVersion       := "3.9.0"
 ThisBuild / crossScalaVersions := Seq("3.9.0")
 ThisBuild / scalacOptions     ++= Seq("-Xmax-inlines", "50") // Hash derivation fails with default of 32
