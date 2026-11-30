@@ -38,6 +38,16 @@ enum OdbError:
   /** The detail, if any, otherwise a generic message. */
   def message: String = detail.getOrElse(OdbError.defaultMessage(this))
 
+  /** The error tag, for example `not_authorized`. */
+  def code: String = OdbError.tag(this).value
+
+  /**
+   * The GraphQL error extensions for this error: the full error under `odb_error`, and its tag
+   * under `code`.
+   */
+  def extensions: JsonObject =
+    JsonObject(OdbError.CodeKey -> code.asJson, OdbError.Key -> this.asJson)
+
   case InvalidArgument(detail: Option[String] = None)      
   case NoAction(detail: Option[String] = None)          
   case NotAuthorized(userId: User.Id, detail: Option[String] = None)        
@@ -68,6 +78,9 @@ enum OdbError:
 object OdbError:
 
   val Key = "odb_error"
+
+  /** The standard GraphQL extension key for an error code. */
+  val CodeKey = "code"
 
   // N.B. package-private to allow for Arb instance
   private[data] enum Tag(val value: String):

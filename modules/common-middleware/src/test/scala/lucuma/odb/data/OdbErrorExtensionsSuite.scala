@@ -17,5 +17,6 @@ class OdbErrorExtensionsSuite extends munit.FunSuite:
         val p = problems.head
         assertEquals(p.message, "Too many nights.")
         assertEquals(p.extensions.flatMap(_(OdbError.Key)).map(_.as[OdbError]), err.asRight.some)
+        assertEquals(p.extensions.flatMap(_(OdbError.CodeKey)).flatMap(_.asString), "invalid_argument".some)
       case other                    =>
         fail(s"Expected Result.Failure, got: $other")

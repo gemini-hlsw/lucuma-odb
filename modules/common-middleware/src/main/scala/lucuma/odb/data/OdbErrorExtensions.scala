@@ -8,8 +8,6 @@ import cats.data.NonEmptyChain
 import cats.syntax.all.*
 import grackle.Problem
 import grackle.Result
-import io.circe.JsonObject
-import io.circe.syntax.*
 
 object OdbErrorExtensions:
   import OdbError.Key
@@ -18,7 +16,7 @@ object OdbErrorExtensions:
   extension (e: OdbError)
 
     def asProblem: Problem =
-      Problem(e.message, Nil, Nil, Some(JsonObject(Key -> e.asJson)))
+      Problem(e.message, Nil, Nil, Some(e.extensions))
 
     def asProblemNec: NonEmptyChain[Problem] =
       NonEmptyChain(asProblem)
