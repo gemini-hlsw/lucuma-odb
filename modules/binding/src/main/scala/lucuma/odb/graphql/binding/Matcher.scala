@@ -13,8 +13,6 @@ import grackle.Value
 import grackle.Value.AbsentValue
 import grackle.Value.NullValue
 import grackle.syntax.*
-import io.circe.JsonObject
-import io.circe.syntax.*
 import lucuma.odb.data
 import lucuma.odb.data.OdbError
 
@@ -107,7 +105,7 @@ object Matcher:
   // the OdbError "Problem" encoding from OdbErrorExtensions. Luckily it's very simple.
   def validationProblem(msg: String, source: Option[Problem] = None): Problem =
     val e =  OdbError.InvalidArgument(Some(msg))
-    Problem(e.message, source.foldMap(_.locations), source.foldMap(_.path), Some(JsonObject(OdbError.Key -> e.asJson)))
+    Problem(e.message, source.foldMap(_.locations), source.foldMap(_.path), Some(e.extensions))
 
   def validationFailure(msg: String, source: Option[Problem] = None): Result[Nothing] =
     Result.failure(validationProblem(msg, source))

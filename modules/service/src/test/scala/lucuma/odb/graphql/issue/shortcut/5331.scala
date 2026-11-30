@@ -201,6 +201,7 @@ class ShortCut_5331 extends ExecutionTestSupportForGmos:
           Some(
             json"""
               {
+                "code" : "invalid_argument",
                 "odb_error" : {
                   "odb_error.tag" : "invalid_argument",
                   "odb_error.detail" : "Argument 'test' is invalid: Expected Long, got FloatValue(1.23)",
