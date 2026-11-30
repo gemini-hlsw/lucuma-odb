@@ -198,6 +198,36 @@ class calibrations_gmosSpecPhotDaytimeArc
       assertEquals(specState, ObservationWorkflowState.Inactive)
       assertEquals(after, ObservationWorkflowState.Inactive)
 
+  test("daytime arc is queued for recalculation when its standard is deactivated"):
+    for
+      (pid, _, spec, arc) <- setup
+      _                   <- runProgramObscalc(pid)
+      before              <- queryWorkflowState(arc)
+      _                   <- setObservationWorkflowState(pi, spec, ObservationWorkflowState.Inactive)
+      queued              <- obscalcStateOf(arc)
+      _                   <- runProgramObscalc(pid)
+      after               <- queryWorkflowState(arc)
+    yield
+      assertEquals(before, ObservationWorkflowState.Defined)
+      assertEquals(queued, "pending")
+      assertEquals(after, ObservationWorkflowState.Inactive)
+
+  test("a started daytime arc is not queued when its standard is deactivated"):
+    for
+      (pid, _, spec, arc) <- setup
+      vid                 <- recordVisitAs(serviceUser, arc)
+      _                   <- addSequenceEventAs(serviceUser, vid, SequenceCommand.Start)
+      _                   <- runProgramObscalc(pid)
+      before              <- queryWorkflowState(arc)
+      _                   <- setObservationWorkflowState(pi, spec, ObservationWorkflowState.Inactive)
+      queued              <- obscalcStateOf(arc)
+      _                   <- runObscalcUpdate(pid, arc)
+      after               <- queryWorkflowState(arc)
+    yield
+      assertEquals(before, ObservationWorkflowState.Ongoing)
+      assertEquals(queued, "ready")
+      assertEquals(after, ObservationWorkflowState.Ongoing)
+
   private def obscalcStateOf(oid: Observation.Id): IO[String] =
     session.use(
       _.unique(sql"""
