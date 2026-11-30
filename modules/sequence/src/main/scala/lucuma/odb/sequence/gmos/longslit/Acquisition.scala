@@ -24,7 +24,6 @@ import lucuma.core.enums.ObserveClass
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.SequenceType
 import lucuma.core.enums.StepGuideState
-import lucuma.core.math.Offset
 import lucuma.core.math.SignalToNoise
 import lucuma.core.math.Wavelength
 import lucuma.core.math.syntax.int.*
@@ -114,7 +113,7 @@ object Acquisition:
           _  <- optics.roi           := acqConfig.roi.slitRoi
           // The slit image: the target is moved off the slit, so this is a sky position.
           s1 <- scienceStep(
-                  TelescopeConfig(Offset(Offset.P(10.arcsec), Offset.Q.Zero), StepGuideState.Enabled, OffsetPurpose.Sky),
+                  TelescopeConfig(10.arcsec.offsetInP, StepGuideState.Enabled, OffsetPurpose.Sky),
                   ObserveClass.Acquisition
                 )
 

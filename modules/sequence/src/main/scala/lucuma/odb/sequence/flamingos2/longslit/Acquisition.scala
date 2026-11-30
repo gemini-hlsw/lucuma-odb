@@ -102,7 +102,11 @@ object Acquisition:
           _  <- F2.exposure    := 10.secondTimeSpan  // Fixed
           _  <- F2.fpu         := Flamingos2FpuMask.Builtin(builtin)
           _  <- F2.decker      := Flamingos2FpuMask.Builtin(builtin).defaultDecker
-          s2 <- scienceStep(10.arcsec,  0.arcsec, ObserveClass.Acquisition)
+          // The slit image: the target is moved off the slit, so this is a sky position.
+          s2 <- scienceStep(
+                  TelescopeConfig(10.arcsec.offsetInP, StepGuideState.Enabled, OffsetPurpose.Sky),
+                  ObserveClass.Acquisition
+                )
 
           _  <- F2.exposure    := exposureTime
           s3 <- skyOffset.traverse(o => scienceStep(TelescopeConfig(o, StepGuideState.Enabled, OffsetPurpose.Sky), ObserveClass.Acquisition))
