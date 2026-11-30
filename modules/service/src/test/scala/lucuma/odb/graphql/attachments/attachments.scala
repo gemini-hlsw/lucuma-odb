@@ -238,7 +238,7 @@ class attachments extends AttachmentsSuite:
     } yield ()
   }
 
-  test("responses forbid caching, including GraphQL and the not found response"):
+  test("responses forbid caching, including GraphQL, the not found response and the S3 download"):
     def cacheControl(resp: Resource[IO, Response[IO]]): IO[Option[String]] =
       resp.use(r => r.body.compile.drain.as(r.headers.headerValue(ci"Cache-Control")))
     val notFound = server.flatMap(svr => client.run(Request[IO](uri = svr.baseUri / "no-such-path")))
@@ -254,6 +254,8 @@ class attachments extends AttachmentsSuite:
       aid <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
       _   <- cacheControl(getAttachment(pi, aid)).assertEquals("no-store".some)
       _   <- cacheControl(getPresignedUrl(pi, aid)).assertEquals("no-store".some)
+      url <- getPresignedUrl(pi, aid).toNonEmptyString
+      _   <- cacheControl(getViaPresignedUrl(url)).assertEquals("no-store".some)
       _   <- cacheControl(notFound).assertEquals("no-store".some)
       _   <- graphQL.use(r => r.body.compile.drain.as((r.status, r.headers.headerValue(ci"Cache-Control"))))
                .assertEquals((Status.Ok, "no-store".some))
