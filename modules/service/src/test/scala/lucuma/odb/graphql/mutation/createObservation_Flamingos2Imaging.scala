@@ -244,7 +244,7 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                       }
                     }
                     filters: [
-                      { filter: Y }
+                      { filter: J }
                     ]
                   }
                 }
@@ -321,7 +321,7 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                         }
                       }
                       filters: [
-                        { filter: Y }
+                        { filter: J }
                       ]
                     }
                   }
