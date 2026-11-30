@@ -219,6 +219,7 @@ object FMain extends AnsiColor {
         publicUri = config.publicUri,
         cookies   = CookieService[F](config.cookieDomain, config.scheme === Scheme.https),
         cookieDomain = config.cookieDomain,
+        environment = config.environment,
       ) <+>
       GraphQLRoutes(localClient, service, wsb)
     }).orNotFound)

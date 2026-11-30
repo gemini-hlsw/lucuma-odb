@@ -59,3 +59,7 @@ A DNS attack could allow someone to spoof SSO, but without the private key no AP
 ## ORCID Authentication
 
 SSO delegates authentication to ORCID via an OAuth2 token exchange. User profile information is updated in the SSO cache on login and will propagate to use JWTs and API key sessions as they expire.
+
+#### Discussion
+
+- After login the browser is redirected to the caller-supplied `state` value. To keep the login flow from being used as an open redirect, SSO accepts only an absolute `https` URI (`http` in the local environment) with no user information and a host on the cookie domain. Everything else, including relative URIs and scheme-only forms such as `http:attacker.example`, is rejected with `400 Bad Request` and logged. The check runs in both stages of the flow.

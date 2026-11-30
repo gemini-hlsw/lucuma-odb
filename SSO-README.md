@@ -89,6 +89,7 @@ under a PI role. If the user has no such role (possible but unusual) it will be 
 #### ORCID Login
 
 - Perform a client-side redirect to `/auth/v1/stage1?state=APP_URI`
+  - `APP_URI` must be an absolute `https` URI whose host is the cookie domain or a subdomain of it. Relative URIs, other schemes and URIs with user information are answered with `400 Bad Request`. Plain `http` is accepted only in the local environment.
   - On success the user will be redirected to `APP_URI`.
     - An http-only refresh cookie will be set.
     - Continue with **Initialization** above.
