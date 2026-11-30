@@ -238,16 +238,25 @@ class attachments extends AttachmentsSuite:
     } yield ()
   }
 
-  test("responses forbid caching, including the not found response"):
+  test("responses forbid caching, including GraphQL and the not found response"):
     def cacheControl(resp: Resource[IO, Response[IO]]): IO[Option[String]] =
       resp.use(r => r.body.compile.drain.as(r.headers.headerValue(ci"Cache-Control")))
     val notFound = server.flatMap(svr => client.run(Request[IO](uri = svr.baseUri / "no-such-path")))
+    val graphQL  =
+      Resource.eval(authorizationHeader(pi)).flatMap: auth =>
+        server.flatMap: svr =>
+          client.run:
+            Request[IO](method = Method.POST, uri = svr.baseUri / "odb", headers = Headers(auth))
+              .withEntity("""{"query":"query { __typename }"}""")
+              .withContentType(headers.`Content-Type`(MediaType.application.json))
     for {
       pid <- createProgramAs(pi)
       aid <- insertAttachment(pi, pid, mosMask1A).toAttachmentId
       _   <- cacheControl(getAttachment(pi, aid)).assertEquals("no-store".some)
       _   <- cacheControl(getPresignedUrl(pi, aid)).assertEquals("no-store".some)
       _   <- cacheControl(notFound).assertEquals("no-store".some)
+      _   <- graphQL.use(r => r.body.compile.drain.as((r.status, r.headers.headerValue(ci"Cache-Control"))))
+               .assertEquals((Status.Ok, "no-store".some))
     } yield ()
 
   test("successful insert, download and delete of multiple files") {
