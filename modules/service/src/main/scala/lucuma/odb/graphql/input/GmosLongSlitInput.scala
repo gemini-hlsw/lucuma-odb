@@ -500,7 +500,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
         rExplicitAmpGain,
         rExplicitRoi,
         rWavelengthDithers,
-        rTelescopeConfigs,
+        rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate)),
         rAcquisition
       ).parTupled
 
@@ -546,6 +546,6 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
         rExplicitAmpGain,
         rExplicitRoi,
         rWavelengthDithers,
-        rTelescopeConfigs,
+        rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate)),
         rAcquisition
       ).parTupled

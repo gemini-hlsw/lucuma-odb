@@ -331,11 +331,7 @@ object GmosMosInput extends AcquisitionFilterCheck:
           rExplicitAmpGain,
           rExplicitRoi,
           rWavelengthDithers,
-          rTelescopeConfigs.flatMap(_.traverse: cs =>
-            NonEmptyList.fromList(cs).fold(
-              Result.failure("'explicitTelescopeConfigs' must not be empty")
-            )(Result(_))
-          )
+          rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate))
         ).parMapN(Edit.Common.apply)
       ).parTupled
 
@@ -378,10 +374,6 @@ object GmosMosInput extends AcquisitionFilterCheck:
           rExplicitAmpGain,
           rExplicitRoi,
           rWavelengthDithers,
-          rTelescopeConfigs.flatMap(_.traverse: cs =>
-            NonEmptyList.fromList(cs).fold(
-              Result.failure("'explicitTelescopeConfigs' must not be empty")
-            )(Result(_))
-          )
+          rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate))
         ).parMapN(Edit.Common.apply)
       ).parTupled

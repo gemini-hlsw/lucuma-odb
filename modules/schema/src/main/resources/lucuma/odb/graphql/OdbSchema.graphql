@@ -7814,7 +7814,9 @@ input TelescopeConfigInput {
   What the position is for.  When omitted it is derived from the instrument
   geometry: on the object when the target falls inside (or on the edge of) the
   slit or IFU field, otherwise on the sky.  Modes without a modeled science
-  aperture (e.g., GMOS, GHOST) treat an omitted purpose as OBJECT.
+  aperture (e.g., GMOS, GHOST) treat an omitted purpose as OBJECT.  GMOS
+  spectroscopy (long slit, MOS and IFU) does not support SKY positions yet and
+  rejects them.
   """
   explicitPurpose: OffsetPurpose
 }
@@ -13402,7 +13404,7 @@ input TelescopeConfigAlongSlitInput {
   What the position is for.  When omitted it is derived from the slit
   geometry: on the object when the target stays within (or on the edge of) the
   slit.  Modes without a modeled slit (e.g., GMOS) treat an omitted purpose as
-  OBJECT.
+  OBJECT.  GMOS long slit does not support SKY positions yet and rejects them.
   """
   explicitPurpose: OffsetPurpose
 }
