@@ -1,0 +1,18 @@
+# The uids are those of the Grafana Cloud stack, so the dashboard templates work unchanged.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: grafanacloud-prom
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 60s
+
+  - name: Tempo
+    uid: grafanacloud-traces
+    type: tempo
+    access: proxy
+    url: http://tempo:3200

@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: lucuma
+    type: file
+    folder: Lucuma Health
+    folderUid: lucuma-health
+    allowUiUpdates: false
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards
