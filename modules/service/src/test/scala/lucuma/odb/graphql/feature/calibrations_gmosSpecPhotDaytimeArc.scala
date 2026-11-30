@@ -221,9 +221,12 @@ class calibrations_gmosSpecPhotDaytimeArc
       before              <- queryWorkflowState(arc)
       _                   <- setObservationWorkflowState(pi, spec, ObservationWorkflowState.Inactive)
       queued              <- obscalcStateOf(arc)
+      _                   <- runObscalcUpdate(pid, arc)
+      after               <- queryWorkflowState(arc)
     yield
       assertEquals(before, ObservationWorkflowState.Ongoing)
       assertEquals(queued, "ready")
+      assertEquals(after, ObservationWorkflowState.Ongoing)
 
   private def obscalcStateOf(oid: Observation.Id): IO[String] =
     session.use(
