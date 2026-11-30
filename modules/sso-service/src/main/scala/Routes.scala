@@ -43,6 +43,10 @@ object Routes {
     val renderOk = !uri.renderString.exists(c => c === '\\' || c.isControl)
     schemeOk && hostOk && renderOk
 
+  // Keeps printable ASCII only, so an attacker-controlled value cannot forge or reshape log lines.
+  def loggable(s: String): String =
+    s.filter(c => c >= ' ' && c <= '~').take(200)
+
   // This is the main event. Here are the routes we're serving.
   def apply[F[_]: Async: Logger: Tracer](
     dbPool:    Resource[F, Database[F]],
@@ -63,17 +67,18 @@ object Routes {
     val Stage2Uri: Uri =
       publicUri.copy(path = Path.unsafeFromString("/auth/v1/stage2"))
 
-    def validRedirect(uri: Uri): Boolean =
-      Routes.validRedirect(uri, cookieDomain, environment.isLocal)
+    // A `state` that does not parse as a URI is rejected the same way as one that is not allowed.
+    object ValidRedirect:
+      def unapply(state: String): Option[Uri] =
+        Uri.fromString(state).toOption.filter(Routes.validRedirect(_, cookieDomain, environment.isLocal))
 
-    // The rejected value is attacker-controlled, so it is cleaned before it reaches the log.
-    def invalidRedirect(uri: Uri): F[Response[F]] =
-      Logger[F].warn(s"Rejected redirect URI: ${uri.renderString.filterNot(_.isControl).take(200)}") *>
+    def invalidRedirect(state: String): F[Response[F]] =
+      Logger[F].warn(s"Rejected redirect URI: ${loggable(state)}") *>
       BadRequest("Invalid redirect URI.")
 
     // Some parameter matchers. The parameter names are NOT arbitrary! They are requied by ORCID.
     object OrcidCode   extends QueryParamDecoderMatcher[String]("code")
-    object RedirectUri extends QueryParamDecoderMatcher[Uri]("state")
+    object RedirectUri extends QueryParamDecoderMatcher[String]("state")
     object Key         extends QueryParamDecoderMatcher[ApiKey]("key")
     object Role        extends QueryParamDecoderMatcher[StandardRole.Id]("role")
 
@@ -177,21 +182,18 @@ object Routes {
         }
 
       // Authentication Stage 1: Send the user to ORCID.
-      case GET -> Root / "auth" / "v1" / "stage1" :? RedirectUri(redirectUrl) =>
-        if (!validRedirect(redirectUrl))
-          invalidRedirect(redirectUrl)
-        else
-          for {
-            uri <- orcid.authenticationUri(Stage2Uri, Some(redirectUrl.toString))
-            res <- Found(Location(uri))
-          } yield res
+      case GET -> Root / "auth" / "v1" / "stage1" :? RedirectUri(ValidRedirect(redirectUrl)) =>
+        for {
+          uri <- orcid.authenticationUri(Stage2Uri, Some(redirectUrl.toString))
+          res <- Found(Location(uri))
+        } yield res
+
+      case GET -> Root / "auth" / "v1" / "stage1" :? RedirectUri(state) =>
+        invalidRedirect(state)
 
       // Authentication Stage 2: The user has returned from ORCID.
       // Insert/update a standard user, set a refresh token, and redirect to wherever the user asked to go in Stage 1.
-      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& RedirectUri(redir)) if !validRedirect(redir) =>
-        invalidRedirect(redir)
-
-      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& RedirectUri(redir)) =>
+      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& RedirectUri(ValidRedirect(redir))) =>
         dbPool.use { db =>
           for {
             access   <- orcid.getAccessToken(Stage2Uri, code) // when this fails we get a 400 back so we need to handle that case somehow
@@ -219,6 +221,9 @@ object Routes {
           } yield res.addCookie(cookie)
         } .recoverWith:
           case Database.UserDisabled(id = _) => Forbidden("Account disabled.")
+
+      case GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(_) +& RedirectUri(state) =>
+        invalidRedirect(state)
 
     }
   }

@@ -4,7 +4,11 @@
 package lucuma.sso.service
 
 import cats.effect.*
+import cats.syntax.all.*
 import lucuma.common.config.Environment
+import lucuma.sso.service.orcid.OrcidAccess
+import lucuma.sso.service.orcid.OrcidPerson
+import lucuma.sso.service.orcid.OrcidService
 import munit.CatsEffectSuite
 import org.http4s.*
 import org.http4s.headers.Location
@@ -82,11 +86,21 @@ class RedirectSuite extends CatsEffectSuite {
     assert(!valid("http://attacker.example", allowHttp = true))
     assert(!valid("http:attacker.example", allowHttp = true))
 
+  val OrcidLogin: Uri = uri"https://orcid.example/oauth/authorize"
+
+  val orcid: OrcidService[IO] =
+    new OrcidService[IO]:
+      def authenticationUri(redirect: Uri, state: Option[String]): IO[Uri] =
+        OrcidLogin.withOptionQueryParam("state", state).pure[IO]
+      def logoutUri(script: Option[String]): IO[Uri] = IO.stub
+      def getAccessToken(redirect: Uri, code: String): IO[OrcidAccess] = IO.stub
+      def getPerson(access: OrcidAccess): IO[OrcidPerson] = IO.stub
+
   def routes(environment: Environment): HttpApp[IO] =
     Routes[IO](
       dbPool       = null,
       odb          = null,
-      orcid        = null,
+      orcid        = orcid,
       jwtReader    = null,
       jwtWriter    = null,
       publicUri    = uri"http://unused",
@@ -95,21 +109,54 @@ class RedirectSuite extends CatsEffectSuite {
       environment  = environment,
     ).orNotFound
 
-  def assertNoRedirect(path: Uri, state: String): IO[Unit] =
-    routes(Environment.Production).run(Request[IO](uri = path.withQueryParam("state", state))).map: res =>
-      assert(res.status.responseClass == Status.ClientError, s"$state -> ${res.status}")
-      assert(res.headers.get[Location].isEmpty, state)
+  def stage1(environment: Environment, state: String): IO[Response[IO]] =
+    routes(environment).run(Request[IO](uri = uri"/auth/v1/stage1".withQueryParam("state", state)))
 
-  List("http:attacker.example", "//attacker.example", "/\\attacker.example", "javascript:alert(1)", "/explore", "http://explore.gemini.edu").foreach: s =>
-    test(s"stage1 does not redirect to '$s'"):
-      assertNoRedirect(uri"/auth/v1/stage1", s)
+  def assertRejected(res: Response[IO], state: String): Unit =
+    assertEquals(res.status, Status.BadRequest, state)
+    assert(res.headers.get[Location].isEmpty, state)
 
-    test(s"stage2 does not redirect to '$s'"):
-      assertNoRedirect(uri"/auth/v1/stage2?code=abc", s)
+  def assertSentToOrcid(res: Response[IO], state: String): Unit =
+    assertEquals(res.status, Status.Found, state)
+    assertEquals(res.headers.get[Location].map(_.uri), Some(OrcidLogin.withQueryParam("state", state)))
 
-  test("stage1 answers 400 for a parseable but invalid redirect"):
-    routes(Environment.Production)
-      .run(Request[IO](uri = uri"/auth/v1/stage1".withQueryParam("state", "http:attacker.example")))
-      .map(res => assertEquals(res.status, Status.BadRequest))
+  val RouteRejected: List[String] =
+    List(
+      "http:attacker.example",
+      "//attacker.example",
+      "/\\attacker.example",
+      "javascript:alert(1)",
+      "/explore",
+      "http://explore.gemini.edu",
+      "https://attacker.example\t.gemini.edu",
+      "https://attacker.example\\.gemini.edu",
+    )
+
+  RouteRejected.foreach: s =>
+    val name = s.replace("\t", "\\t")
+
+    test(s"stage1 answers 400 for '$name'"):
+      stage1(Environment.Production, s).map(assertRejected(_, s))
+
+    test(s"stage2 answers 400 for '$name'"):
+      routes(Environment.Production)
+        .run(Request[IO](uri = uri"/auth/v1/stage2?code=abc".withQueryParam("state", s)))
+        .map(assertRejected(_, s))
+
+  test("stage1 sends a valid https redirect on to ORCID"):
+    val state = "https://explore.gemini.edu/p-123?tab=x#section"
+    stage1(Environment.Production, state).map(assertSentToOrcid(_, state))
+
+  test("stage1 accepts http in the local environment only"):
+    val state = "http://local.gemini.edu:8080/"
+    stage1(Environment.Local, state).map(assertSentToOrcid(_, state)) *>
+    stage1(Environment.Dev, state).map(assertRejected(_, state)) *>
+    stage1(Environment.Production, state).map(assertRejected(_, state))
+
+  test("rejected values are cleaned before they are logged"):
+    val dirty = "https://x\u2028FAKE\u202e\n\tENTRY" + ("a" * 500)
+    val clean = Routes.loggable(dirty)
+    assert(clean.startsWith("https://xFAKEENTRYaaa"), clean)
+    assertEquals(clean.length, 200)
 
 }
