@@ -363,10 +363,9 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
 
   private lazy val ChangePrincipalInvestigator: MutationField =
     MutationField("changePrincipalInvestigator", ChangePrincipalInvestigatorInput.Binding): (input, child) =>
-      services.useTransactionally:
-        programUserService.changePrincipalInvestigator(input).map: m =>
-          m.map: pui =>
-            Unique(Filter(Predicates.programUser.id.eql(pui), child))
+      services.useNonTransactionally:
+        programUserService.changePrincipalInvestigator(input).nestMap: pui =>
+          Unique(Filter(Predicates.programUser.id.eql(pui), child))
 
   private lazy val CloneGroup: MutationField =
     MutationField("cloneGroup", CloneGroupInput.Binding): (input, child) =>
