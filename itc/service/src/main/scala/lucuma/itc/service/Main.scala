@@ -184,8 +184,10 @@ object Main extends IOApp with ItcCacheOrRemote {
             corsPolicy:
               cacheMiddleware:
                 Routes.forOpenService(service, wsb, RoutesConfig(graphQLPath = "itc"))
-        HstsMiddleware.hsts[F](cfg.environment).apply:
-          (health <+> routes).orNotFound
+        HstsMiddleware
+          .hsts[F](cfg.environment)
+          .apply:
+            (health <+> routes).orNotFound
 
   // Custom class loader to give priority to the jars in the urls over the parent classloader
   class ReverseClassLoader(urls: Array[URL], parent: ClassLoader)

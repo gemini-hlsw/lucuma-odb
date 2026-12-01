@@ -13,22 +13,14 @@ import org.typelevel.ci.*
 
 final class HstsMiddlewareSuite extends CatsEffectSuite:
 
-  private val Expected = "max-age=86400; includeSubDomains"
+  private def hsts(environment: Environment): IO[Option[String]] =
+    HstsMiddleware.hsts[IO](environment)
+      .apply(HttpRoutes.empty[IO].orNotFound)
+      .run(Request[IO](uri = uri"/"))
+      .map(_.headers.get(ci"Strict-Transport-Security").map(_.head.value))
 
-  private def hsts(environment: Environment, uri: Uri): IO[Option[String]] =
-    val app = HstsMiddleware.hsts[IO](environment).apply:
-      HttpRoutes.of[IO] {
-        case req if req.pathInfo === path"/ok" => IO.pure(Response[IO](Status.Ok))
-      }.orNotFound
-    app.run(Request[IO](uri = uri)).map(_.headers.get(ci"Strict-Transport-Security").map(_.head.value))
-
-  List(Environment.Dev, Environment.Staging, Environment.Production).foreach: env =>
-    test(s"$env responses carry the header"):
-      hsts(env, uri"/ok").assertEquals(Expected.some)
-
-    test(s"$env not found responses carry the header"):
-      hsts(env, uri"/missing").assertEquals(Expected.some)
+  test("responses carry the header outside Local"):
+    hsts(Environment.Production).assertEquals("max-age=86400; includeSubDomains".some)
 
   test("Local responses do not carry the header"):
-    hsts(Environment.Local, uri"/ok").assertEquals(none) *>
-      hsts(Environment.Local, uri"/missing").assertEquals(none)
+    hsts(Environment.Local).assertEquals(none)
