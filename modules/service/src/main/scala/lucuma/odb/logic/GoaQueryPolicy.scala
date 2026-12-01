@@ -45,6 +45,7 @@ import lucuma.odb.sequence.gmos.mos.Config.GmosSouth as GmosSouthMos
 import lucuma.odb.sequence.gnirs.imaging.Config as GnirsImaging
 import lucuma.odb.sequence.gnirs.spectroscopy.Config as GnirsSpectroscopy
 import lucuma.odb.sequence.igrins2.longslit.Config as Igrins2LongSlit
+import lucuma.odb.sequence.scorpio.imaging.Config as ScorpioImaging
 import lucuma.odb.sequence.scorpio.longslit.Config as ScorpioLongSlit
 import lucuma.odb.sequence.visitor.Config as Visitor
 
@@ -173,6 +174,8 @@ object GoaQueryPolicy:
         gnirsScienceArea.shapeAt(pa, off, c.fpu, c.camera, c.prism).toList
       case _: Igrins2LongSlit    =>
         List(igrins2ScienceArea.scienceSlitFOV)
+      case _: ScorpioImaging     =>
+        List(scorpioScienceArea.imagingMode.shapeAt(pa, off))
       case c: ScorpioLongSlit    =>
         List(scorpioScienceArea.longSlitMode.shapeAt(pa, off, c.fpu))
       case c: Visitor            =>
@@ -203,6 +206,7 @@ object GoaQueryPolicy:
       case _: GnirsImaging       => ScienceMode.Imaging.some
       case _: GnirsSpectroscopy  => ScienceMode.Spectroscopy.some
       case _: Igrins2LongSlit    => ScienceMode.Spectroscopy.some
+      case _: ScorpioImaging     => ScienceMode.Imaging.some
       case _: ScorpioLongSlit    => ScienceMode.Spectroscopy.some
       case v: Visitor            =>
         v.mode match

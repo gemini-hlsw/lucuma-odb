@@ -209,6 +209,9 @@ trait Services[F[_]]:
   /** The `Igrins2SequenceService` */
   def igrins2SequenceService: Igrins2SequenceService[F]
 
+  /** The `ScorpioImagingService`. */
+  def scorpioImagingService: ScorpioImagingService[F]
+
   /** The `ScorpioLongSlitService`. */
   def scorpioLongSlitService: ScorpioLongSlitService[F]
 
@@ -426,6 +429,7 @@ object Services:
       lazy val archiveDuplicationService = ArchiveDuplicationService.instantiate
       lazy val igrins2LongSlitService = Igrins2LongSlitService.instantiate
       lazy val igrins2SequenceService = Igrins2SequenceService.instantiate
+      lazy val scorpioImagingService = ScorpioImagingService.instantiate
       lazy val scorpioLongSlitService = ScorpioLongSlitService.instantiate
       lazy val scorpioSequenceService = ScorpioSequenceService.instantiate
       lazy val obsAttachmentAssignmentService = ObsAttachmentAssignmentService.instantiate
@@ -520,6 +524,7 @@ object Services:
     def groupConstraintWaiverService[F[_]](using Services[F]): GroupConstraintWaiverService[F] = summon[Services[F]].groupConstraintWaiverService
     def groupStandingService[F[_]](using Services[F]): GroupStandingService[F] = summon[Services[F]].groupStandingService
     def igrins2LongSlitService[F[_]](using Services[F]): Igrins2LongSlitService[F] = summon[Services[F]].igrins2LongSlitService
+    def scorpioImagingService[F[_]](using Services[F]): ScorpioImagingService[F] = summon[Services[F]].scorpioImagingService
     def scorpioLongSlitService[F[_]](using Services[F]): ScorpioLongSlitService[F] = summon[Services[F]].scorpioLongSlitService
     def scorpioSequenceService[F[_]](using Services[F]): ScorpioSequenceService[F] = summon[Services[F]].scorpioSequenceService
     def igrins2SequenceService[F[_]](using Services[F]): Igrins2SequenceService[F] = summon[Services[F]].igrins2SequenceService

@@ -228,6 +228,7 @@ object OdbMapping {
           with Igrins2DynamicMapping[F]
           with Igrins2LongSlitMapping[F]
           with ScorpioDynamicMapping[F]
+          with ScorpioImagingMapping[F]
           with ScorpioLongSlitMapping[F]
           with ScorpioStaticMapping[F]
           with GnirsImagingMapping[F]
@@ -524,6 +525,7 @@ object OdbMapping {
                 GroupElementMapping,
                 GroupAllElementsMapping,
                 Igrins2LongSlitMapping,
+                ScorpioImagingMapping,
                 ScorpioLongSlitMapping,
                 ScorpioStaticMapping,
                 Igrins2StaticMapping,
@@ -761,6 +763,7 @@ object OdbMapping {
                 Flamingos2LongSlitElaborator,
                 Flamingos2MosElaborator,
                 Igrins2LongSlitElaborator,
+                ScorpioImagingElaborator,
                 ScorpioLongSlitElaborator,
                 GnirsImagingElaborator,
                 GnirsSpectroscopyElaborator,

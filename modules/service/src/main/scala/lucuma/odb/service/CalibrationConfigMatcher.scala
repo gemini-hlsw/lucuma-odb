@@ -88,6 +88,7 @@ object CalibrationConfigMatcher:
       case _: GnirsImagingConfigs      => GnirsImaging
       case Igrins2Configs              => Igrins2LongSlit
       case ScorpioConfigs              => ScorpioLongSlit
+      case ScorpioImagingConfigs       => ScorpioImaging
       case VisitorConfigSubset(v)      => v.mode
     matchers(modeType, calibRole)
 
