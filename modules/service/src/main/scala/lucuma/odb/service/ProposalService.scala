@@ -170,7 +170,7 @@ object ProposalService {
   }
 
   /** Stand-in for a value that the proposal doesn't have. */
-  private val Missing: String = "<Missing>"
+  private[odb] val Missing: String = "<Missing>"
 
   /** Stand-in for a list that has no elements. */
   private val Empty: String = "None"

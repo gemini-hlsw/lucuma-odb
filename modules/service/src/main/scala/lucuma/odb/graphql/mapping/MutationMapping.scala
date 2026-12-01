@@ -855,10 +855,9 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
 
   private lazy val RedeemUserInvitation =
     MutationField("redeemUserInvitation", RedeemUserInvitationInput.Binding): (input, child) =>
-      services.useTransactionally:
-        userInvitationService.redeemUserInvitation(input).map: rId =>
-          rId.map: id =>
-            Unique(Filter(Predicates.userInvitation.id.eql(id), child))
+      services.useNonTransactionally:
+        userInvitationService.redeemUserInvitation(input).nestMap: id =>
+          Unique(Filter(Predicates.userInvitation.id.eql(id), child))
 
   private lazy val RevokeUserInvitation =
     MutationField("revokeUserInvitation", RevokeUserInvitationInput.Binding): (input, child) =>
