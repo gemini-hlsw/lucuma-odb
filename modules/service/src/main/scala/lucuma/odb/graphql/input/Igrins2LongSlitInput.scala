@@ -14,7 +14,7 @@ import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.SlitTelescopeConfigs
 import lucuma.core.model.TelluricType
 import lucuma.core.model.sequence.TelescopeConfigSpec
-import lucuma.core.model.sequence.igrins2.MaxExposureTime
+import lucuma.core.model.sequence.igrins2.SvcMaxExposureTime
 import lucuma.core.model.sequence.igrins2.SvcMinExposureTime
 import lucuma.core.util.TimeSpan
 import lucuma.odb.data.Nullable
@@ -35,9 +35,9 @@ object Igrins2LongSlitInput:
     /** An explicit SVC exposure must respect the slit-viewing camera limit.
       */
     private def validateExposure(ts: TimeSpan): Result[TimeSpan] =
-      if ts >= SvcMinExposureTime && ts <= MaxExposureTime then Result(ts)
+      if ts >= SvcMinExposureTime && ts <= SvcMaxExposureTime then Result(ts)
       else Result.failure(
-        s"SVC exposure time must be between ${secondsLabel(SvcMinExposureTime)} s and ${secondsLabel(MaxExposureTime)} s."
+        s"SVC exposure time must be between ${secondsLabel(SvcMinExposureTime)} s and ${secondsLabel(SvcMaxExposureTime)} s."
       )
 
     /** Create semantics: each field is set-or-skip (`Option`). */
