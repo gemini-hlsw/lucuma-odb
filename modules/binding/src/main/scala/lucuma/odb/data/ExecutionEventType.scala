@@ -8,6 +8,8 @@ import lucuma.core.util.Enumerated
 enum ExecutionEventType(val tag: String) derives Enumerated:
   case Sequence extends ExecutionEventType("sequence")
   case Slew     extends ExecutionEventType("slew")
-  case Atom     extends ExecutionEventType("atom")
+  case Atom
+      extends ExecutionEventType("atom")
+      with Enumerated.Obsolete("Atom events are no longer recorded.")
   case Step     extends ExecutionEventType("step")
   case Dataset  extends ExecutionEventType("dataset")
