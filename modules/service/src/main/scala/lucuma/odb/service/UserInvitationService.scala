@@ -47,7 +47,8 @@ trait UserInvitationService[F[_]]:
 
   /**
    * Redeem an invitation. Whether it is accepted or declined, the issuer is
-   * notified by email after the redemption commits.
+   * notified by email after the redemption commits, unless the invitation is
+   * to a support role.
    */
   def redeemUserInvitation(input: RedeemUserInvitationInput)(using NoTransaction[F]): F[Result[UserInvitation.Id]]
 
@@ -211,13 +212,18 @@ object UserInvitationService:
       /**
        * Tells the issuer that `invitee` accepted or declined the invitation. The
        * invitation has already been redeemed, so a send that fails is a warning.
-       * An issuer without a valid email address is not notified.
+       * An issuer without a valid email address is not notified, and neither is
+       * the issuer of an invitation to a support role.
        */
       def sendResponseNotice(
         invitee: StandardUser,
         notice:  ResponseNotice
       )(using NoTransaction[F]): F[Result[Unit]] =
-        notice.issuerEmail.flatMap(EmailAddress.from(_).toOption).fold(Result.unit.pure[F]): to =>
+        val isSupport = notice.role match
+          case ProgramUserRole.SupportPrimary | ProgramUserRole.SupportSecondary => true
+          case _                                                                 => false
+
+        notice.issuerEmail.flatMap(EmailAddress.from(_).toOption).filterNot(_ => isSupport).fold(Result.unit.pure[F]): to =>
           val (subject, text, html) = responseMessage(invitee, notice)
           val replyTo = invitee.profile.email.flatMap(EmailAddress.from(_).toOption)
           services
