@@ -297,7 +297,7 @@ class partnerLeads extends OdbSuite:
       ar1         <- coi(pid, AR)
       ar2         <- coi(pid, AR)
       _           <- setSplits(pid, (CA, 50, Lead.Omit), (AR, 50, Lead.Choose(ar1)))
-      _           <- query(
+      _           <- queryIor(  // the new PI has no email address, so a warning is expected
                        pi,
                        s"""
                          mutation {
@@ -334,7 +334,7 @@ class partnerLeads extends OdbSuite:
       us          <- coi(pid, US)
       _           <- setSplits(pid, (US, 100, Lead.Omit))
       _           <- assertLeads(pid, US -> piId)
-      _           <- query(
+      _           <- queryIor(  // the new PI has no email address, so a warning is expected
                        pi,
                        s"""
                          mutation {

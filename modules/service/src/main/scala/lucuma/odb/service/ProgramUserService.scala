@@ -15,9 +15,11 @@ import cats.syntax.functor.*
 import cats.syntax.functorFilter.*
 import cats.syntax.option.*
 import cats.syntax.traverse.*
+import eu.timepit.refined.types.string.NonEmptyString
 import grackle.Result
 import grackle.ResultT
 import grackle.syntax.*
+import lucuma.core.data.EmailAddress
 import lucuma.core.enums.Partner
 import lucuma.core.enums.PartnerLinkType
 import lucuma.core.enums.ProgramUserRole
@@ -27,10 +29,12 @@ import lucuma.core.model.GuestUser
 import lucuma.core.model.PartnerLink
 import lucuma.core.model.Program
 import lucuma.core.model.ProgramUser
+import lucuma.core.model.ProposalReference
 import lucuma.core.model.ServiceRole
 import lucuma.core.model.StandardRole
 import lucuma.core.model.StandardUser
 import lucuma.core.model.User
+import lucuma.odb.Config
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
 import lucuma.odb.data.UserType
@@ -40,6 +44,7 @@ import lucuma.odb.graphql.input.ChangeProgramUserRoleInput
 import lucuma.odb.graphql.input.LinkUserInput
 import lucuma.odb.graphql.input.ProgramUserPropertiesInput
 import lucuma.odb.service.Services.ServiceAccess
+import lucuma.odb.service.Services.asSuperUser
 import lucuma.odb.util.Codecs.educational_status
 import lucuma.odb.util.Codecs.exchange_partner
 import lucuma.odb.util.Codecs.gender
@@ -49,11 +54,15 @@ import lucuma.odb.util.Codecs.partner_link_type
 import lucuma.odb.util.Codecs.program_id
 import lucuma.odb.util.Codecs.program_user_id
 import lucuma.odb.util.Codecs.program_user_role
+import lucuma.odb.util.Codecs.proposal_reference
+import lucuma.odb.util.Codecs.text_nonempty
 import lucuma.odb.util.Codecs.user_id
 import lucuma.odb.util.Codecs.user_type
 import lucuma.odb.util.Codecs.varchar_nonempty
+import org.http4s.Uri
 import skunk.*
 import skunk.codec.boolean.bool
+import skunk.codec.text.text
 import skunk.codec.text.varchar
 import skunk.data.Completion
 import skunk.syntax.all.*
@@ -86,11 +95,16 @@ trait ProgramUserService[F[_]]:
    * coinvestigator.  Only the current PI of the program or a staff (or greater)
    * user may perform this operation.
    *
+   * Once the transfer is committed, the new PI is notified by email (when they
+   * have a usable address).  The email is sent outside the transaction, so a
+   * failure to send it does not undo the transfer but is reported as a
+   * warning.
+   *
    * @return the program user id of the new PI
    */
   def changePrincipalInvestigator(
     input: ChangePrincipalInvestigatorInput
-  )(using Transaction[F]): F[Result[ProgramUser.Id]]
+  )(using NoTransaction[F]): F[Result[ProgramUser.Id]]
 
   /**
    * Updates program user properties such as preferred profile, thesis and
@@ -158,7 +172,83 @@ trait ProgramUserService[F[_]]:
   )(using ServiceAccess, Transaction[F]): F[Result[List[Program.Id]]]
 
 object ProgramUserService:
-  def instantiate[F[_]: Concurrent](using Services[F]): ProgramUserService[F] =
+  /**
+   * What the new PI is told when the PI role is transferred to them.  The email
+   * is sent only after the transfer commits.
+   */
+  private case class PiChangeNotice(
+    programId: Program.Id,
+    recipient: EmailAddress,
+    replyTo:   Option[EmailAddress],
+    subject:   NonEmptyString,
+    text:      NonEmptyString,
+    html:      NonEmptyString
+  )
+
+  /**
+   * The facts about a program needed to write the PI change email, read before
+   * the transfer so that the former PI can still be found by role.
+   */
+  private case class PiChangeContext(
+    programId:      Program.Id,
+    reference:      Option[ProposalReference],
+    title:          Option[NonEmptyString],
+    formerPiUserId: Option[User.Id],
+    formerPiName:   Option[String],
+    formerPiEmail:  Option[String],
+    newPiEmail:     Option[String]
+  ):
+
+    /**
+     * The email to the new PI, or `None` if they have no usable address.  The
+     * proposal is named by its reference, or by the program id before a
+     * reference is assigned at submission.
+     *
+     * The email says who made the change when `actor` (the user making it) has
+     * a name: the former PI, named with their email as on the program (falling
+     * back to their account), or a staff member, named without their email.
+     * Otherwise, as for a service user or a user without a name, it uses the
+     * passive "You have been made ...".  Replies go to the former PI when they
+     * made the change, and nowhere otherwise.
+     *
+     * The text and html bodies say the same thing; the html escapes the names,
+     * emails and title, and links the proposal.
+     */
+    def notice(actor: User, exploreUrl: Uri): Option[PiChangeNotice] =
+      newPiEmail.flatMap(EmailAddress.from(_).toOption).map: recipient =>
+        val label      = reference.fold(programId.toString)(_.label)
+        val url        = (exploreUrl / label).renderString
+        val formerName = formerPiName.getOrElse("The former PI")
+
+        val who: Option[(String, Option[EmailAddress])] =
+          actor match
+            case u: StandardUser if formerPiUserId.contains(u.id) =>
+              val email = formerPiEmail.orElse(u.profile.email).flatMap(EmailAddress.from(_).toOption)
+              formerPiName.orElse(u.profile.profile.displayName).tupleRight(email)
+            case u: StandardUser                                  =>
+              u.profile.profile.displayName.tupleRight(none)
+            case _                                                =>
+              none
+
+        def body(esc: String => String, link: String): NonEmptyString =
+          val titleText = title.fold("")(t => s""": "${esc(t.value)}"""")
+          val made      = s"the Principal Investigator of Gemini proposal ${esc(label)}$titleText."
+          val lead      = who.fold(s"You have been made $made"): (name, email) =>
+            s"${esc(name)}${email.fold("")(e => s" (${esc(e.value.value)})")} has made you $made"
+          NonEmptyString.unsafeFrom(
+            s"$lead ${esc(formerName)} remains on the proposal as a co-investigator. You can view the proposal at $link."
+          )
+
+        PiChangeNotice(
+          programId = programId,
+          recipient = recipient,
+          replyTo   = who.flatMap(_._2),
+          subject   = NonEmptyString.unsafeFrom(s"You are now the PI of $label"),
+          text      = body(identity, url),
+          html      = body(ProposalService.escapeHtml, s"""<a href="$url">$url</a>""")
+        )
+
+  def instantiate[F[_]: Concurrent](emailConfig: Config.Email)(using Services[F]): ProgramUserService[F] =
     new ProgramUserService[F]:
 
       override def selectLinkData(
@@ -216,7 +306,54 @@ object ProgramUserService:
 
       override def changePrincipalInvestigator(
         input: ChangePrincipalInvestigatorInput
-      )(using Transaction[F]): F[Result[ProgramUser.Id]] =
+      )(using NoTransaction[F]): F[Result[ProgramUser.Id]] =
+        // Without an address, the warning lets the caller suggest contacting
+        // the new PI some other way.
+        val noAddress: Result[Unit] =
+          OdbError.EmailSendError(
+            "The PI was changed, but no notification email was sent because the new PI has no email address.".some
+          ).asWarning(())
+
+        (for
+          (id, notice) <- ResultT(services.transactionally(transferPi(input)))
+          _            <- ResultT(notice.fold(noAddress.pure[F])(sendPiChangeNotice))
+        yield id).value
+
+      /**
+       * Sends the PI change email and records it.  Any failure becomes a
+       * warning, since the transfer itself has already been committed.  As for
+       * the other emails, a failure to record it is reported like a failure to
+       * send it.
+       */
+      private def sendPiChangeNotice(n: PiChangeNotice)(using NoTransaction[F]): F[Result[Unit]] =
+        val failure = s"The PI was changed, but the notification email to ${n.recipient.value.value} failed"
+
+        def warning(detail: Option[String]): Result[Unit] =
+          OdbError.EmailSendError(detail.fold(s"$failure.")(d => s"$failure: $d").some).asWarning(())
+
+        (for
+          id <- ResultT(emailService.sendToProvider(emailConfig.invitationFrom, n.recipient, n.subject, n.text, n.html.some, n.replyTo))
+          _  <- ResultT:
+                  services.transactionally:
+                    asSuperUser:
+                      emailService.recordEmail(id, n.programId, emailConfig.invitationFrom, n.recipient, n.subject, n.text, n.html.some, n.replyTo)
+        yield ()).value
+          .map:
+            case Result.Failure(ps)      => warning(ps.map(_.message).mkString_("; ").some)
+            case Result.InternalError(t) => warning(Option(t.getMessage))
+            case r                       => r
+          .handleError(t => warning(Option(t.getMessage)))
+
+      /**
+       * Performs the transfer, returning the new PI and the email to send them
+       * (if they have a usable address).  The transaction commits even when the
+       * result is a failure, so a failure rolls it back explicitly: otherwise a
+       * demotion followed by a failed promotion would leave the program without
+       * a PI.
+       */
+      private def transferPi(
+        input: ChangePrincipalInvestigatorInput
+      )(using Transaction[F]): F[Result[(ProgramUser.Id, Option[PiChangeNotice])]] =
 
         def execUpdate(af: AppliedFragment, onFailure: => OdbError): F[Result[Unit]] =
           session.prepare(af.fragment.command).flatMap: pq =>
@@ -238,10 +375,12 @@ object ProgramUserService:
               // is baked into the demotion, so an unauthorized caller updates zero
               // rows and is rejected as not authorized.
               (for
+                c <- ResultT.liftF(session.unique(Statements.SelectPiChangeContext)(input.programUserId, pid))
                 _ <- ResultT(execUpdate(Statements.demoteCurrentPi(pid, user), OdbError.NotAuthorized(user.id)))
                 _ <- ResultT(execUpdate(Statements.promoteCoiToPi(input.programUserId), OdbError.UpdateFailed("Failed to promote the coinvestigator to PI.".some)))
                 _ <- ResultT.liftF(partnerLeadService.syncAll(List(pid)))
-              yield input.programUserId).value
+              yield (input.programUserId, c.notice(user, emailConfig.exploreUrl))).value
+          .flatTap(r => transaction.rollback.unlessA(r.hasValue))
 
       override def deleteProgramUser(
         id: ProgramUser.Id
@@ -451,6 +590,33 @@ object ProgramUserService:
       sourceUser.role.access match
         case Admin | Staff | Service => none
         case _                       => existsUserAsPi(programId, sourceUser.id).some
+
+    /**
+     * What the PI change email needs to know: the proposal reference and title,
+     * the current (soon to be former) PI, and the email of the program user
+     * about to become PI.
+     */
+    private[ProgramUserService] val SelectPiChangeContext: Query[(ProgramUser.Id, Program.Id), PiChangeContext] =
+      sql"""
+        SELECT
+          prog.c_program_id,
+          prog.c_proposal_reference,
+          prog.c_name,
+          pi.c_user_id,
+          pi.c_display_name,
+          pi.c_email,
+          coi.c_email
+        FROM t_program prog
+        LEFT JOIN v_program_user pi
+          ON pi.c_program_id = prog.c_program_id
+         AND pi.c_role = 'pi'
+        LEFT JOIN v_program_user coi
+          ON coi.c_program_id = prog.c_program_id
+         AND coi.c_program_user_id = $program_user_id
+        WHERE prog.c_program_id = $program_id
+      """.query(
+        program_id *: proposal_reference.opt *: text_nonempty.opt *: user_id.opt *: text.opt *: varchar.opt *: varchar.opt
+      ).to[PiChangeContext]
 
     /** Demotes the program's current PI to Coi, subject to the access check. */
     def demoteCurrentPi(

@@ -436,7 +436,7 @@ object Services:
       lazy val partnerLeadService = PartnerLeadService.instantiate
       lazy val programNoteService = ProgramNoteService.instantiate
       lazy val tooTriggerService = TooTriggerService.instantiate
-      lazy val programUserService = ProgramUserService.instantiate
+      lazy val programUserService = ProgramUserService.instantiate(emailConfig)
       lazy val smartGcalService = SmartGcalService.instantiate
       lazy val tacFeedbackService = TacFeedbackService.instantiate
       lazy val targetService = TargetService.instantiate
