@@ -40,12 +40,14 @@ class redeemUserInvitationEmail extends OdbSuite:
   val noEmailIssuer  = TestUsers.Standard(3, piRole(301), givenName = "Nora".some, familyName = "Nomail".some)
   val noEmailInvitee = TestUsers.Standard(4, piRole(401), givenName = "Nell".some, familyName = "Nomail".some)
   val failingIssuer  = TestUsers.Standard(5, piRole(501), givenName = "Fay".some, familyName = "Failing".some, email = "bad@wolf.com".some)
+  val staff          = TestUsers.Standard(6, StandardRole.Staff(Gid[StandardRole.Id].fromLong.getOption(601).get), givenName = "Stan".some, familyName = "Staff".some, email = "stan@gemini.edu".some)
 
-  val validUsers = List(issuer, invitee, noEmailIssuer, noEmailInvitee, failingIssuer)
+  val validUsers = List(issuer, invitee, noEmailIssuer, noEmailInvitee, failingIssuer, staff)
 
   val issuerAddress  = EmailAddress.unsafeFrom("iris@issuer.edu")
   val invitedAddress = EmailAddress.unsafeFrom("bob@dobbs.com")
   val badAddress     = EmailAddress.unsafeFrom("bad@wolf.com")
+  val staffAddress   = EmailAddress.unsafeFrom("stan@gemini.edu")
 
   // Like `invitationEmailRequestHandler`, but the provider rejects `badAddress`.
   override val httpRequestHandler =
@@ -205,3 +207,23 @@ class redeemUserInvitationEmail extends OdbSuite:
              )
       rs  <- getEmailRecipients(pid)
     yield assertEquals(rs, List(invitedAddress))
+
+  test("an issuer who is not on the program is notified at their account email"):
+    for
+      pid <- createProgramAs(issuer, "Dark Matter")
+      inv <- invite(pid, as = staff)
+      _   <- redeemUserInvitationAs(invitee, inv)
+      ms  <- getEmailMessages(pid, staffAddress)
+    yield assertEquals(ms, List(message(pid.toString, "Dark Matter")))
+
+  for
+    role   <- List(ProgramUserRole.SupportPrimary, ProgramUserRole.SupportSecondary)
+    accept <- List(true, false)
+  do
+    test(s"redeeming a ${role.tag} invitation (accept = $accept) does not notify the issuer"):
+      for
+        pid <- createProgramAs(issuer, "Dark Matter")
+        inv <- invite(pid, role, as = staff)
+        _   <- redeemUserInvitationAs(invitee, inv, accept = accept)
+        rs  <- getEmailRecipients(pid)
+      yield assertEquals(rs, List(invitedAddress))
