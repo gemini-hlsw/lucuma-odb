@@ -30,10 +30,10 @@ object ServerMiddleware:
     HttpInstrumentation.server[F](recordHeaders = true)
 
   /**
-   * Redirects plain HTTP to HTTPS and adds the headers every response must carry. Apply to the
-   * final app, after `orNotFound`.
+   * Redirects plain HTTP to HTTPS and adds `Strict-Transport-Security`. Apply to the final app,
+   * after `orNotFound`.
    */
-  def hardening[F[_]: Applicative](environment: Environment): Endo[HttpApp[F]] =
+  def transportSecurity[F[_]: Applicative](environment: Environment): Endo[HttpApp[F]] =
     HttpsMiddleware.redirect[F](environment) andThen HstsMiddleware.hsts[F](environment)
 
   /** A middleware that logs request and response. Sensitive headers are redacted outside Local. */
@@ -50,7 +50,7 @@ object ServerMiddleware:
       serviceErrorLogAction   = Logger[F].error(_)(_)
     )
 
-  /** A middleware that composes all the others defined in this module, except instrumentation and `hardening`. */
+  /** A middleware that composes all the others defined in this module, except instrumentation and `transportSecurity`. */
   def apply[F[_]: Async: Logger](
     config: Config,
   ): Middleware[F] =

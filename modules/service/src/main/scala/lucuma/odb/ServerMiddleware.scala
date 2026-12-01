@@ -101,13 +101,13 @@ object ServerMiddleware {
       else resp.putHeaders(`Cache-Control`(CacheDirective.`no-store`))
 
   /**
-   * Rejects plain HTTP and adds the headers every response must carry. Apply to the final app,
-   * after `orNotFound`.
+   * Rejects plain HTTP and adds `Strict-Transport-Security`. Apply to the final app, after
+   * `orNotFound`.
    */
-  def hardening[F[_]: Applicative](environment: Environment): Endo[HttpApp[F]] =
-    HttpsMiddleware.require[F](environment) andThen noStore[F] andThen HstsMiddleware.hsts[F](environment)
+  def transportSecurity[F[_]: Applicative](environment: Environment): Endo[HttpApp[F]] =
+    HttpsMiddleware.require[F](environment) andThen HstsMiddleware.hsts[F](environment)
 
-  /** A middleware that composes all the others defined in this module, except instrumentation and `hardening`. */
+  /** A middleware that composes all the others defined in this module, except instrumentation, `noStore` and `transportSecurity`. */
   def apply[F[_]: Async: Tracer: Logger](
     environment: Environment,
     domain: List[String],

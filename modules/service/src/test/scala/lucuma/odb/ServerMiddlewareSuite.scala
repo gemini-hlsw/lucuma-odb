@@ -37,9 +37,9 @@ class ServerMiddlewareSuite extends CatsEffectSuite:
   test("a response that sets its own Cache-Control keeps it"):
     cacheControl(uri"/public").assertEquals("public, max-age=3600".some)
 
-  private def hardened(environment: Environment, proto: Option[String]): IO[Response[IO]] =
+  private def secured(environment: Environment, proto: Option[String]): IO[Response[IO]] =
     val req = Request[IO](uri = uri"/missing")
-    ServerMiddleware.hardening[IO](environment)
+    ServerMiddleware.transportSecurity[IO](environment)
       .apply(HttpRoutes.empty[IO].orNotFound)
       .run(proto.fold(req)(p => req.putHeaders(Header.Raw(ci"X-Forwarded-Proto", p))))
 
@@ -50,19 +50,14 @@ class ServerMiddlewareSuite extends CatsEffectSuite:
 
   test("every response carries Strict-Transport-Security outside Local"):
     Deployed.traverse_ : env =>
-      hardened(env, "https".some).map(header(_, ci"Strict-Transport-Security")).assertEquals("max-age=86400; includeSubDomains".some)
+      secured(env, "https".some).map(header(_, ci"Strict-Transport-Security")).assertEquals("max-age=86400; includeSubDomains".some)
 
   test("Local responses carry no Strict-Transport-Security"):
-    hardened(Environment.Local, none).map(header(_, ci"Strict-Transport-Security")).assertEquals(none)
+    secured(Environment.Local, none).map(header(_, ci"Strict-Transport-Security")).assertEquals(none)
 
-  test("hardening keeps no-store"):
-    hardened(Environment.Production, "https".some).map(header(_, ci"Cache-Control")).assertEquals("no-store".some)
-
-  test("plain HTTP is rejected outside Local, with no-store"):
+  test("plain HTTP is rejected outside Local"):
     Deployed.traverse_ : env =>
-      hardened(env, "http".some).map: res =>
-        assertEquals(res.status, Status.Forbidden)
-        assertEquals(header(res, ci"Cache-Control"), "no-store".some)
+      secured(env, "http".some).map(_.status).assertEquals(Status.Forbidden)
 
   test("Local serves plain HTTP"):
-    hardened(Environment.Local, "http".some).map(_.status).assertEquals(Status.NotFound)
+    secured(Environment.Local, "http".some).map(_.status).assertEquals(Status.NotFound)

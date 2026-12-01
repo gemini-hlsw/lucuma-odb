@@ -208,7 +208,7 @@ object FMain extends AnsiColor {
                        BuildInfo.gitHeadCommit.getOrElse("unknown"),
                        healthChecks(singleSession(config.database), httpClient, config.orcid)
                      ))
-    } yield wsb => instrument(ServerMiddleware.hardening[F](config.environment).apply((health <+> middleware {
+    } yield wsb => instrument(ServerMiddleware.transportSecurity[F](config.environment).apply((health <+> middleware {
       val localClient = LocalSsoClient(config.ssoJwtReader, dbPool)
       val odb = OdbClient[F](httpClient, config.ssoJwtWriter, config.odbRootUri, serviceUser)
       Routes[F](
