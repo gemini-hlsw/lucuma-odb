@@ -2,9 +2,12 @@
 // For license information see LICENSE or https://opensource.org/licenses/BSD-3-Clause
 
 import cats.effect.IO
+import cats.syntax.all.*
+import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.Flamingos2CustomSlitWidth
 import lucuma.odb.phase0.FileReader
 import lucuma.odb.phase0.FpuOption
+import lucuma.odb.phase0.ImagingRow
 import munit.CatsEffectSuite
 
 class Phase0LoaderSuite extends CatsEffectSuite:
@@ -191,3 +194,18 @@ class Phase0LoaderSuite extends CatsEffectSuite:
       .toList
       .map: rows =>
         assertEquals(rows.length, 2)
+
+  test("alopeke and zorro load the same 10 filters"):
+    def filters(pipe: fs2.Pipe[IO, Byte, (ImagingRow, PosInt)]): IO[List[List[String]]] =
+      fs2.io
+        .readClassResource[IO, Phase0LoaderSuite](imgFileName)
+        .through(pipe)
+        .map(_._1.filter.split(',').toList)
+        .compile
+        .toList
+
+    val rdr = FileReader[IO](imgFileName)
+    (filters(rdr.alopekeImaging), filters(rdr.zorroImaging)).mapN: (alopeke, zorro) =>
+      assertEquals(alopeke.map(_.length), List(10, 10))
+      assert(alopeke.forall(_.contains("Halpha")))
+      assertEquals(alopeke, zorro)
