@@ -14,6 +14,8 @@ import lucuma.core.model.Program
 import lucuma.core.model.StandardUser
 import lucuma.core.model.Target
 import lucuma.core.model.User
+import lucuma.odb.util.Codecs.observation_id
+import skunk.syntax.all.*
 
 /**
  * The GMOS IFU acquisition ROI (sc-10044).  It pairs the ROI for the field image with the ROI used
@@ -123,9 +125,102 @@ class updateObservations_GmosIfuAcquisition extends OdbSuite:
     for
       oid <- setup
       _   <- query(pi, updateMutation(oid, "gmosNorthIfu: { acquisition: { explicitRoi: FULL_FRAME } }"))
-      _   <- expect(pi, updateMutation(oid, "gmosNorthIfu: { acquisition: { explicitRoi: STAMP_FULL_FRAME } }"),
-               expected("STAMP_FULL_FRAME", "\"STAMP_FULL_FRAME\"").asRight)
+      _   <- expect(pi, updateMutation(oid, "gmosNorthIfu: { acquisition: { explicitRoi: CCD2_FULL_FRAME } }"),
+               expected("CCD2_FULL_FRAME", "\"CCD2_FULL_FRAME\"").asRight)
     yield ()
+
+  private val ObsoleteRoiError: String =
+    "'explicitRoi' must contain one of: CCD2_FULL_FRAME, FULL_FRAME"
+
+  // The IFU is off-axis, so the central stamp never contains it (sc-11713).
+  test("the obsolete Stamp + Full Frame ROI is rejected on update"):
+    for
+      oid <- setup
+      _   <- query(pi, updateMutation(oid, "gmosNorthIfu: { acquisition: { explicitRoi: FULL_FRAME } }"))
+      _   <- expect(pi, updateMutation(oid, "gmosNorthIfu: { acquisition: { explicitRoi: STAMP_FULL_FRAME } }"),
+               List(s"Argument 'input.SET.observingMode.gmosNorthIfu.acquisition' is invalid: $ObsoleteRoiError").asLeft)
+      _   <- expect(pi, s"""
+               query {
+                 observation(observationId: "$oid") {
+                   observingMode { gmosNorthIfu { acquisition { explicitRoi } } }
+                 }
+               }
+             """, json"""
+               {
+                 "observation": {
+                   "observingMode": { "gmosNorthIfu": { "acquisition": { "explicitRoi": "FULL_FRAME" } } }
+                 }
+               }
+             """.asRight)
+    yield ()
+
+  test("the obsolete Stamp + Full Frame ROI is rejected on create"):
+    for
+      pid <- createProgramAs(pi)
+      tid <- createTargetAs(pi, pid)
+      _   <- expect(pi, s"""
+               mutation {
+                 createObservation(input: {
+                   programId: ${pid.asJson}
+                   SET: {
+                     targetEnvironment: { asterism: ${List(tid).asJson} }
+                     scienceRequirements: { $scienceRequirements }
+                     observingMode: {
+                       gmosSouthIfu: {
+                         grating: B1200_G5321
+                         fpu: ONE_SLIT_BLUE
+                         centralWavelength: { nanometers: 500 }
+                         acquisition: { explicitRoi: STAMP_FULL_FRAME }
+                       }
+                     }
+                   }
+                 }) {
+                   observation { id }
+                 }
+               }
+             """, List(s"Argument 'input.SET.observingMode.gmosSouthIfu.acquisition' is invalid: $ObsoleteRoiError").asLeft)
+    yield ()
+
+  private def explicitRoiOf(oid: Observation.Id): IO[Option[String]] =
+    query(pi, s"""
+      query {
+        observation(observationId: "$oid") {
+          observingMode { gmosNorthIfu { acquisition { explicitRoi } } }
+        }
+      }
+    """).map(_.hcursor.downFields("observation", "observingMode", "gmosNorthIfu", "acquisition", "explicitRoi").require[Option[String]])
+
+  private def clone(oid: Observation.Id): IO[Observation.Id] =
+    query(pi, s"""
+      mutation {
+        cloneObservation(input: { observationId: "$oid" }) {
+          newObservation { id }
+        }
+      }
+    """).map(_.hcursor.downFields("cloneObservation", "newObservation", "id").require[Observation.Id])
+
+  // An observation may keep an obsolete ROI (V1439 leaves those whose acquisition ran with it),
+  // but a clone starts afresh and must not inherit it.
+  test("a clone does not inherit the obsolete Stamp + Full Frame ROI"):
+    for
+      oid <- setup
+      _   <- withSession(_.execute(
+               sql"UPDATE t_gmos_north_ifu SET c_acquisition_roi = 'StampFullFrame' WHERE c_observation_id = $observation_id".command
+             )(oid))
+      cid <- clone(oid)
+      o   <- explicitRoiOf(oid)
+      c   <- explicitRoiOf(cid)
+    yield
+      assertEquals(o, "STAMP_FULL_FRAME".some)
+      assertEquals(c, none[String])
+
+  test("a clone keeps a valid explicit ROI"):
+    for
+      oid <- setup
+      _   <- query(pi, updateMutation(oid, "gmosNorthIfu: { acquisition: { explicitRoi: FULL_FRAME } }"))
+      cid <- clone(oid)
+      c   <- explicitRoiOf(cid)
+    yield assertEquals(c, "FULL_FRAME".some)
 
   // Null clears the override, so the effective ROI falls back to the default.
   test("clearing the acquisition ROI reverts to the default"):
