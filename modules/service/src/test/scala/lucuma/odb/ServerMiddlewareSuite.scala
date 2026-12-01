@@ -37,18 +37,32 @@ class ServerMiddlewareSuite extends CatsEffectSuite:
   test("a response that sets its own Cache-Control keeps it"):
     cacheControl(uri"/public").assertEquals("public, max-age=3600".some)
 
-  private def responseHeaders(environment: Environment, name: CIString): IO[Option[String]] =
-    ServerMiddleware.responseHeaders[IO](environment)
+  private def hardened(environment: Environment, proto: Option[String]): IO[Response[IO]] =
+    val req = Request[IO](uri = uri"/missing")
+    ServerMiddleware.hardening[IO](environment)
       .apply(HttpRoutes.empty[IO].orNotFound)
-      .run(Request[IO](uri = uri"/missing"))
-      .map(_.headers.get(name).map(_.head.value))
+      .run(proto.fold(req)(p => req.putHeaders(Header.Raw(ci"X-Forwarded-Proto", p))))
+
+  private def header(res: Response[IO], name: CIString): Option[String] =
+    res.headers.get(name).map(_.head.value)
+
+  private val Deployed = List(Environment.Dev, Environment.Staging, Environment.Production)
 
   test("every response carries Strict-Transport-Security outside Local"):
-    List(Environment.Dev, Environment.Staging, Environment.Production).traverse_ : env =>
-      responseHeaders(env, ci"Strict-Transport-Security").assertEquals("max-age=86400; includeSubDomains".some)
+    Deployed.traverse_ : env =>
+      hardened(env, "https".some).map(header(_, ci"Strict-Transport-Security")).assertEquals("max-age=86400; includeSubDomains".some)
 
   test("Local responses carry no Strict-Transport-Security"):
-    responseHeaders(Environment.Local, ci"Strict-Transport-Security").assertEquals(none)
+    hardened(Environment.Local, none).map(header(_, ci"Strict-Transport-Security")).assertEquals(none)
 
-  test("responseHeaders keeps no-store"):
-    responseHeaders(Environment.Production, ci"Cache-Control").assertEquals("no-store".some)
+  test("hardening keeps no-store"):
+    hardened(Environment.Production, "https".some).map(header(_, ci"Cache-Control")).assertEquals("no-store".some)
+
+  test("plain HTTP is rejected outside Local, with no-store"):
+    Deployed.traverse_ : env =>
+      hardened(env, "http".some).map: res =>
+        assertEquals(res.status, Status.Forbidden)
+        assertEquals(header(res, ci"Cache-Control"), "no-store".some)
+
+  test("Local serves plain HTTP"):
+    hardened(Environment.Local, "http".some).map(_.status).assertEquals(Status.NotFound)

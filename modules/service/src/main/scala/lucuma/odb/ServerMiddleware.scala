@@ -13,6 +13,7 @@ import lucuma.common.config.Environment
 import lucuma.common.middleware.CorsMiddleware
 import lucuma.common.middleware.ErrorReportingMiddleware
 import lucuma.common.middleware.HstsMiddleware
+import lucuma.common.middleware.HttpsMiddleware
 import lucuma.common.middleware.LoggingMiddleware
 import lucuma.common.middleware.TracingMiddleware
 import lucuma.core.model.User
@@ -99,11 +100,14 @@ object ServerMiddleware {
       if resp.headers.contains[`Cache-Control`] then resp
       else resp.putHeaders(`Cache-Control`(CacheDirective.`no-store`))
 
-  /** The response headers every response must carry. Apply to the final app, after `orNotFound`. */
-  def responseHeaders[F[_]: Functor](environment: Environment): Endo[HttpApp[F]] =
-    noStore[F] andThen HstsMiddleware.hsts[F](environment)
+  /**
+   * Rejects plain HTTP and adds the headers every response must carry. Apply to the final app,
+   * after `orNotFound`.
+   */
+  def hardening[F[_]: Applicative](environment: Environment): Endo[HttpApp[F]] =
+    HttpsMiddleware.require[F](environment) andThen noStore[F] andThen HstsMiddleware.hsts[F](environment)
 
-  /** A middleware that composes all the others defined in this module, except instrumentation and `responseHeaders`. */
+  /** A middleware that composes all the others defined in this module, except instrumentation and `hardening`. */
   def apply[F[_]: Async: Tracer: Logger](
     environment: Environment,
     domain: List[String],
