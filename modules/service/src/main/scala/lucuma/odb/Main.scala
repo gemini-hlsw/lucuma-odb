@@ -296,7 +296,8 @@ object FMain extends MainParams {
       val chownRoutes        = ChownRoutes(pool, s3FileService, ssoClient, emailConfig, commitHash, ptc, httpClient, itcClient, gaiaClient, horizonsClient)
       instrumentation:
         ServerMiddleware.noStore[F].apply:
-          (healthRoutes <+> middleware(graphQLRoutes(wsb) <+> attachmentRoutes <+> GraphQLRoutes.dummyMetadata <+> emailWebhookRoutes <+> schedulerRoutes <+> chownRoutes)).orNotFound
+          ServerMiddleware.transportSecurity[F](environment).apply:
+            (healthRoutes <+> middleware(graphQLRoutes(wsb) <+> attachmentRoutes <+> GraphQLRoutes.dummyMetadata <+> emailWebhookRoutes <+> schedulerRoutes <+> chownRoutes)).orNotFound
     }
 
   /**

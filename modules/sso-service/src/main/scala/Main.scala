@@ -208,7 +208,7 @@ object FMain extends AnsiColor {
                        BuildInfo.gitHeadCommit.getOrElse("unknown"),
                        healthChecks(singleSession(config.database), httpClient, config.orcid)
                      ))
-    } yield wsb => instrument((health <+> middleware {
+    } yield wsb => instrument(ServerMiddleware.transportSecurity[F](config.environment).apply((health <+> middleware {
       val localClient = LocalSsoClient(config.ssoJwtReader, dbPool)
       val odb = OdbClient[F](httpClient, config.ssoJwtWriter, config.odbRootUri, serviceUser)
       Routes[F](
@@ -223,7 +223,7 @@ object FMain extends AnsiColor {
         environment = config.environment,
       ) <+>
       GraphQLRoutes(localClient, service, wsb)
-    }).orNotFound)
+    }).orNotFound))
 
   /** Postgres is required to serve; ORCID only blocks new logins. The session is untraced and not pooled. */
   def healthChecks[F[_]: Concurrent](

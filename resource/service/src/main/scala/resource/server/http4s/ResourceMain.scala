@@ -15,6 +15,7 @@ import fs2.io.file.Files
 import fs2.io.net.*
 import grackle.skunk.SkunkMonitor
 import lucuma.common.config.Environment
+import lucuma.common.middleware.HstsMiddleware
 import lucuma.core.model.User
 import lucuma.graphql.routes.GraphQLService
 import lucuma.odb.StartupChecks.runChecks
@@ -108,7 +109,8 @@ object ResourceMain extends IOApp.Simple {
       r           = routes(service, ssoClient)
       middleware  = ServerMiddleware(environment, domain, ssoClient)
       instrument <- ServerMiddleware.instrumentation[F].toResource
-    yield wsb => instrument(middleware(r(wsb)).orNotFound)
+    yield wsb =>
+      instrument(HstsMiddleware.hsts[F](environment).apply(middleware(r(wsb)).orNotFound))
 
   def server[F[_]: {Async, Network}](
     conf: ResourceConfiguration,

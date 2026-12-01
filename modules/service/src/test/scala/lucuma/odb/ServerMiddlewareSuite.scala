@@ -5,6 +5,7 @@ package lucuma.odb
 
 import cats.effect.IO
 import cats.syntax.all.*
+import lucuma.common.config.Environment
 import munit.CatsEffectSuite
 import org.http4s.*
 import org.http4s.headers.`Cache-Control`
@@ -35,3 +36,11 @@ class ServerMiddlewareSuite extends CatsEffectSuite:
 
   test("a response that sets its own Cache-Control keeps it"):
     cacheControl(uri"/public").assertEquals("public, max-age=3600".some)
+
+  test("plain HTTP is rejected, with Strict-Transport-Security"):
+    ServerMiddleware.transportSecurity[IO](Environment.Production)
+      .apply(HttpRoutes.empty[IO].orNotFound)
+      .run(Request[IO](uri = uri"/").putHeaders(Header.Raw(ci"X-Forwarded-Proto", "http")))
+      .map: res =>
+        assertEquals(res.status, Status.Forbidden)
+        assert(res.headers.get(ci"Strict-Transport-Security").isDefined)

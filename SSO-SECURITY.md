@@ -63,3 +63,8 @@ SSO delegates authentication to ORCID via an OAuth2 token exchange. User profile
 #### Discussion
 
 - After login the browser is redirected to the caller-supplied `state` value. To keep the login flow from being used as an open redirect, SSO accepts only an absolute `https` URI (`http` in the local environment) with no user information and a host on the cookie domain. Everything else, including relative URIs and scheme-only forms such as `http:attacker.example`, is rejected with `400 Bad Request` and logged. The check runs in both stages of the flow.
+
+## Transport Security
+
+- SSO, the ODB, the ITC and the resource service add `Strict-Transport-Security: max-age=86400; includeSubDomains` to every response in every environment except local, which serves plain HTTP. After one HTTPS visit the browser refuses plain HTTP for that host. The header covers only the host that sends it. Other hosts on the cookie domain, such as Explore, must send their own.
+- Plain HTTP is refused in every environment except local. The Heroku router reports the original scheme in `X-Forwarded-Proto`. SSO answers a plain HTTP request with a `301` redirect to the same URL over HTTPS. The ODB answers `403 Forbidden`, because a redirect would hide that the client already sent its token in clear text. A request without the header did not come through the router and is served.
