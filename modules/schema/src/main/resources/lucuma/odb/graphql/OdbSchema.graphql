@@ -1853,11 +1853,6 @@ enum GcalFilter {
   GMOS
 
   """
-  GcalFilter Hros
-  """
-  HROS
-
-  """
   GcalFilter Nir
   """
   NIR
@@ -1866,11 +1861,6 @@ enum GcalFilter {
   GcalFilter Nd10
   """
   ND10
-
-  """
-  GcalFilter Nd16
-  """
-  ND16
 
   """
   GcalFilter Nd20
@@ -1891,11 +1881,6 @@ enum GcalFilter {
   GcalFilter Nd45
   """
   ND45
-
-  """
-  GcalFilter Nd50
-  """
-  ND50
 }
 
 """
@@ -13775,7 +13760,7 @@ enum GmosIfuAcquisitionRoi {
   """
   Imaging step uses Central Stamp, steps through the IFU use Full Frame.
   """
-  STAMP_FULL_FRAME
+  STAMP_FULL_FRAME @deprecated(reason: "The IFU is off-axis, so the central stamp never contains it.")
 
   """
   Both the imaging step and the steps through the IFU use Full Frame.
