@@ -21,6 +21,7 @@ import org.http4s.HttpRoutes
 import org.http4s.Uri
 import org.http4s.server.websocket.WebSocketBuilder2
 import org.typelevel.log4cats.Logger
+import org.typelevel.otel4s.metrics.Meter
 import org.typelevel.otel4s.trace.Tracer
 
 import java.nio.file.Paths as JPaths
@@ -51,7 +52,8 @@ given CustomSed.Resolver[IO] = new CustomSedDatResolver[IO] {
 def routesForWsb(
   itc: Itc[IO]
 )(using Logger[IO], Tracer[IO]): IO[WebSocketBuilder2[IO] => HttpRoutes[IO]] =
-  val testConfig = Config(
+  given Meter[IO] = Meter.noop
+  val testConfig  = Config(
     environment = Environment.Local,
     port = 6060,
     redisUrl = None,
@@ -66,8 +68,8 @@ def routesForWsb(
   for
     cache  <- RedisEffectfulCache[IO](new NoOpRedis[IO, Array[Byte], Array[Byte]]())
     itcMap <- ItcMapping[IO](cache, itc, testConfig)
-  yield (wsb: WebSocketBuilder2[IO]) =>
-    Routes.forOpenService(GraphQLService.unvalidated(itcMap), wsb)
+    svc    <- GraphQLService.unvalidated(itcMap)
+  yield (wsb: WebSocketBuilder2[IO]) => Routes.forOpenService(svc, wsb)
 
 def routes(itc: Itc[IO])(using Logger[IO], Tracer[IO]): IO[HttpRoutes[IO]] =
   for

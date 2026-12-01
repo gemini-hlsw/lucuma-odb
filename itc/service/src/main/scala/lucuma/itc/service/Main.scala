@@ -48,6 +48,7 @@ import org.http4s.server.websocket.WebSocketBuilder2
 import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 import org.typelevel.otel4s.context.ContextManager
+import org.typelevel.otel4s.metrics.Meter
 import org.typelevel.otel4s.metrics.MeterProvider
 import org.typelevel.otel4s.trace.Tracer
 import org.typelevel.otel4s.trace.TracerProvider
@@ -146,7 +147,7 @@ object Main extends IOApp with ItcCacheOrRemote {
   def routes[
     F[
       _
-    ]: Async: Logger: Parallel: Tracer: TracerProvider: MeterProvider: ContextManager: Compression: Network
+    ]: Async: Logger: Parallel: Tracer: Meter: TracerProvider: MeterProvider: ContextManager: Compression: Network
   ](
     cfg: Config
   ): Resource[F, WebSocketBuilder2[F] => HttpApp[F]] =

@@ -56,6 +56,7 @@ import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.LoggerFactory
 import org.typelevel.log4cats.slf4j.Slf4jFactory
 import org.typelevel.otel4s.context.ContextManager
+import org.typelevel.otel4s.metrics.Meter
 import org.typelevel.otel4s.metrics.MeterProvider
 import org.typelevel.otel4s.trace.Tracer
 import org.typelevel.otel4s.trace.TracerProvider
@@ -217,7 +218,7 @@ object FMain extends MainParams {
       .resource
 
   /** A resource that yields our HTTP app, wrapped in accessory middleware and instrumentation. */
-  def routesResource[F[_]: Compression: Async: Parallel: Tracer: TracerProvider: MeterProvider: ContextManager: Logger: LoggerFactory: Network: Console: SecureRandom](
+  def routesResource[F[_]: Compression: Async: Parallel: Tracer: Meter: TracerProvider: MeterProvider: ContextManager: Logger: LoggerFactory: Network: Console: SecureRandom](
     config: Config
   ): Resource[F, WebSocketBuilder2[F] => HttpApp[F]] =
     routesResource(
@@ -243,7 +244,7 @@ object FMain extends MainParams {
     )
 
   /** A resource that yields our HTTP app, wrapped in accessory middleware and instrumentation. */
-  def routesResource[F[_]: Async: Parallel: Tracer: TracerProvider: MeterProvider: ContextManager: Logger: LoggerFactory: Network: Console: SecureRandom](
+  def routesResource[F[_]: Async: Parallel: Tracer: Meter: TracerProvider: MeterProvider: ContextManager: Logger: LoggerFactory: Network: Console: SecureRandom](
     databaseConfig:       Config.Database,
     awsConfig:            Config.Aws,
     emailConfig:          Config.Email,

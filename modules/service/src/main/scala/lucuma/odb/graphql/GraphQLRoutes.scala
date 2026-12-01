@@ -8,11 +8,13 @@ import cats.effect.*
 import cats.effect.std.SecureRandom
 import cats.implicits.*
 import fs2.Stream
+import grackle.Env
 import grackle.Mapping
-import grackle.Operation
 import grackle.Query
+import grackle.QueryInterpreter
 import grackle.Result
 import grackle.Schema
+import grackle.Type
 import grackle.skunk.SkunkMonitor
 import io.circe.Json
 import lucuma.catalog.clients.GaiaClient
@@ -20,7 +22,6 @@ import lucuma.catalog.goa.GoaClient
 import lucuma.common.middleware.UserContext
 import lucuma.core.model.User
 import lucuma.graphql.routes.GraphQLService
-import lucuma.graphql.routes.RequestContext
 import lucuma.graphql.routes.Routes as LucumaGraphQLRoutes
 import lucuma.graphql.routes.RoutesConfig
 import lucuma.horizons.HorizonsClient
@@ -43,35 +44,23 @@ import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.LoggerFactory
 import org.typelevel.log4cats.syntax.*
 import org.typelevel.otel4s.Attribute
-import org.typelevel.otel4s.trace.SpanFinalizer
-import org.typelevel.otel4s.trace.SpanKind
-import org.typelevel.otel4s.trace.StatusCode
+import org.typelevel.otel4s.metrics.Meter
 import org.typelevel.otel4s.trace.Tracer
 import skunk.Session
 import skunk.SqlState
 import skunk.exception.TooManyParametersException
 
 import java.lang.management.ManagementFactory
-import java.nio.file.Files
-import java.nio.file.Path as NIOPath
 import scala.concurrent.duration.*
 
 object GraphQLRoutes {
-
-  /** Finalization strategy for GraphQL *subscription* spans: a client disconnect (cancellation) is
-    * a normal lifecycle event, not an error.
-    */
-  private val subscriptionFinalizer: SpanFinalizer.Strategy = {
-    case Resource.ExitCase.Errored(e) =>
-      SpanFinalizer.recordException(e) |+| SpanFinalizer.setStatus(StatusCode.Error)
-  }
 
   /**
    * Construct a source of `HttpRoutes`. One `GraphQLService` serves every request; the user of a
    * request reaches the mapping through the `Env` that the authenticator supplies, and the
    * authenticator caches its results for `ttl`.
    */
-  def apply[F[_]: {Async as F, Parallel, Tracer as T, Logger as L, LoggerFactory, SecureRandom}](
+  def apply[F[_]: {Async as F, Parallel, Tracer as T, Meter, Logger as L, LoggerFactory, SecureRandom}](
     gaiaClient:           GaiaClient[F],
     itcClient:            ItcClient[F],
     commitHash:           CommitHash,
@@ -91,15 +80,6 @@ object GraphQLRoutes {
   ): Resource[F, WebSocketBuilder2[F] => HttpRoutes[F]] =
     OdbMapping.Topics(pool).flatMap { topics =>
 
-      // One mapping for the whole server. Each request supplies its user through the env.
-      val odbMapping: Mapping[F] & ConeCandidatesMapping[F] =
-        OdbMapping(pool, monitor, topics, gaiaClient, itcClient, commitHash, goaUsers, ptc, httpClient, horizonsClient, goaClient, emailConfig, schema, shouldValidate = false)
-
-      // Once per process: the mapping is built unchecked, and startup fails if it is invalid.
-      val validateOnce: Resource[F, Unit] =
-        Resource.eval:
-          F.defer(odbMapping.validateInto[F]()).whenA(validateMapping)
-
       // Sometimes we get invalid cursors on startup; this works around the error by doing the thing again.
       extension [A](fa: F[A]) def retryOnInvalidCursorName: F[A] =
         fa.recoverWith {
@@ -111,34 +91,31 @@ object GraphQLRoutes {
       def label(u: User): String =
         s"${u.id}/${u.displayName}"
 
-      def describe(ctx: RequestContext): String =
-        UserEnv.fromEnv(ctx.env).toOption.fold("<anonymous>")(label)
+      def describe(env: Env): String =
+        UserEnv.fromEnv(env).toOption.fold("<anonymous>")(label)
 
-      def error(ctx: RequestContext, message: String, t: Throwable): F[Unit] =
-        L.error(t)(s"${describe(ctx)}: $message")
+      def error(env: Env, message: String, t: Throwable): F[Unit] =
+        L.error(t)(s"${describe(env)}: $message")
 
-      def debug(ctx: RequestContext, message: String): F[Unit] =
-        L.debug(s"${describe(ctx)}: $message")
+      def debug(env: Env, message: String): F[Unit] =
+        L.debug(s"${describe(env)}: $message")
 
-      // The kind of the operation and its root fields, for the log. For example
-      // `Mutation updatePrograms (UpdateMyPrograms)`, where the client chose the name in parentheses.
-      def describeOperation(request: Operation, operationName: Option[String]): String =
-        val fields = Query.ungroup(request.query).flatMap(Query.rootName(_).map(_._1)).distinct
-        val name   = operationName.fold("")(n => s" ($n)")
-        s"${request.rootTpe.name} ${if fields.isEmpty then "<unknown>" else fields.mkString(", ")}$name"
+      // The kind of the operation and its root fields, for the log. For example `Mutation updatePrograms`.
+      def describeOperation(query: Query, rootTpe: Type): String =
+        val fields = Query.ungroup(query).flatMap(Query.rootName(_).map(_._1)).distinct
+        s"${rootTpe.underlyingNamed.name} ${if fields.isEmpty then "<unknown>" else fields.mkString(", ")}"
 
-      val service: GraphQLService[F] =
-        new GraphQLService[F](odbMapping, OdbMapping.slowQueryThreshold.some) {
+      def interpreter(mapping: Mapping[F] & ConeCandidatesMapping[F]): QueryInterpreter[F] =
+        new QueryInterpreter[F](mapping) {
 
-          override def query(
-            ctx:           RequestContext,
-            request:       Operation,
-            document:      String,
-            operationName: Option[String]
-          ): F[Result[Json]] =
+          override def run(query: Query, rootTpe: Type, env: Env): Stream[F, Result[Json]] =
+            if mapping.schema.subscriptionType.exists(_ =:= rootTpe) then subscription(query, rootTpe, env)
+            else Stream.eval(oneShot(query, rootTpe, env))
 
-            def runQuery(req: Operation): F[Result[Json]] =
-              super.query(ctx, req, document, operationName).retryOnInvalidCursorName
+          private def oneShot(query: Query, rootTpe: Type, env: Env): F[Result[Json]] =
+
+            def runQuery(q: Query): F[Result[Json]] =
+              super.run(q, rootTpe, env).compile.onlyOrError.retryOnInvalidCursorName
 
             // SC-9240: elaboration turns a `targetCoordinates` cone into a
             // placeholder predicate, because the candidate lookup it needs
@@ -148,67 +125,44 @@ object GraphQLRoutes {
             // streams through the same pooled sessions as the query itself,
             // so it gets the same invalid-cursor retry.
             def resolveAndRun: F[Result[Json]] =
-              UserEnv.traverse(UserEnv.fromEnv(ctx.env)):
-                ConeFilter.resolve(request.query)(odbMapping.configurationRequestConeCandidates(_), odbMapping.observationConeCandidates(_)).retryOnInvalidCursorName.flatMap:
-                  case Result.Success(q)       => runQuery(request.copy(query = q))
-                  case Result.Warning(ps, q)   => runQuery(request.copy(query = q)).map(r => Result.Warning(ps, ()).flatMap(_ => r))
+              UserEnv.traverse(UserEnv.fromEnv(env)):
+                ConeFilter.resolve(query)(mapping.configurationRequestConeCandidates(_), mapping.observationConeCandidates(_)).retryOnInvalidCursorName.flatMap:
+                  case Result.Success(q)       => runQuery(q)
+                  case Result.Warning(ps, q)   => runQuery(q).map(r => Result.Warning(ps, ()).flatMap(_ => r))
                   case f: Result.Failure       => F.pure(f)
                   case e: Result.InternalError => F.pure(e)
 
-            T.spanBuilder("graphql-query")
-              .withSpanKind(SpanKind.Server)
-              .build
-              .use: span =>
-                // Tells a cold start apart from a slow query.
-                F.delay(ManagementFactory.getRuntimeMXBean.getUptime / 1000L)
-                  .flatMap(s => span.addAttribute(Attribute("process.uptime_s", s))) *>
-                F.timed(
-                  resolveAndRun
-                    .handleError(Result.InternalError.apply)
-                    .flatTap {
-                      case Result.InternalError(t: TooManyParametersException) =>
-                        error(ctx, s"Internal error: ${t.getClass.getSimpleName}: ${t.getMessage}\nCompiled query:\n${request.query.render.take(4096)}", t)
-                      case Result.InternalError(t) => error(ctx, s"Internal error: ${t.getClass.getSimpleName}: ${t.getMessage}", t)
-                      case r                       =>
-                        NotAuthorizedLog.warnResult(describeOperation(request, operationName), r) >>
-                          debug(ctx, s"Query (success).")
-                    }
-                ).flatMap: (elapsed, result) =>
-                  val slow = elapsed > OdbMapping.slowQueryThreshold
-                  val markSlow =
-                    span.addAttribute(Attribute("graphql.slow_query", true)).whenA(slow)
-                  val dumpGql: F[Unit] =
-                    OdbMapping.dumpDir.filter(_ => slow).map: dir =>
-                      F.blocking:
-                        val hash = Integer.toHexString(document.hashCode)
-                        val path = NIOPath.of(dir, s"odb-query-$hash.gql")
-                        if !Files.exists(path) then {Files.writeString(path, document);()}
-                    .getOrElse(F.unit)
-                  markSlow *> dumpGql.as(result)
+            F.delay(ManagementFactory.getRuntimeMXBean.getUptime / 1000L)
+              .flatMap(s => T.currentSpanOrNoop.flatMap(_.addAttribute(Attribute("process.uptime_s", s)))) *>
+            resolveAndRun
+              .handleError(Result.InternalError.apply)
+              .flatTap {
+                case Result.InternalError(t: TooManyParametersException) =>
+                  error(env, s"Internal error: ${t.getClass.getSimpleName}: ${t.getMessage}\nCompiled query:\n${query.render.take(4096)}", t)
+                case Result.InternalError(t) => error(env, s"Internal error: ${t.getClass.getSimpleName}: ${t.getMessage}", t)
+                case r                       =>
+                  NotAuthorizedLog.warnResult(describeOperation(query, rootTpe), r) >>
+                    debug(env, s"Query (success).")
+              }
 
-          override def subscribe(
-            ctx:           RequestContext,
-            request:       Operation,
-            document:      String,
-            operationName: Option[String]
-          ): Stream[F, Result[Json]] =
-            val spanResource =
-              T.spanBuilder("graphql-subscription")
-                .withSpanKind(SpanKind.Server)
-                .modifyState(_.withFinalizationStrategy(subscriptionFinalizer))
-                .build
-                .resource
-            Stream.resource(spanResource).flatMap: res =>
-              super.subscribe(ctx, request, document, operationName)
-                // Log the `NotAuthorized` problems of the first result that has any, as one WARN line.
-                .evalMapAccumulate(false) { (logged, result) =>
-                  val log = if logged then true.pure[F] else NotAuthorizedLog.warnResult(describeOperation(request, operationName), result)
-                  log.tupleRight(result)
-                }
-                .map(_._2)
-                // use `res.trace` to make it the current context for each inner effect
-                .translate(res.trace)
+          private def subscription(query: Query, rootTpe: Type, env: Env): Stream[F, Result[Json]] =
+            super.run(query, rootTpe, env)
+              // Log the `NotAuthorized` problems of the first result that has any, as one WARN line.
+              .evalMapAccumulate(false) { (logged, result) =>
+                val log = if logged then true.pure[F] else NotAuthorizedLog.warnResult(describeOperation(query, rootTpe), result)
+                log.tupleRight(result)
+              }
+              .map(_._2)
         }
+
+      // One mapping for the whole server. Each request supplies its user through the env.
+      val odbMapping: Mapping[F] & ConeCandidatesMapping[F] =
+        OdbMapping(pool, monitor, topics, gaiaClient, itcClient, commitHash, goaUsers, ptc, httpClient, horizonsClient, goaClient, emailConfig, schema, shouldValidate = false, queryInterpreter = interpreter)
+
+      // Once per process: the mapping is built unchecked, and startup fails if it is invalid.
+      val validateOnce: Resource[F, Unit] =
+        Resource.eval:
+          F.defer(odbMapping.validateInto[F]()).whenA(validateMapping)
 
       // Resolves the user of a request. If the user has never hit the ODB using http then there
       // will be no user entry in the database, so go ahead and [re]canonicalize here to be sure.
@@ -219,8 +173,9 @@ object GraphQLRoutes {
         )
 
       for {
-        _    <- validateOnce
-        auth <- Resource.eval(authenticator.cached(ttl))
+        _       <- validateOnce
+        service <- Resource.eval(GraphQLService.unvalidated[F](odbMapping, OdbMapping.slowQueryThreshold.some))
+        auth    <- Resource.eval(authenticator.cached(ttl))
       } yield wsb =>
         LucumaGraphQLRoutes.forService[F](service, auth, wsb, RoutesConfig(graphQLPath = "odb"))
 

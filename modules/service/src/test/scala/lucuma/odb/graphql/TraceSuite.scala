@@ -50,7 +50,9 @@ class TraceSuite extends OdbSuite {
     finishedSpans.map: spans =>
       assert:
         spans.exists(_.getName == "connection.init") &&
-        spans.exists(_.getName == "graphql-query")
+        spans.exists: s =>
+          s.getName == "GraphQL Operation Execution" &&
+          s.getAttributes.asMap.asScala.exists(_._1.getKey == "process.uptime_s")
   }
 
   test("test tracing (HTTP)") {

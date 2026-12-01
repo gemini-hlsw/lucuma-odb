@@ -12,6 +12,7 @@ import cats.effect.MonadCancelThrow
 import cats.effect.Resource
 import cats.effect.std.UUIDGen
 import cats.syntax.all.*
+import grackle.Env
 import grackle.Mapping
 import grackle.Result
 import grackle.ResultT
@@ -25,14 +26,11 @@ import lucuma.core.data.Metadata
 import lucuma.core.model.Access
 import lucuma.core.model.User
 import lucuma.core.util.Gid
-import lucuma.graphql.routes.GraphQLService
-import lucuma.graphql.routes.RequestContext
 import lucuma.horizons.HorizonsClient
 import lucuma.itc.client.ItcClient
 import lucuma.odb.Config
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
-import lucuma.odb.graphql.OdbMapping
 import lucuma.odb.logic.Generator
 import lucuma.odb.logic.TimeEstimateCalculatorImplementation
 import lucuma.odb.logic.TimeEstimateService
@@ -357,22 +355,24 @@ object Services:
 
       given Services[F] = this // need is for `instantiate` calls below
 
-      private val graphQlService: Result[GraphQLService[F]] =
+      private lazy val graphQlMapping: Result[Mapping[F]] =
         mapping0 match
           case None => Result.internalError("No GraphQL Mapping available for this Services instance.")
-          case Some(f) => Result(GraphQLService.unvalidated(f(session), OdbMapping.slowQueryThreshold.some))
+          case Some(f) => Result(f(session))
 
-      // The query runs on behalf of an already-known user, so the context carries that user under
-      // the same env key the mappings read.
-      private val graphQlContext: RequestContext =
-        RequestContext(UserContext.env(user0))
+      // The query runs on behalf of an already-known user, so the env carries that user under
+      // the same key the mappings read.
+      private val graphQlEnv: Env = UserContext.env(user0)
 
       def runGraphQLQueryImpl(query: String, op: Option[String], vars: Option[JsonObject]): ResultT[F, Json] =
-        for
-          svc    <- ResultT(graphQlService.pure[F])
-          parsed <- ResultT(svc.parse(graphQlContext, query, op, vars))
-          json   <- ResultT(svc.query(graphQlContext, parsed, query, op))
-        yield json
+        // These are not client requests, so they run on the mapping directly, with no GraphQL metrics.
+        val run: ResultT[F, Json] =
+          for
+            mapping <- ResultT.fromResult(graphQlMapping)
+            parsed  <- ResultT.fromResult(mapping.compiler.compile(query, op, vars.map(_.toJson), reportUnused = false, env = graphQlEnv))
+            json    <- ResultT(mapping.interpreter.run(parsed.query, parsed.rootTpe, graphQlEnv).compile.onlyOrError)
+          yield json
+        ResultT(Tracer[F].span("graphql.internal_query").surround(run.value))
 
       def runGraphQLQuery(query: String, op: Option[String], vars: Option[JsonObject]): F[Result[Json]] =
         runGraphQLQueryImpl(query, op, vars).value

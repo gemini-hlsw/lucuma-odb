@@ -41,6 +41,7 @@ import org.http4s.server.websocket.WebSocketBuilder2
 import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 import org.typelevel.otel4s.context.ContextManager
+import org.typelevel.otel4s.metrics.Meter
 import org.typelevel.otel4s.metrics.MeterProvider
 import org.typelevel.otel4s.trace.Tracer
 import org.typelevel.otel4s.trace.TracerProvider
@@ -193,7 +194,7 @@ object FMain extends AnsiColor {
         OrcidService(config.orcidHost, config.clientId, config.clientSecret, client)
 
   /** A resource that yields our HTTP app, wrapped in accessory middleware and instrumentation. */
-  def routesResource[F[_]: Async: Parallel: Tracer: TracerProvider: MeterProvider: ContextManager: Logger: Network: Console](config: Config): Resource[F, WebSocketBuilder2[F] => HttpApp[F]] =
+  def routesResource[F[_]: Async: Parallel: Tracer: Meter: TracerProvider: MeterProvider: ContextManager: Logger: Network: Console](config: Config): Resource[F, WebSocketBuilder2[F] => HttpApp[F]] =
     for {
       pool        <- databasePoolResource[F](config.database)
       orcid       <- orcidServiceResource(config.orcid, config.environment)
