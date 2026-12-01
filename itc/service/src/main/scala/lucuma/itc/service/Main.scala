@@ -17,6 +17,7 @@ import dev.profunktor.redis4cats.data.RedisCodec
 import dev.profunktor.redis4cats.log4cats.*
 import fs2.compression.Compression
 import fs2.io.net.Network
+import lucuma.common.middleware.HstsMiddleware
 import lucuma.graphql.routes.GraphQLService
 import lucuma.graphql.routes.Routes
 import lucuma.graphql.routes.RoutesConfig
@@ -183,7 +184,8 @@ object Main extends IOApp with ItcCacheOrRemote {
             corsPolicy:
               cacheMiddleware:
                 Routes.forOpenService(service, wsb, RoutesConfig(graphQLPath = "itc"))
-        (health <+> routes).orNotFound
+        HstsMiddleware.hsts[F](cfg.environment).apply:
+          (health <+> routes).orNotFound
 
   // Custom class loader to give priority to the jars in the urls over the parent classloader
   class ReverseClassLoader(urls: Array[URL], parent: ClassLoader)
