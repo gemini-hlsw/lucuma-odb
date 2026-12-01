@@ -1,7 +1,7 @@
 {
-  "ocs_git_hash": "3fb205fce4946380df3ab0b7d296854cbb352408",
+  "ocs_git_hash": "979523624f035b84dab7bd8e6ef8143066768fff",
   "ocs_git_branch": "main",
-  "ocs_git_describe": "vpit-v2027A.1.1.1-74-g3fb205fce",
+  "ocs_git_describe": "vpit-v2027A.1.1.1-80-g979523624",
   "local": false,
-  "build_timestamp": "2026-11-16T21:40:31Z"
+  "build_timestamp": "2026-12-01T16:42:28Z"
 }
