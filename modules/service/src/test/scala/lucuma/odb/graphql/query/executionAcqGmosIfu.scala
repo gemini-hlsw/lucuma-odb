@@ -28,6 +28,8 @@ import lucuma.core.syntax.string.*
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
 import lucuma.itc.IntegrationTime
+import lucuma.odb.util.Codecs.observation_id
+import skunk.syntax.all.*
 
 /**
  * The two GMOS IFU acquisition parameters that the main suite cannot reach: the cap on the
@@ -122,12 +124,19 @@ class executionAcqGmosIfu extends ExecutionTestSupportForGmos:
         expectedStep(ifuStep(GmosRoi.FullFrame, 240.secTimeSpan, GmosAmpReadMode.Slow), Breakpoint.Enabled)
       ))
 
-  test("an explicit acquisition ROI drives both steps"):
-    setup("acquisition: { explicitRoi: STAMP_FULL_FRAME }").flatMap: oid =>
-      expectInitialAtom(oid, List(
-        expectedStep(fieldStep(GmosRoi.CentralStamp)),
-        expectedStep(ifuStep(GmosRoi.FullFrame, 240.secTimeSpan, GmosAmpReadMode.Slow), Breakpoint.Enabled)
-      ))
+  // STAMP_FULL_FRAME is obsolete and rejected as input (sc-11713), but an observation whose
+  // acquisition already ran with it keeps it (V1439), so it must still generate.
+  test("a legacy Stamp + Full Frame acquisition ROI still drives both steps"):
+    for
+      oid <- setup("")
+      _   <- withSession(_.execute(
+               sql"UPDATE t_gmos_north_ifu SET c_acquisition_roi = 'StampFullFrame' WHERE c_observation_id = $observation_id".command
+             )(oid))
+      _   <- expectInitialAtom(oid, List(
+               expectedStep(fieldStep(GmosRoi.CentralStamp)),
+               expectedStep(ifuStep(GmosRoi.FullFrame, 240.secTimeSpan, GmosAmpReadMode.Slow), Breakpoint.Enabled)
+             ))
+    yield ()
 
   test("a Full Frame acquisition ROI uses it for the field image too"):
     setup("acquisition: { explicitRoi: FULL_FRAME }").flatMap: oid =>

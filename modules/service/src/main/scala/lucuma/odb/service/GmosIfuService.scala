@@ -685,6 +685,21 @@ object GmosIfuService {
       ).flatten ++ analysisUpdates(input.explicitIfuAnalysis)
     }
 
+    /**
+     * The acquisition ROI to give a clone.  An obsolete ROI is kept on an observation that already
+     * executed with it, but a clone starts afresh, so it falls back to the default instead.
+     */
+    private val clonedAcquisitionRoi: AppliedFragment =
+      NonEmptyList
+        .fromList(GmosIfuAcquisitionRoi.values.toList.filter(_.obsolete))
+        .fold(void"c_acquisition_roi"): obsolete =>
+          sql"""
+            CASE
+              WHEN c_acquisition_roi IN (${gmos_ifu_acquisition_roi.list(obsolete.size)}) THEN NULL
+              ELSE c_acquisition_roi
+            END
+          """.apply(obsolete.toList)
+
     private def cloneGmosIfu(
       table:      String,
       originalId: Observation.Id,
@@ -725,7 +740,9 @@ object GmosIfuService {
         c_ifu_analysis_sum_radius,
         c_ifu_analysis_single_offset,
         c_acquisition_filter,
-        c_acquisition_roi,
+      """.apply(newId, newId) |+|
+      clonedAcquisitionRoi |+|
+      sql""",
         c_central_wavelength,
         c_xbin,
         c_ybin,
@@ -740,7 +757,7 @@ object GmosIfuService {
         c_initial_central_wavelength
       FROM #$table
       WHERE c_observation_id = $observation_id
-      """.apply(newId, newId, originalId)
+      """.apply(originalId)
 
     def cloneGmosNorthIfu(originalId: Observation.Id, newId: Observation.Id): AppliedFragment =
       cloneGmosIfu("t_gmos_north_ifu", originalId, newId)

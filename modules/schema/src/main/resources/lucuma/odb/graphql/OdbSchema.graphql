@@ -13763,19 +13763,23 @@ enum GmosAmpReadMode {
 }
 
 """
-GMOS IFU Acquisition ROI options.
+GMOS IFU Acquisition ROI options.  The IFU is positioned off-axis, so the initial imaging step
+must read out either CCD2 or the full frame.
 """
 enum GmosIfuAcquisitionRoi {
 
   """
-  Imaging step uses CCD2, steps through the IFU use Full Frame.  The default.
+  Imaging step uses CCD2, steps through the IFU use Full Frame.  The default for science and
+  calibrations.
   """
   CCD2_FULL_FRAME
 
   """
-  Imaging step uses Central Stamp, steps through the IFU use Full Frame.
+  Imaging step uses Central Stamp, steps through the IFU use Full Frame.  Obsolete: the off-axis
+  IFU is not in the central stamp.  Still reported for existing observations, but rejected as an
+  input.
   """
-  STAMP_FULL_FRAME
+  STAMP_FULL_FRAME @deprecated(reason: "The off-axis IFU is not in the central stamp.  Use `CCD2_FULL_FRAME` or `FULL_FRAME`.")
 
   """
   Both the imaging step and the steps through the IFU use Full Frame.

@@ -7,6 +7,7 @@ package input
 import cats.Eq
 import cats.data.NonEmptyList
 import cats.derived.*
+import cats.syntax.foldable.*
 import cats.syntax.parallel.*
 import cats.syntax.partialOrder.*
 import cats.syntax.traverse.*
@@ -32,6 +33,8 @@ import lucuma.core.model.Access
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.GmosIfuAnalysis
 import lucuma.core.model.sequence.TelescopeConfigSpec
+import lucuma.core.syntax.string.*
+import lucuma.core.util.Enumerated
 import lucuma.odb.data.Nullable
 import lucuma.odb.format.telescopeConfigs.*
 import lucuma.odb.graphql.binding.*
@@ -44,6 +47,25 @@ import lucuma.odb.graphql.binding.*
  * nodding along a slit.  What IFU adds is the sampling geometry the ITC integrates over.
  */
 object GmosIfuInput extends AcquisitionFilterCheck:
+
+  /**
+   * Rejects an obsolete acquisition ROI.  The IFU sits off-axis, so the central stamp never
+   * contains it and `StampFullFrame` cannot be used to acquire.  Clearing the explicit ROI (null)
+   * is always allowed.
+   */
+  private def acquisitionRoi(
+    roi: Result[Nullable[GmosIfuAcquisitionRoi]]
+  ): Result[Nullable[GmosIfuAcquisitionRoi]] =
+    roi.flatMap:
+      _.traverse: r =>
+        if r.obsolete then
+          val names =
+            GmosIfuAcquisitionRoi
+              .Selectable
+              .map(s => Enumerated[GmosIfuAcquisitionRoi].tag(s).toScreamingSnakeCase)
+              .mkString_(", ")
+          Result.failure(s"'explicitRoi' must contain one of: $names")
+        else Result(r)
 
   final case class NorthAcquisition(
     filter:           Nullable[GmosNorthFilter],
@@ -62,7 +84,7 @@ object GmosIfuInput extends AcquisitionFilterCheck:
           ExposureTimeModeInput.Binding.Option("exposureTimeMode", rExposureTimeMode)
         ) => (
           acquisitionFilter(GmosNorthFilter.acquisition, rFilter),
-          rRoi,
+          acquisitionRoi(rRoi),
           rExposureTimeMode
         ).parMapN(apply)
 
@@ -83,7 +105,7 @@ object GmosIfuInput extends AcquisitionFilterCheck:
           ExposureTimeModeInput.Binding.Option("exposureTimeMode", rExposureTimeMode)
         ) => (
           acquisitionFilter(GmosSouthFilter.acquisition, rFilter),
-          rRoi,
+          acquisitionRoi(rRoi),
           rExposureTimeMode
         ).parMapN(apply)
 
