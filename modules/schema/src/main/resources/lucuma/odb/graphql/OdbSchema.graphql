@@ -13763,18 +13763,17 @@ enum GmosAmpReadMode {
 }
 
 """
-GMOS Long Slit Acquisition ROI options.
+GMOS IFU Acquisition ROI options.
 """
 enum GmosIfuAcquisitionRoi {
 
   """
-  Imaging step uses CCD2, steps through the IFU use Full Frame.  The default for science.
+  Imaging step uses CCD2, steps through the IFU use Full Frame.  The default.
   """
   CCD2_FULL_FRAME
 
   """
-  Imaging step uses Central Stamp, steps through the IFU use Full Frame.  The default for
-  spectrophotometric standards.
+  Imaging step uses Central Stamp, steps through the IFU use Full Frame.
   """
   STAMP_FULL_FRAME
 
