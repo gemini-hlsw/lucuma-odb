@@ -5,6 +5,7 @@ package lucuma.odb
 
 import cats.effect.IO
 import cats.syntax.all.*
+import lucuma.common.config.Environment
 import munit.CatsEffectSuite
 import org.http4s.*
 import org.http4s.headers.`Cache-Control`
@@ -35,3 +36,19 @@ class ServerMiddlewareSuite extends CatsEffectSuite:
 
   test("a response that sets its own Cache-Control keeps it"):
     cacheControl(uri"/public").assertEquals("public, max-age=3600".some)
+
+  private def responseHeaders(environment: Environment, name: CIString): IO[Option[String]] =
+    ServerMiddleware.responseHeaders[IO](environment)
+      .apply(HttpRoutes.empty[IO].orNotFound)
+      .run(Request[IO](uri = uri"/missing"))
+      .map(_.headers.get(name).map(_.head.value))
+
+  test("every response carries Strict-Transport-Security outside Local"):
+    List(Environment.Dev, Environment.Staging, Environment.Production).traverse_ : env =>
+      responseHeaders(env, ci"Strict-Transport-Security").assertEquals("max-age=86400; includeSubDomains".some)
+
+  test("Local responses carry no Strict-Transport-Security"):
+    responseHeaders(Environment.Local, ci"Strict-Transport-Security").assertEquals(none)
+
+  test("responseHeaders keeps no-store"):
+    responseHeaders(Environment.Production, ci"Cache-Control").assertEquals("no-store".some)

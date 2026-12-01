@@ -7,6 +7,7 @@ import cats.*
 import cats.effect.*
 import lucuma.common.config.Environment
 import lucuma.common.middleware.CorsMiddleware
+import lucuma.common.middleware.HstsMiddleware
 import lucuma.common.middleware.LoggingMiddleware
 import lucuma.otel.HttpInstrumentation
 import lucuma.sso.service.config.Config
@@ -27,6 +28,10 @@ object ServerMiddleware:
   def instrumentation[F[_]: Async: TracerProvider: MeterProvider: ContextManager]: F[Endo[HttpApp[F]]] =
     HttpInstrumentation.server[F](recordHeaders = true)
 
+  /** The response headers every response must carry. Apply to the final app, after `orNotFound`. */
+  def responseHeaders[F[_]: Functor](environment: Environment): Endo[HttpApp[F]] =
+    HstsMiddleware.hsts[F](environment)
+
   /** A middleware that logs request and response. Sensitive headers are redacted outside Local. */
   def logging[F[_]: Async](
     env:          Environment,
@@ -41,7 +46,7 @@ object ServerMiddleware:
       serviceErrorLogAction   = Logger[F].error(_)(_)
     )
 
-  /** A middleware that composes all the others defined in this module, except instrumentation. */
+  /** A middleware that composes all the others defined in this module, except instrumentation and `responseHeaders`. */
   def apply[F[_]: Async: Logger](
     config: Config,
   ): Middleware[F] =
