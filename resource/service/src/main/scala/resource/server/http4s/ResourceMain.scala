@@ -32,6 +32,7 @@ import org.http4s.server.websocket.WebSocketBuilder2
 import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 import org.typelevel.otel4s.context.ContextManager
+import org.typelevel.otel4s.metrics.Meter
 import org.typelevel.otel4s.metrics.MeterProvider
 import org.typelevel.otel4s.trace.Tracer
 import org.typelevel.otel4s.trace.TracerProvider
@@ -91,8 +92,8 @@ object ResourceMain extends IOApp.Simple {
   )
 
   def routesResource[
-    F[_]: {Async, Tracer, TracerProvider, MeterProvider, ContextManager, Logger, Console, Network,
-      Files, Compression}
+    F[_]: {Async, Tracer, Meter, TracerProvider, MeterProvider, ContextManager, Logger, Console,
+      Network, Files, Compression}
   ](
     databaseConfig: DatabaseConfiguration,
     environment:    Environment,

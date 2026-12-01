@@ -126,6 +126,7 @@ import org.typelevel.log4cats.LoggerFactory
 import org.typelevel.log4cats.slf4j.Slf4jFactory
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 import org.typelevel.otel4s.context.ContextManager
+import org.typelevel.otel4s.metrics.Meter
 import org.typelevel.otel4s.metrics.MeterProvider
 import org.typelevel.otel4s.trace.Tracer
 import org.typelevel.otel4s.trace.TracerProvider
@@ -513,6 +514,7 @@ abstract class OdbSuite(debug: Boolean = false) extends CatsEffectSuite with Tes
     HorizonsClient.forTesting(horizonsFixture)
 
   private def httpApp(using Tracer[IO], TracerProvider[IO], MeterProvider[IO], ContextManager[IO]): Resource[IO, WebSocketBuilder2[IO] => HttpApp[IO]] =
+    given Meter[IO] = Meter.noop
     FMain.routesResource[IO](
       databaseConfig,
       awsConfig,

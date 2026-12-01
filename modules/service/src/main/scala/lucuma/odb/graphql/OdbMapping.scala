@@ -122,6 +122,7 @@ object OdbMapping {
     schema0:         Schema,
     allowSub:        Boolean = true,        // Are submappings (recursive calls) allowed?
     shouldValidate:  Boolean = true,        // should we validatate the TypeMappings?
+    queryInterpreter: (Mapping[F] & ConeCandidatesMapping[F]) => QueryInterpreter[F] = new QueryInterpreter[F](_),
   ): Mapping[F] & ConeCandidatesMapping[F] =
         new SkunkMapping[F](database, monitor0)
           with BaseMapping[F]
@@ -372,6 +373,8 @@ object OdbMapping {
 
           // Our schema
           val schema: Schema = schema0
+
+          override val interpreter: QueryInterpreter[F] = queryInterpreter(this)
 
           // Our services and resources needed by various mappings.
           override val commitHash = commitHash0
