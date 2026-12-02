@@ -204,6 +204,12 @@ sealed class TimeAccountingState private (val toMap: SortedMap[TimestampInterval
   }
 
   /**
+   * Extracts the portion of the state with the given charge class.
+   */
+  def ofClass(chargeClass: ChargeClass): TimeAccountingState =
+    mod(_.filter { case (_, ctx) => ctx.chargeClass === chargeClass })
+
+  /**
    * Splits the state into runs of adjacent intervals, each interval in a run
    * ending where the next one starts.
    *

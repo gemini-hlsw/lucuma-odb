@@ -275,6 +275,9 @@ trait Services[F[_]]:
   /** The `TimingWindowService`. */
   def timingWindowService: TimingWindowService[F]
 
+  /** The `UnchargedTimeService`. */
+  def unchargedTimeService: UnchargedTimeService[F]
+
   /** The `VisibilityService`. */
   def visibilityService: VisibilityService[F]
 
@@ -447,6 +450,7 @@ object Services:
       lazy val timeAccountingService = TimeAccountingService.instantiate
       lazy val timeService = TimeService.instantiate
       lazy val timingWindowService = TimingWindowService.instantiate
+      lazy val unchargedTimeService = UnchargedTimeService.instantiate
       lazy val visibilityService = VisibilityService.instantiate
       lazy val visitService = VisitService.instantiate
       lazy val obscalcService = ObscalcService.instantiate
@@ -549,6 +553,7 @@ object Services:
     def timeAccountingService[F[_]](using Services[F]): TimeAccountingService[F] = summon[Services[F]].timeAccountingService
     def timeService[F[_]](using Services[F]): TimeService[F] = summon[Services[F]].timeService
     def timingWindowService[F[_]](using Services[F]): TimingWindowService[F] = summon[Services[F]].timingWindowService
+    def unchargedTimeService[F[_]](using Services[F]): UnchargedTimeService[F] = summon[Services[F]].unchargedTimeService
     def visibilityService[F[_]](using Services[F]): VisibilityService[F] = summon[Services[F]].visibilityService
     def visitService[F[_]](using Services[F]): VisitService[F] = summon[Services[F]].visitService
     def itcService[F[_]](using Services[F]): ItcService[F] = summon[Services[F]].itcService

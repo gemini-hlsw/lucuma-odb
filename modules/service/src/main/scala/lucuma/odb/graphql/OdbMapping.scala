@@ -356,6 +356,8 @@ object OdbMapping {
           with UpdateProposalResultMapping[F]
           with UpdateTargetsResultMapping[F]
           with UserInvitationMapping[F]
+          with UnchargedTimeMapping[F]
+          with UnchargedTimeSelectResultMapping[F]
           with UserMapping[F]
           with UserProfileMapping[F]
           with VisitMapping[F]
@@ -666,6 +668,7 @@ object OdbMapping {
                 UpdateProposalResultMapping,
                 UpdateTargetsResultMapping,
                 UserInvitationMapping,
+                UnchargedTimeSelectResultMapping,
                 UserMapping,
                 VisitMapping,
                 VisitorMapping,
@@ -741,6 +744,7 @@ object OdbMapping {
                 SiteCoordinateLimitsMappings,
                 TelescopeConfigMappings,
                 TimeSpanMappings,
+                UnchargedTimeMappings,
                 UserProfileMappings,
                 WavelengthMappings
               ).flatten

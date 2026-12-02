@@ -223,6 +223,23 @@ _Avoid_: end cal, trailing flat.
 The step digest of the steps whose step type is `Science`: science exposures and offsets, and in an acquisition sequence the acquisition exposures, including the science-fold move back to sky. Exposed as `steps.science`. Excludes setup time.
 _Avoid_: science time (the sequence's full time estimate, which includes GCAL steps), observing time (the earlier name for this bucket), on-source time (it also contains offsets).
 
+### Uncharged Time
+
+**Uncharged Time**:
+Time at a site between nautical dusk and dawn that no program is charged for, whatever the reason. Each stretch of it falls into one category: Start of Night, Gap, End of Night or Unattributed Time. Once a night is over, its Uncharged Time and the charges of its visits add up to the night. Only visits that can be charged count, so a Daytime Calibration taken at night is part of a Gap. Staff corrections to a visit's charge are not Uncharged Time: they are amounts without a time. A visitor instrument's visit is taken to last until the next visit or dawn, even if a staff correction kept its charge from being extended that far.
+_Avoid_: lost time (some of it is expected), dead time, idle time, overhead (charged, and part of a visit).
+
+**Gap**:
+The Uncharged Time between the end of one visit's charge and the start of the next visit. The charge ends at the visit's last event, not the end of its last step, or where the next visit starts if that is sooner. A visitor instrument's visit is charged until the next visit starts, so no Gap ever follows one.
+_Avoid_: slew (part of a visit if Navigate records it), break, interval.
+
+**Start of Night**, **End of Night**:
+The Uncharged Time from nautical dusk to the first visit, and from the end of the last visit's charge to nautical dawn.
+
+**Unattributed Time**:
+The Uncharged Time that isn't before, between or after visits: a visit without datasets, the part of a visit whose datasets failed QA, the part of a visit spent on steps that aren't charged because of their observe class (`DAY_CAL`), or a whole night without visits.
+_Avoid_: non-charged time (a charge class, for calibrations and the like, and only one of the reasons).
+
 ### AEON / Multi-Facility Proposals
 
 **AEON Multi-Facility Proposal**:
