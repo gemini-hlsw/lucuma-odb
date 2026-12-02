@@ -225,6 +225,57 @@ class createObservation_ScorpioImaging extends OdbSuite:
       """
     )
 
+  test("enumerated object and sky offsets"):
+    val values = "values { offset { p { microarcseconds } q { microarcseconds } } purpose }"
+    expectMode(
+      scienceRequirementsObject(GhostIfu),
+      """
+        offsets: {
+          enumerated: {
+            values: [
+              { offset: { p: { microarcseconds: 10000000 }, q: { microarcseconds:         0 } } },
+              { offset: { p: { microarcseconds:        0 }, q: { microarcseconds: -10000000 } } }
+            ]
+          }
+        }
+        skyCount: 1
+        skyOffsets: {
+          enumerated: {
+            values: [ { offset: { p: { microarcseconds: 0 }, q: { microarcseconds: 300000000 } }, guiding: DISABLED } ]
+          }
+        }
+      """,
+      s"""
+        observingMode {
+          scorpioImaging {
+            offsets { generatorType enumerated { $values } }
+            skyOffsets { generatorType enumerated { $values } }
+          }
+        }
+      """,
+      json"""
+        {
+          "offsets": {
+            "generatorType": "ENUMERATED",
+            "enumerated": {
+              "values": [
+                { "offset": { "p": { "microarcseconds": 10000000 }, "q": { "microarcseconds": 0 } }, "purpose": "OBJECT" },
+                { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": -10000000 } }, "purpose": "OBJECT" }
+              ]
+            }
+          },
+          "skyOffsets": {
+            "generatorType": "ENUMERATED",
+            "enumerated": {
+              "values": [
+                { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": 300000000 } }, "purpose": "SKY" }
+              ]
+            }
+          }
+        }
+      """
+    )
+
   test("the stored mode reads back as a sequence config"):
     val g = ExposureTimeMode.TimeAndCountMode(10.secondTimeSpan, PosInt.unsafeFrom(2), Wavelength.unsafeFromIntPicometers(469_000))
     val r = g.copy(at = Wavelength.unsafeFromIntPicometers(622_000))
@@ -307,6 +358,40 @@ class createObservation_ScorpioImaging extends OdbSuite:
                        }
                      }
                    ]
+                 }
+               }
+             """.asRight
+           )
+    yield ()
+
+  test("the unsupported sequence is reported as a configuration error"):
+    for
+      p <- createProgramAs(pi)
+      t <- createTargetAs(pi, p)
+      o <- createObservationAs(pi, p, Some(ScorpioImaging), t)
+      _ <- runObscalcUpdateAs(serviceUser, p, o)
+      _ <- expect(
+             user  = pi,
+             query = s"""
+               query {
+                 observation(observationId: "$o") {
+                   workflow { value { validationErrors { code messages } } }
+                 }
+               }
+             """,
+             expected = json"""
+               {
+                 "observation": {
+                   "workflow": {
+                     "value": {
+                       "validationErrors": [
+                         {
+                           "code": "CONFIGURATION_ERROR",
+                           "messages": [ "Sequences are not supported for SCORPIO Imaging yet." ]
+                         }
+                       ]
+                     }
+                   }
                  }
                }
              """.asRight

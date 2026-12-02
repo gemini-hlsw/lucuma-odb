@@ -61,7 +61,7 @@ object ScorpioImagingInput:
               g, r, i, z,
               createOffsets(o),
               n.getOrElse(NonNegInt.MinValue),
-              s.toOption.getOrElse(TelescopeConfigGeneratorInput.NoGeneratorInput)
+              createOffsets(s)
             )
 
   case class Edit(
@@ -85,7 +85,7 @@ object ScorpioImagingInput:
           g, r, i, z,
           createOffsets(offsets),
           skyCount.getOrElse(NonNegInt.MinValue),
-          skyOffsets.toOption.getOrElse(TelescopeConfigGeneratorInput.NoGeneratorInput)
+          createOffsets(skyOffsets)
         )
       )
 

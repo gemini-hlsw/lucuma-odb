@@ -97,6 +97,8 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
       enumeratedTelescopeConfigGeneratorMapping(GnirsImagingType / "variant" / "grouped" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
       enumeratedTelescopeConfigGeneratorMapping(GnirsImagingType / "variant" / "interleaved" / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
       enumeratedTelescopeConfigGeneratorMapping(GnirsImagingType / "variant" / "interleaved" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
+      enumeratedTelescopeConfigGeneratorMapping(ScorpioImagingType / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
+      enumeratedTelescopeConfigGeneratorMapping(ScorpioImagingType / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
       TelescopeConfigGeneratorMapping,
       RandomTelescopeConfigGeneratorMapping,
       SpiralTelescopeConfigGeneratorMapping,
