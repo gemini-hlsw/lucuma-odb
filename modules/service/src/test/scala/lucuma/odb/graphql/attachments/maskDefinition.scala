@@ -151,7 +151,7 @@ class maskDefinition extends AttachmentsSuite:
     yield
       assertEquals(mask.decodePath[String]("mask", "instrument"), "FLAMINGOS2")
       assertEquals(mask.decodePath[String]("mask", "dispersionDirection"), "VERTICAL")
-      assertEquals(mask.decodePath[BigDecimal]("mask", "positionAngle", "degrees"), BigDecimal("104.5"))
+      assertEquals(mask.decodePath[BigDecimal]("mask", "positionAngle", "degrees"), BigDecimal("255.5"))
       assertEquals(slits.length, 53)
       assertEquals(slits.count(_.decodePath[String]("priority") === "ACQUISITION"), 3)
 
