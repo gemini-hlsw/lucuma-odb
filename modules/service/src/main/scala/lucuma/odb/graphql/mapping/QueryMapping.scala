@@ -15,6 +15,7 @@ import grackle.Env
 import grackle.Path
 import grackle.Predicate
 import grackle.Predicate.*
+import grackle.Query
 import grackle.Query.*
 import grackle.QueryCompiler.Elab
 import grackle.QueryInterpreter
@@ -26,6 +27,7 @@ import grackle.syntax.*
 import io.circe.Json
 import io.circe.syntax.*
 import lucuma.core.enums.Instrument
+import lucuma.core.enums.Site
 import lucuma.core.model
 import lucuma.core.model.Access
 import lucuma.core.model.Attachment
@@ -40,6 +42,7 @@ import lucuma.core.model.ProposalReference
 import lucuma.core.model.StandardUser
 import lucuma.core.model.User
 import lucuma.core.model.sequence.DatasetReference
+import lucuma.core.util.Timestamp
 import lucuma.itc.client.ItcClient
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
@@ -61,6 +64,7 @@ import lucuma.odb.graphql.input.WhereSpectroscopyConfigOption
 import lucuma.odb.graphql.input.WhereTarget
 import lucuma.odb.graphql.input.WhereTooTrigger
 import lucuma.odb.graphql.input.WhereTooTriggerChronicleEntry
+import lucuma.odb.graphql.input.WhereUnchargedTime
 import lucuma.odb.graphql.predicate.DatasetPredicates
 import lucuma.odb.graphql.predicate.ObservationPredicates
 import lucuma.odb.graphql.predicate.Predicates
@@ -73,7 +77,11 @@ import lucuma.odb.json.wavelength.query.given
 import lucuma.odb.logic.Generator
 import lucuma.odb.logic.Generator.FutureLimit
 import lucuma.odb.service.Services
+import org.typelevel.cats.time.given
+import skunk.AppliedFragment
 import skunk.Transaction
+
+import java.time.LocalDate
 
 trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
   this: SkunkMapping[F] =>
@@ -81,6 +89,10 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
   private val ObservationIdParam  = "observationId"
   private val ObservationRefParam = "observationReference"
   private val FutureLimitParam    = "futureLimit"
+  private val SiteParam           = "site"
+  private val FirstNightParam     = "firstNight"
+  private val LastNightParam      = "lastNight"
+  private val WhereParam          = "WHERE"
 
   // Resources defined in the final cake.
   def services(using User): Resource[F, Services[F]]
@@ -118,7 +130,8 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       SqlObject("targets"),
       SqlObject("tooTrigger"),
       SqlObject("tooTriggers"),
-      SqlObject("tooTriggerChronicleEntries")
+      SqlObject("tooTriggerChronicleEntries"),
+      RootEffect.computeChild("unchargedTimes")(unchargedTimes)
     )
 
   lazy val QueryElaborator: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
@@ -152,7 +165,8 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       Targets,
       TooTrigger_,
       TooTriggers,
-      TooTriggerChronicleEntries
+      TooTriggerChronicleEntries,
+      UnchargedTimes
     ).combineAll
 
   import Services.Syntax.*
@@ -234,6 +248,33 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
     services.useTransactionally:
       go.map(_.map(_.asJson).asJson).value
     }
+
+  // Selects the category and duration of the uncharged times that match.  A
+  // predicate that folds to `False` would compile to no SQL at all.
+  private def unchargedTimeFragment(pred: Predicate): Result[AppliedFragment] =
+    val p = if pred == False then Not(True) else pred
+    Context(Path.from(UnchargedTimeType)).flatMap: ctx =>
+      MappedQuery(Filter(p, Query.Group(List(Select("category"), Select("duration")))), ctx).flatMap(_.fragment)
+
+  // Adds the totals, which Grackle can't compute, to the selection that the
+  // elaborator made.
+  private lazy val unchargedTimes: (Query, Path, Env) => F[Result[Query]] = (child, _, rootEnv) =>
+    child match
+      case Environment(env, selection) =>
+        UserEnv.traverse(UserEnv.fromEnv(rootEnv)):
+          (
+            env.getR[Site](SiteParam),
+            env.getR[LocalDate](FirstNightParam),
+            env.getR[LocalDate](LastNightParam),
+            env.getR[Predicate](WhereParam).flatMap(unchargedTimeFragment)
+          ).tupled.flatTraverse: (site, firstNight, lastNight, which) =>
+            services.useTransactionally:
+              requireStaffAccess:
+                unchargedTimeService
+                  .selectTotals(site, firstNight, lastNight, which)
+                  .map(_.map(totals => Environment(UnchargedTimeSelectResultMapping.env(totals), selection)))
+      case _                           =>
+        Result.internalError(s"Unexpected: $child").pure[F]
 
   // Elaborators below
 
@@ -936,6 +977,50 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
                   limit = Some(limit + 1),
                   child = q
                 )
+    }
+
+  private lazy val UnchargedTimes: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
+    val WhereUnchargedTimeBinding = WhereUnchargedTime.binding(Path.from(UnchargedTimeType))
+    {
+      case (QueryType, "unchargedTimes", List(
+        SiteBinding("site", rSite),
+        DateBinding("firstNight", rFirstNight),
+        DateBinding("lastNight", rLastNight),
+        WhereUnchargedTimeBinding.Option("WHERE", rWHERE),
+        NonNegIntBinding.Option("LIMIT", rLIMIT)
+      )) =>
+        Elab.transformChild: child =>
+          (rSite, rFirstNight, rLastNight, rWHERE, rLIMIT).parFlatMapN: (site, firstNight, lastNight, WHERE, LIMIT) =>
+            val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
+
+            // Shared by the matches and the totals.
+            val pred = and(List(
+              Predicates.unchargedTime.site.eql(site),
+              Predicates.unchargedTime.date.gtEql(firstNight),
+              Predicates.unchargedTime.date.ltEql(lastNight),
+              WHERE.getOrElse(True)
+            ))
+
+            def selectMatches: Result[Query] =
+              ResultMapping.selectResult(child, limit): q =>
+                FilterOrderByOffsetLimit(
+                  pred = Some(pred),
+                  oss = Some(List(
+                    OrderSelection[Timestamp](UnchargedTimeType / "start")
+                  )),
+                  offset = None,
+                  limit = Some(limit + 1), // Select one extra row here.
+                  child = q
+                )
+
+            // Unlike other select results, this one is useful without matches.
+            val onlyTotals = !Query.hasField(child, "matches") && !Query.hasField(child, "hasMore")
+
+            (if onlyTotals then child.success else selectMatches).map: selection =>
+              Environment(
+                Env(SiteParam -> site, FirstNightParam -> firstNight, LastNightParam -> lastNight, WhereParam -> pred),
+                selection
+              )
     }
 
   private lazy val ProgramUsers: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] = {
