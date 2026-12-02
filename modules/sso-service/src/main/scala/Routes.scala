@@ -17,6 +17,7 @@ import lucuma.sso.service.orcid.OrcidService
 import org.http4s.*
 import org.http4s.Uri.Scheme
 import org.http4s.dsl.Http4sDsl
+import org.http4s.headers.Host
 import org.http4s.headers.Location
 import org.typelevel.log4cats.Logger
 import org.typelevel.otel4s.trace.Tracer
@@ -67,20 +68,72 @@ object Routes {
     val Stage2Uri: Uri =
       publicUri.copy(path = Path.unsafeFromString("/auth/v1/stage2"))
 
+    def isValidRedirect(uri: Uri): Boolean =
+      Routes.validRedirect(uri, cookieDomain, environment.isLocal)
+
     // A `state` that does not parse as a URI is rejected the same way as one that is not allowed.
     object ValidRedirect:
       def unapply(state: String): Option[Uri] =
-        Uri.fromString(state).toOption.filter(Routes.validRedirect(_, cookieDomain, environment.isLocal))
+        Uri.fromString(state).toOption.filter(isValidRedirect)
 
     def invalidRedirect(state: String): F[Response[F]] =
       Logger[F].warn(s"Rejected redirect URI: ${loggable(state)}") *>
       BadRequest("Invalid redirect URI.")
 
+    // The login nonce cookie is host-only, so stage 1 must run on the same host as stage 2.
+    val Stage2Host: String =
+      Stage2Uri.host.foldMap(_.value)
+
+    def warnIfNotStage2Host(r: Request[F]): F[Unit] =
+      r.headers.get[Host].traverse_ : h =>
+        Logger[F]
+          .warn(s"ORCID login stage 1 is on host ${h.host}, but stage 2 is on host $Stage2Host (LUCUMA_SSO_HOSTNAME). This login will fail, because the login nonce cookie is host-only.")
+          .unlessA(h.host.equalsIgnoreCase(Stage2Host))
+
+    val NotStartedInThisBrowser = "This login was not started in this browser. Please log in again."
+
+    def loginFailed(e: Throwable): F[Response[F]] =
+      Tracer[F].currentSpanOrNoop.flatMap(_.recordException(e)) *>
+      Logger[F].error(e)("ORCID login stage 2 failed.") *>
+      InternalServerError("The login failed. Please log in again.")
+
     // Some parameter matchers. The parameter names are NOT arbitrary! They are requied by ORCID.
     object OrcidCode   extends QueryParamDecoderMatcher[String]("code")
     object RedirectUri extends QueryParamDecoderMatcher[String]("state")
+    object OrcidState  extends QueryParamDecoderMatcher[String]("state")
     object Key         extends QueryParamDecoderMatcher[ApiKey]("key")
     object Role        extends QueryParamDecoderMatcher[StandardRole.Id]("role")
+
+    // Complete authentication stage 2, after the login state is verified. Insert/update a standard
+    // user, set a refresh token, and redirect to wherever the user asked to go in Stage 1.
+    def completeLogin(r: Request[F], code: String, redir: Uri): F[Response[F]] =
+      dbPool.use { db =>
+        for {
+          access   <- orcid.getAccessToken(Stage2Uri, code)
+          person   <- orcid.getPerson(access)
+          otoken   <- cookies.findSessionToken(r)
+          oguest   <- otoken.flatTraverse(db.findGuestUserFromToken)
+          _        <- oguest.traverse(traceUser(_))
+          token    <-
+            oguest match {
+              case None =>
+                db.canonicalizeUser(access, person, RoleRequest.Pi)
+              case Some(guestUser) =>
+                // We used to be a guest but we are now a standard user, so either promote the guest user or
+                // chown the guest's programs, depending on whether the standard user is new or not.
+                db.promoteGuestUser(access, person, guestUser.id, RoleRequest.Pi).flatMap {
+                  case (None, tok) => tok.pure[F]
+                  case (Some(existing), tok) =>
+                    db.findStandardUserFromToken(tok).flatMap:
+                      case Some(standardUser) => odb.transferOwnership(guestUser, standardUser).as(tok)
+                      case None => Async[F].raiseError(RuntimeException(s"Unpossible: promoteGuestUser returned a non-standard token for $existing"))
+                }
+            }
+          cookie   <- cookies.sessionCookie(token)
+          res      <- Found(Location(redir))
+        } yield res.addCookie(cookie)
+      } .recoverWith:
+        case Database.UserDisabled(id = _) => Forbidden("Account disabled.")
 
     HttpRoutes.of[F] {
 
@@ -182,48 +235,38 @@ object Routes {
         }
 
       // Authentication Stage 1: Send the user to ORCID.
-      case GET -> Root / "auth" / "v1" / "stage1" :? RedirectUri(ValidRedirect(redirectUrl)) =>
+      case r@(GET -> Root / "auth" / "v1" / "stage1" :? RedirectUri(ValidRedirect(redirectUrl))) =>
         for {
-          uri <- orcid.authenticationUri(Stage2Uri, Some(redirectUrl.toString))
-          res <- Found(Location(uri))
-        } yield res
+          _      <- warnIfNotStage2Host(r)
+          // The login nonce goes in a cookie and in the `state` that ORCID passes back to stage 2.
+          state  <- LoginState.random[F](redirectUrl)
+          uri    <- orcid.authenticationUri(Stage2Uri, Some(state.encode))
+          cookie <- cookies.loginNonceCookie(state.nonce)
+          res    <- Found(Location(uri))
+        } yield res.addCookie(cookie)
 
       case GET -> Root / "auth" / "v1" / "stage1" :? RedirectUri(state) =>
         invalidRedirect(state)
 
       // Authentication Stage 2: The user has returned from ORCID.
-      // Insert/update a standard user, set a refresh token, and redirect to wherever the user asked to go in Stage 1.
-      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& RedirectUri(ValidRedirect(redir))) =>
-        dbPool.use { db =>
-          for {
-            access   <- orcid.getAccessToken(Stage2Uri, code) // when this fails we get a 400 back so we need to handle that case somehow
-            person   <- orcid.getPerson(access)
-            otoken   <- cookies.findSessionToken(r)
-            oguest   <- otoken.flatTraverse(db.findGuestUserFromToken)
-            _        <- oguest.traverse(traceUser(_))
-            token    <-
-              oguest match {
-                case None =>
-                  db.canonicalizeUser(access, person, RoleRequest.Pi)
-                case Some(guestUser) =>
-                  // We used to be a guest but we are now a standard user, so either promote the guest user or
-                  // chown the guest's programs, depending on whether the standard user is new or not.
-                  db.promoteGuestUser(access, person, guestUser.id, RoleRequest.Pi).flatMap {
-                    case (None, tok) => tok.pure[F]
-                    case (Some(existing), tok) =>
-                      db.findStandardUserFromToken(tok).flatMap:
-                        case Some(standardUser) => odb.transferOwnership(guestUser, standardUser).as(tok)
-                        case None => Async[F].raiseError(RuntimeException(s"Unpossible: promoteGuestUser returned a non-standard token for $existing"))
-                  }
-              }
-            cookie   <- cookies.sessionCookie(token)
-            res      <- Found(Location(redir))
-          } yield res.addCookie(cookie)
-        } .recoverWith:
-          case Database.UserDisabled(id = _) => Forbidden("Account disabled.")
-
-      case GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(_) +& RedirectUri(state) =>
-        invalidRedirect(state)
+      case r@(GET -> Root / "auth" / "v1" / "stage2" :? OrcidCode(code) +& OrcidState(rawState)) =>
+        LoginState.decode(rawState) match {
+          case None                                            => BadRequest("Invalid login state.")
+          case Some(state) if !isValidRedirect(state.redirect) => invalidRedirect(state.redirect.renderString)
+          case Some(state)                                     =>
+            cookies.findLoginNonce(r).flatMap {
+              case Some(nonce) if state.nonceMatches(nonce) =>
+                completeLogin(r, code, state.redirect)
+                  .handleErrorWith(loginFailed)
+                  .flatMap(cookies.removeLoginNonceCookie)
+              case Some(_) =>
+                Logger[F].warn("ORCID login refused: the login state does not match this browser's login nonce.") *>
+                Forbidden(NotStartedInThisBrowser)
+              case None    =>
+                Logger[F].warn(s"ORCID login refused: no login nonce cookie. The login expired (${LoginNonceCookies.MaxAge}), was already used, or stage 1 was not on host $Stage2Host.") *>
+                Forbidden(NotStartedInThisBrowser)
+            }
+        }
 
     }
   }

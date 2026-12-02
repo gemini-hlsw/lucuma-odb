@@ -9,11 +9,11 @@ import lucuma.core.model.*
 import lucuma.core.model.StandardRole.*
 import lucuma.sso.service.orcid.*
 import munit.CatsEffectSuite
-import org.http4s.implicits.*
+import org.http4s.Uri
 
 trait Fixture { self: CatsEffectSuite =>
 
-  lazy val SsoRoot     = uri"https://sso.gpp.gemini.edu"
+  lazy val SsoRoot     = Uri.unsafeFromString(s"https://${Fixture.SsoHost}")
   lazy val ExploreRoot = SsoRoot // uri"https://explore.gemini.edu"
 
   lazy val AliceOrcidId = OrcidId.parse("https://orcid.org/1388-2458-9396-3360").toOption.get
@@ -76,5 +76,12 @@ trait Fixture { self: CatsEffectSuite =>
         } yield ()
       case _ => fail("Assertion failed")
     }
+
+}
+
+object Fixture {
+
+  /** The host that the tests call SSO on. */
+  val SsoHost = "sso.gpp.gemini.edu"
 
 }

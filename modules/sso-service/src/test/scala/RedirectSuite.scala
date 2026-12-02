@@ -104,7 +104,7 @@ class RedirectSuite extends CatsEffectSuite {
       jwtReader    = null,
       jwtWriter    = null,
       publicUri    = uri"http://unused",
-      cookies      = null,
+      cookies      = CookieService[IO]("gemini.edu", secure = true),
       cookieDomain = "gemini.edu",
       environment  = environment,
     ).orNotFound
@@ -112,13 +112,19 @@ class RedirectSuite extends CatsEffectSuite {
   def stage1(environment: Environment, state: String): IO[Response[IO]] =
     routes(environment).run(Request[IO](uri = uri"/auth/v1/stage1".withQueryParam("state", state)))
 
-  def assertRejected(res: Response[IO], state: String): Unit =
+  def assertRejected(res: Response[IO], state: String)(using munit.Location): Unit =
     assertEquals(res.status, Status.BadRequest, state)
     assert(res.headers.get[Location].isEmpty, state)
 
-  def assertSentToOrcid(res: Response[IO], state: String): Unit =
+  def assertSentToOrcid(res: Response[IO], state: String)(using munit.Location): Unit =
     assertEquals(res.status, Status.Found, state)
-    assertEquals(res.headers.get[Location].map(_.uri), Some(OrcidLogin.withQueryParam("state", state)))
+    val location = res.headers.get[Location].map(_.uri)
+    assertEquals(location.map(_.removeQueryParam("state")), Some(OrcidLogin), state)
+    val loginState = location.flatMap(_.query.params.get("state")).flatMap(LoginState.decode)
+    assertEquals(loginState.map(_.redirect), Uri.fromString(state).toOption, state)
+
+  // A well-formed login nonce, so that stage 2 gets as far as the redirect check.
+  val Nonce: String = "n" * 43
 
   val RouteRejected: List[String] =
     List(
@@ -140,7 +146,7 @@ class RedirectSuite extends CatsEffectSuite {
 
     test(s"stage2 answers 400 for '$name'"):
       routes(Environment.Production)
-        .run(Request[IO](uri = uri"/auth/v1/stage2?code=abc".withQueryParam("state", s)))
+        .run(Request[IO](uri = uri"/auth/v1/stage2?code=abc".withQueryParam("state", s"$Nonce.$s")))
         .map(assertRejected(_, s))
 
   test("stage1 sends a valid https redirect on to ORCID"):
