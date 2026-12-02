@@ -19907,6 +19907,13 @@ enum ObservationValidationCode {
   """
   UNGUIDED
 
+  """
+  A MOS observation in a program whose observations may be set Ready has no
+  mask selected.  The observation stays Defined but cannot be set Ready until
+  a mask is selected.  This warning cannot be dismissed.
+  """
+  MOS_MASK_MISSING
+
 }
 
 """

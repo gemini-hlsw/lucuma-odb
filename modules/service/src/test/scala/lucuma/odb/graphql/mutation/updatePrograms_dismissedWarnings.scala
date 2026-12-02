@@ -45,6 +45,16 @@ class updatePrograms_dismissedWarnings extends OdbSuite:
       }
     """
 
+  test("can't dismiss a warning that is not dismissible"):
+    createProgramAs(pi).flatMap: pid =>
+      expectOdbError(
+        user = staff,
+        query = updatedismissedWarningsQuery(pid, ObservationValidationCode.Warning.MosMaskMissing),
+        expected = {
+          case OdbError.InvalidArgument(Some("Argument 'input.SET.dismissedWarnings' is invalid: at index 0: MOS_MASK_MISSING cannot be dismissed.")) => () // expected
+        }
+      )
+
   test(s"can't dismiss an error"):
     createProgramAs(pi).flatMap: pid =>
       expectOdbError(

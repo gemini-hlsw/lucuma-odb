@@ -68,7 +68,8 @@ import Services.Syntax.*
  *
  * `daytimeMaskMissing` tells that a calibration set's custom mask names no
  * attachment, `daytimeMaskMismatch` that it names one which is no longer a
- * MOS mask for the set's instrument.
+ * MOS mask for the set's instrument.  `mosMaskMissing` tells that a MOS
+ * observation, calibrations aside, has no mask selected.
  */
 case class ObservationValidationInfo(
   pid:                    Program.Id,
@@ -105,6 +106,7 @@ case class ObservationValidationInfo(
   hasSequenceSource:      Boolean = false, // set for daytime calibrations
   daytimeMaskMissing:     Boolean = false,
   daytimeMaskMismatch:    Boolean = false,
+  mosMaskMissing:         Boolean = false,
   instrument:             Option[Instrument] = None,
   posAngleConstraint:     PosAngleConstraint = PosAngleConstraint.Unbounded,
   maskPositionAngle:      Option[Angle] = None,
@@ -124,6 +126,10 @@ case class ObservationValidationInfo(
   /* Has the proposal been accepted? */
   def isAccepted:Boolean =
     proposalStatus === ProposalStatus.Accepted
+
+  /* Is the program at a point where its observations may be set Ready? */
+  def isReadyPermitted: Boolean =
+    isAccepted || !tpe.hasProposal
 
   /**
    * Does this observation declare a Target of Opportunity activation above its
@@ -463,6 +469,24 @@ object ObservationValidationInfo {
         ) mk ON TRUE
       """
 
+    // A MOS observation that is not a calibration and has no mask selected.
+    // Calibrations in a MOS mode are generated with the mask they need.
+    val MosMaskMissing: Fragment[Void] =
+      sql"""
+        o.c_calibration_role IS NULL AND EXISTS (
+          SELECT 1
+            FROM (
+              SELECT c_observation_id, c_mask_attachment_id FROM t_gmos_north_mos
+              UNION ALL
+              SELECT c_observation_id, c_mask_attachment_id FROM t_gmos_south_mos
+              UNION ALL
+              SELECT c_observation_id, c_mask_attachment_id FROM t_flamingos_2_mos
+            ) mm
+           WHERE mm.c_observation_id = o.c_observation_id
+             AND mm.c_mask_attachment_id IS NULL
+        )
+      """
+
     // Per observation: whether it has a sequence source, whether a set still
     // driving the sequence has a custom mask without an attachment, and
     // whether one has an attachment that is not a mask for its instrument.
@@ -569,6 +593,7 @@ object ObservationValidationInfo {
           o.c_pac_mode,
           o.c_pac_angle,
           mk.c_mask_position_angle,
+          $MosMaskMissing,
           COALESCE(ox.c_suspended, false),
           COALESCE(s.c_suspended, false)
         FROM t_observation o
@@ -616,16 +641,17 @@ object ObservationValidationInfo {
         pos_angle_constraint            *:
         angle_µas.opt                   *:
         bool                            *:
+        bool                            *:
         bool
       )
       .map:
-        case (pid, tpe, oid, mode, inst, ra, dec, cal, isUserDefinedTelluric, state, ds, ps, too, sched, ceil, permitted, cfp, sci, state2, ce, iq, sb, wv, er, wl, ovcs, egp, altairMode, fieldLens, cassRotator, ndFilter, pac, maskPa, susp, susp2) =>
+        case (pid, tpe, oid, mode, inst, ra, dec, cal, isUserDefinedTelluric, state, ds, ps, too, sched, ceil, permitted, cfp, sci, state2, ce, iq, sb, wv, er, wl, ovcs, egp, altairMode, fieldLens, cassRotator, ndFilter, pac, maskPa, maskMissing, susp, susp2) =>
           val cs = ConstraintSet(iq, ce, sb, wv, er)
           // All-or-nothing (field lens aside) is a DB CHECK; the fallbacks here
           // are unreachable in practice, not a second source of truth for them.
           val altair = altairMode.map: m =>
             AltairConfiguration(m, fieldLens, cassRotator.getOrElse(CassRotator.Following), ndFilter.getOrElse(AltairNdFilter.Out))
-          ObservationValidationInfo(pid, tpe, oid, cs, wl, mode, None, (ra, dec).mapN(Coordinates.apply), cal, isUserDefinedTelluric, state, ds, ps, too, sched, ceil, permitted, cfp, sci, Nil, state2, ovcs, explicitGuideProbe = egp, altair = altair, instrument = inst, posAngleConstraint = pac, maskPositionAngle = maskPa, suspended = susp, associatedSuspended = susp2)
+          ObservationValidationInfo(pid, tpe, oid, cs, wl, mode, None, (ra, dec).mapN(Coordinates.apply), cal, isUserDefinedTelluric, state, ds, ps, too, sched, ceil, permitted, cfp, sci, Nil, state2, ovcs, explicitGuideProbe = egp, altair = altair, instrument = inst, posAngleConstraint = pac, maskPositionAngle = maskPa, mosMaskMissing = maskMissing, suspended = susp, associatedSuspended = susp2)
 
     def ProgramAllocations[A <: NonEmptyList[Program.Id]](enc: Encoder[A]): Query[A, (Program.Id, ScienceBand)] =
       sql"""

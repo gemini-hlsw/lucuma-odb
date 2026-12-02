@@ -13,6 +13,7 @@ import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.ScienceBand
 import lucuma.core.enums.TimeAccountingCategory
 import lucuma.core.math.Angle
+import lucuma.core.model.Attachment
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.Target
@@ -21,7 +22,7 @@ import lucuma.odb.graphql.input.AllocationInput
 import lucuma.odb.service.workflow.validator.PosAngleValidator
 
 /**
- * MOS observations checked against `PosAngleValidator`.
+ * MOS observations checked against `PosAngleValidator` and `MosMaskValidator`.
  */
 class observation_workflow_mos extends ExecutionTestSupportForGmos with MosMaskSupport:
 
@@ -45,7 +46,9 @@ class observation_workflow_mos extends ExecutionTestSupportForGmos with MosMaskS
   private def validations(oid: Observation.Id): IO[List[(ObservationValidationCode, List[String])]] =
     queryObservationValidationsAs(pi, oid).map:
       _.filter: (code, _) =>
-        code === ObservationValidationCode.ConfigurationError || code === ObservationValidationCode.ConfigurationWarning
+        code === ObservationValidationCode.ConfigurationError   ||
+        code === ObservationValidationCode.ConfigurationWarning ||
+        code === ObservationValidationCode.MosMaskMissing
 
   private def error(msgs: String*): (ObservationValidationCode, List[String]) =
     (ObservationValidationCode.ConfigurationError, msgs.toList)
@@ -155,7 +158,7 @@ class observation_workflow_mos extends ExecutionTestSupportForGmos with MosMaskS
 
   test("transitions: unfixing a Ready observation suppresses Ready until it is fixed again"):
     for
-      (pid, oid) <- acceptedMosObservation(none)
+      (pid, oid) <- acceptedMosObservation(Angle.Angle0.some)
       _          <- stateAndTransitions(pid, oid)
       _          <- setObservationWorkflowState(pi, oid, Ready)
       unfixed    <- setPosAngle(oid, "UNBOUNDED", 0) *> stateAndTransitions(pid, oid)
@@ -163,3 +166,55 @@ class observation_workflow_mos extends ExecutionTestSupportForGmos with MosMaskS
     yield
       assertEquals(unfixed, (Undefined, List(Inactive)))
       assertEquals(refixed, (Ready, List(Inactive, Defined)))
+
+  private def setMask(oid: Observation.Id, aid: Option[Attachment.Id]): IO[Unit] =
+    query(
+      pi,
+      s"""
+        mutation {
+          updateObservations(input: {
+            SET: {
+              observingMode: {
+                gmosNorthMos: { customMask: { slitWidth: CUSTOM_WIDTH_0_50, attachmentId: ${aid.fold("null")(a => s"\"$a\"")} } }
+              }
+            }
+            WHERE: { id: { EQ: "$oid" } }
+          }) {
+            observations { id }
+          }
+        }
+      """
+    ).void
+
+  test("a MOS observation without a mask is not flagged before the proposal is accepted"):
+    for
+      (pid, tid) <- setup
+      oid        <- createObservationWithModeAs(pi, pid, List(tid), gmosNorthMosMode(none))
+      _          <- expectValidations(pid, oid)
+    yield ()
+
+  test("transitions: a MOS observation without a mask stays Defined and cannot become Ready"):
+    for
+      (pid, oid) <- acceptedMosObservation(none)
+      noMask     <- stateAndTransitions(pid, oid)
+      flagged    <- validations(oid)
+      aid        <- insertMosMaskAttachment(pid, "GN2025AQ001-06_ODF.fits", Instrument.GmosNorth)
+      withMask   <- setMask(oid, aid.some) *> stateAndTransitions(pid, oid)
+      cleared    <- validations(oid)
+    yield
+      assertEquals(noMask, (Defined, List(Inactive)))
+      assertEquals(flagged, List((ObservationValidationCode.MosMaskMissing, List(ObservationValidationCode.MosMaskMissing.description))))
+      assertEquals(withMask, (Defined, List(Inactive, Ready)))
+      assertEquals(cleared, Nil)
+
+  test("transitions: removing the mask of a Ready observation returns it to Defined"):
+    for
+      (pid, oid) <- acceptedMosObservation(none)
+      aid        <- insertMosMaskAttachment(pid, "GN2025AQ001-07_ODF.fits", Instrument.GmosNorth)
+      _          <- setMask(oid, aid.some) *> stateAndTransitions(pid, oid)
+      _          <- setObservationWorkflowState(pi, oid, Ready)
+      removed    <- setMask(oid, none) *> stateAndTransitions(pid, oid)
+      restored   <- setMask(oid, aid.some) *> stateAndTransitions(pid, oid)
+    yield
+      assertEquals(removed, (Defined, List(Inactive)))
+      assertEquals(restored, (Ready, List(Inactive, Defined)))

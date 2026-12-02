@@ -60,6 +60,7 @@ object ObservationValidator:
 
     val engValidator: ObservationValidator =
       StepViolationValidator.missingSmartGcal |+|
+      MosMaskValidator                        |+|
       UnsupportedModeValidator
 
     val calibrationValidator: ObservationValidator = info =>
@@ -83,6 +84,7 @@ object ObservationValidator:
       OpportunityTargetValidator               |+|
       OtherConfigErrorValidator                |+|
       PosAngleValidator                        |+|
+      MosMaskValidator                         |+|
       ConditionsProbabilityValidator           |+|
       UnsupportedModeValidator
 
