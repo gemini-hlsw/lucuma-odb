@@ -458,6 +458,7 @@ object PerProgramPerConfigCalibrationsService:
           gnirsImaging       = none,
           gnirsSpectroscopy  = none,
           igrins2LongSlit    = none,
+          scorpioImaging     = none,
           scorpioLongSlit    = none,
           visitor            = none
         )

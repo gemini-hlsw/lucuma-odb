@@ -451,6 +451,7 @@ trait BaseMapping[F[_]]
   lazy val ScorpioChannelSelectionType             = schema.ref("ScorpioChannelSelection")
   lazy val ScorpioDisperserType                    = schema.ref("ScorpioDisperser")
   lazy val ScorpioFpuType                          = schema.ref("ScorpioFpu")
+  lazy val ScorpioImagingType                      = schema.ref("ScorpioImaging")
   lazy val ScorpioLongSlitType                     = schema.ref("ScorpioLongSlit")
   lazy val ScorpioStaticType                       = schema.ref("ScorpioStatic")
   lazy val ScorpioVisReadoutModeType               = schema.ref("ScorpioVisReadoutMode")

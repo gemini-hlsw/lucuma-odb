@@ -49,6 +49,7 @@ import lucuma.odb.sequence.gmos.spectroscopy.Config as SpectroscopyConfig
 import lucuma.odb.sequence.gnirs.imaging.Config as GnirsImagingConfig
 import lucuma.odb.sequence.gnirs.spectroscopy.Config as GnirsSpectroscopyConfig
 import lucuma.odb.sequence.igrins2.longslit.Config as Igrins2Config
+import lucuma.odb.sequence.scorpio.imaging.Config as ScorpioImagingConfig
 import lucuma.odb.sequence.scorpio.longslit.Config as ScorpioConfig
 import lucuma.odb.sequence.visitor.Config as VisitorConfig
 
@@ -279,6 +280,7 @@ object CalibrationConfigSubset:
         none,
         none,
         none,
+        none,
         none
       )
 
@@ -321,6 +323,7 @@ object CalibrationConfigSubset:
         none,
         none,
         none,
+        none,
         none
       )
 
@@ -338,6 +341,7 @@ object CalibrationConfigSubset:
         none,
         none,
         Flamingos2LongSlitInput.Create(disperser, filter, fpu, none, none, none, none, none, none).some,
+        none,
         none,
         none,
         none,
@@ -371,6 +375,9 @@ object CalibrationConfigSubset:
 
   case object ScorpioConfigs extends CalibrationConfigSubset derives Eq:
     def modeType: ObservingModeType = ObservingModeType.ScorpioLongSlit
+
+  case object ScorpioImagingConfigs extends CalibrationConfigSubset derives Eq:
+    def modeType: ObservingModeType = ObservingModeType.ScorpioImaging
 
   extension (mode: ObservingMode)
     def toConfigSubset: CalibrationConfigSubset =
@@ -518,6 +525,9 @@ object CalibrationConfigSubset:
 
         case _: ScorpioConfig =>
           ScorpioConfigs
+
+        case _: ScorpioImagingConfig =>
+          ScorpioImagingConfigs
 
         case v: VisitorConfig =>
           VisitorConfigSubset(v)

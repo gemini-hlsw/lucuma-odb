@@ -15,8 +15,6 @@ import lucuma.core.enums.SlitOffsetMode
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.odb.data.ExposureTimeModeId
-import lucuma.odb.data.OdbError
-import lucuma.odb.data.OdbErrorExtensions.*
 import lucuma.odb.format.telescopeConfigs.*
 import lucuma.odb.graphql.input.ScorpioLongSlitInput
 import lucuma.odb.sequence.ObservingMode
@@ -59,40 +57,8 @@ trait ScorpioLongSlitService[F[_]]:
 
 object ScorpioLongSlitService:
 
-  private type ChannelModes = List[(ScorpioFilter, ExposureTimeMode)]
-
-  // Channels read out by one detector controller cannot be exposed differently.
-  private val SharedControllers: List[(ScorpioFilter, ScorpioFilter)] =
-    List(ScorpioFilter.G -> ScorpioFilter.R, ScorpioFilter.I -> ScorpioFilter.Z)
-
-  private def controllerPartner(channel: ScorpioFilter): Option[ScorpioFilter] =
-    SharedControllers.collectFirst:
-      case (`channel`, b) => b
-      case (a, `channel`) => a
-
-  private object validateEtms:
-
-    private def failure(msg: String): Result[Unit] =
-      OdbError.InvalidArgument(msg.some).asFailure
-
-    private def timeAndCount(modes: ChannelModes): Result[Unit] =
-      failure(s"${ObservingMode.ScorpioLongSlitName} requires time and count exposure time modes.")
-        .unlessA(modes.forall((_, etm) => ExposureTimeMode.timeAndCount.getOption(etm).isDefined))
-
-    private def sharedController(modes: ChannelModes, a: ScorpioFilter, b: ScorpioFilter): Result[Unit] =
-      def exposure(f: ScorpioFilter) =
-        modes
-          .collectFirst { case (`f`, etm) => etm }
-          .flatMap(ExposureTimeMode.timeAndCount.getOption)
-          .map(tc => (tc.time, tc.count.value))
-
-      failure(s"The SCORPIO ${a.shortName} and ${b.shortName} channels share a detector controller and must have the same exposure time and count.")
-        .unlessA((exposure(a), exposure(b)).mapN(_ === _).getOrElse(true))
-
-    // A channel missing from `modes` is not compared with its partner.
-    def apply(modes: ChannelModes): Result[Unit] =
-      timeAndCount(modes) *>
-        SharedControllers.traverse_((a, b) => sharedController(modes, a, b))
+  private def validateEtms(modes: ScorpioExposureTimeModes.ChannelModes): Result[Unit] =
+    ScorpioExposureTimeModes.validate(ObservingMode.ScorpioLongSlitName, modes)
 
   def instantiate[F[_]: {Concurrent as F, Services}]: ScorpioLongSlitService[F] =
 
@@ -139,12 +105,7 @@ object ScorpioLongSlitService:
       )(using Transaction[F]): F[Result[Unit]] =
         val modes = SET.exposureTimeModes
 
-        // A channel edited alone takes its controller partner along.
-        val partners: List[(ScorpioFilter, ExposureTimeMode)] =
-          modes.flatMap: (channel, etm) =>
-            controllerPartner(channel)
-              .filterNot(p => modes.exists(_._1 === p))
-              .tupleRight(etm)
+        val partners = ScorpioExposureTimeModes.partners(modes)
 
         NonEmptyList
           .fromList(which)

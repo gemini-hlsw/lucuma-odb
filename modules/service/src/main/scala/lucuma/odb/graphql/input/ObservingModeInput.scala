@@ -36,6 +36,7 @@ object ObservingModeInput:
     gnirsImaging:       Option[GnirsImagingInput.Create],
     gnirsSpectroscopy:  Option[GnirsSpectroscopyInput.Create],
     igrins2LongSlit:    Option[Igrins2LongSlitInput.Create],
+    scorpioImaging:     Option[ScorpioImagingInput.Create],
     scorpioLongSlit:    Option[ScorpioLongSlitInput.Create],
     visitor:            Option[VisitorInput.Create]
   ):
@@ -60,6 +61,7 @@ object ObservingModeInput:
         .orElse(gnirsImaging.map(_.observingModeType))
         .orElse(gnirsSpectroscopy.map(_.observingModeType))
         .orElse(igrins2LongSlit.map(_.observingModeType))
+        .orElse(scorpioImaging.map(_.observingModeType))
         .orElse(scorpioLongSlit.map(_.observingModeType))
         .orElse(visitor.map(_.mode))
 
@@ -106,6 +108,7 @@ object ObservingModeInput:
         gnirsImaging       = None,
         gnirsSpectroscopy  = None,
         igrins2LongSlit    = None,
+        scorpioImaging     = None,
         scorpioLongSlit    = None,
         visitor            = None
       )
@@ -131,6 +134,7 @@ object ObservingModeInput:
         "gnirsLongSlit"      -> GnirsLongSlitInput.Create.Binding.map(m => Empty.copy(gnirsSpectroscopy = Some(m))),
         "gnirsSpectroscopy"  -> GnirsSpectroscopyInput.Create.Binding.map(m => Empty.copy(gnirsSpectroscopy = Some(m))),
         "igrins2LongSlit"    -> Igrins2LongSlitInput.Create.Binding.map(m => Empty.copy(igrins2LongSlit = Some(m))),
+        "scorpioImaging"     -> ScorpioImagingInput.Create.Binding.map(m => Empty.copy(scorpioImaging = Some(m))),
         "scorpioLongSlit"    -> ScorpioLongSlitInput.Create.Binding.map(m => Empty.copy(scorpioLongSlit = Some(m))),
         "visitor"            -> VisitorInput.CreateBinding.map(m => Empty.copy(visitor = Some(m)))
       )
@@ -153,6 +157,7 @@ object ObservingModeInput:
     gnirsImaging:       Option[GnirsImagingInput.Edit],
     gnirsSpectroscopy:  Option[GnirsSpectroscopyInput.Edit],
     igrins2LongSlit:    Option[Igrins2LongSlitInput.Edit],
+    scorpioImaging:     Option[ScorpioImagingInput.Edit],
     scorpioLongSlit:    Option[ScorpioLongSlitInput.Edit],
     visitor:            Option[VisitorInput.Edit]
   ):
@@ -186,6 +191,7 @@ object ObservingModeInput:
         gnirsImaging.exists(_.limitToPreExecution(access))       ||
         gnirsSpectroscopy.exists(_.limitToPreExecution(access))  ||
         igrins2LongSlit.isDefined                                ||
+        scorpioImaging.isDefined                                 ||
         scorpioLongSlit.isDefined
 
     def needsStaffAccess: Boolean =
@@ -236,6 +242,7 @@ object ObservingModeInput:
         .orElse(gnirsImaging.map(_.observingModeType))
         .orElse(gnirsSpectroscopy.flatMap(_.observingModeType))
         .orElse(igrins2LongSlit.map(_.observingModeType))
+        .orElse(scorpioImaging.map(_.observingModeType))
         .orElse(scorpioLongSlit.map(_.observingModeType))
         .orElse(visitor.flatMap(_.mode))
 
@@ -257,6 +264,7 @@ object ObservingModeInput:
        gnirsImaging.traverse(_.toCreate),
        gnirsSpectroscopy.traverse(_.toCreate),
        igrins2LongSlit.traverse(_.toCreate),
+       scorpioImaging.traverse(_.toCreate),
        scorpioLongSlit.traverse(_.toCreate),
        visitor.traverse(_.toCreate)
       ).parMapN(Create.apply)
@@ -283,6 +291,7 @@ object ObservingModeInput:
         gnirsImaging       = None,
         gnirsSpectroscopy  = None,
         igrins2LongSlit    = None,
+        scorpioImaging     = None,
         scorpioLongSlit    = None,
         visitor            = None
       )
@@ -308,6 +317,7 @@ object ObservingModeInput:
         "gnirsLongSlit"      -> GnirsLongSlitInput.Edit.Binding.map(m => Empty.copy(gnirsSpectroscopy = Some(m))),
         "gnirsSpectroscopy"  -> GnirsSpectroscopyInput.Edit.Binding.map(m => Empty.copy(gnirsSpectroscopy = Some(m))),
         "igrins2LongSlit"    -> Igrins2LongSlitInput.Edit.Binding.map(m => Empty.copy(igrins2LongSlit = Some(m))),
+        "scorpioImaging"     -> ScorpioImagingInput.Edit.Binding.map(m => Empty.copy(scorpioImaging = Some(m))),
         "scorpioLongSlit"    -> ScorpioLongSlitInput.Edit.Binding.map(m => Empty.copy(scorpioLongSlit = Some(m))),
         "visitor"            -> VisitorInput.EditBinding.map(m => Empty.copy(visitor = Some(m)))
       )

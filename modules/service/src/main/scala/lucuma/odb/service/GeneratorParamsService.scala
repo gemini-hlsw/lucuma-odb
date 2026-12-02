@@ -823,7 +823,7 @@ object GeneratorParamsService {
             scienceOnlySpectroscopyGeneratorParams(ig, sciMode).asRight
 
           // SCORPIO has no ITC support yet.
-          case sco: scorpio.longslit.Config =>
+          case sco @ (_: scorpio.longslit.Config | _: scorpio.imaging.Config) =>
             GeneratorParams(
               ItcInputDerivation.NotApplicable,
               obsParams.scienceBand,

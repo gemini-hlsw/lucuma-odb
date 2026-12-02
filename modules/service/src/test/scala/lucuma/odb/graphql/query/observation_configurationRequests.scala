@@ -167,6 +167,7 @@ class observation_configurationRequests
       case ObservingModeType.GnirsImaging       => IO.unit
       case ObservingModeType.GnirsLongSlit | ObservingModeType.GnirsIfu => IO.unit // TODO implement Gnirs
       case ObservingModeType.Igrins2LongSlit    => Mutation.forIgrins2LongSlit(user, oid, SlitOffsetMode.NodAlongSlit)
+      case ObservingModeType.ScorpioImaging     => IO.unit
       case ObservingModeType.ScorpioLongSlit    => IO.unit
       case _: VisitorObservingModeType          => IO.unit
 
@@ -189,6 +190,7 @@ class observation_configurationRequests
       case ObservingModeType.GnirsImaging       => IO.unit
       case ObservingModeType.GnirsLongSlit | ObservingModeType.GnirsIfu => IO.unit // TODO implement Gnirs
       case ObservingModeType.Igrins2LongSlit    => IO.unit // no changes are compatible
+      case ObservingModeType.ScorpioImaging     => IO.unit
       case ObservingModeType.ScorpioLongSlit    => IO.unit
       case _: VisitorObservingModeType          => IO.unit
 
@@ -213,6 +215,7 @@ class observation_configurationRequests
       case ObservingModeType.GnirsImaging       => None
       case ObservingModeType.GnirsLongSlit | ObservingModeType.GnirsIfu => Some(IO.unit) // TODO implement Gnirs
       case ObservingModeType.Igrins2LongSlit    => None // Mutation.forIgrins2LongSlit(user, oid, SlitOffsetMode.NodToSky)
+      case ObservingModeType.ScorpioImaging     => None
       case ObservingModeType.ScorpioLongSlit    => None
       case _: VisitorObservingModeType          => None
 
@@ -302,6 +305,7 @@ class observation_configurationRequests
           case ObservingModeType.GnirsImaging       => IO.raiseError(new RuntimeException("GNIRS imaging not supported yet"))
           case ObservingModeType.GnirsLongSlit | ObservingModeType.GnirsIfu => IO.raiseError(new RuntimeException("GNIRS not supported yet"))
           case ObservingModeType.Igrins2LongSlit    => createIgrins2LongSlitObservationAs(pi, pid, tid)
+          case ObservingModeType.ScorpioImaging     => IO.raiseError(new RuntimeException("SCORPIO not supported yet"))
           case ObservingModeType.ScorpioLongSlit    => IO.raiseError(new RuntimeException("SCORPIO not supported yet"))
           case v: VisitorObservingModeType          => createVisitorModeObservationAs(pi, pid, v, tid)
     yield oid

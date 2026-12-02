@@ -11,7 +11,8 @@ import lucuma.core.enums.ObservingModeType
 // requests; they are covered by their own dedicated suites instead.  Daytime
 // calibrations are staff-only and have no target, so no configuration
 // requests either; they too have dedicated suites.  SCORPIO long slit has
-// no configuration requests yet; its clone has a dedicated suite.
+// no configuration requests yet; its clone has a dedicated suite.  SCORPIO
+// imaging can be neither cloned nor requested yet.
 val UnImplementedModes: Set[ObservingModeType] =
   Set(
     ObservingModeType.DaytimeCalibration,
@@ -21,6 +22,7 @@ val UnImplementedModes: Set[ObservingModeType] =
     ObservingModeType.GnirsImaging,
     ObservingModeType.GnirsLongSlit,
     ObservingModeType.GnirsIfu,
+    ObservingModeType.ScorpioImaging,
     ObservingModeType.ScorpioLongSlit
   )
 

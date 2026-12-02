@@ -169,7 +169,7 @@ case class ObservationValidationInfo(
 
   // SCORPIO has no ITC support yet.
   def hasNoItc: Boolean =
-    isVisitor || isExchange || observingMode.contains(ObservingModeType.ScorpioLongSlit)
+    isVisitor || isExchange || observingMode.exists(m => m === ObservingModeType.ScorpioLongSlit || m === ObservingModeType.ScorpioImaging)
 
   def isDaytimeCalibration: Boolean =
     calibrationRole.contains(CalibrationRole.DaytimeCalibration)

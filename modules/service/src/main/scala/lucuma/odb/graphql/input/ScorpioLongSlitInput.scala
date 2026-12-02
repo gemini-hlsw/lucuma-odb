@@ -5,8 +5,6 @@ package lucuma.odb.graphql
 package input
 
 import cats.data.NonEmptyList
-import cats.syntax.eq.*
-import cats.syntax.functor.*
 import cats.syntax.parallel.*
 import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
@@ -26,8 +24,7 @@ object ScorpioLongSlitInput:
     "A slit (fpu) must be supplied for SCORPIO Long Slit observations"
 
   private def checkChannelSelection(channelSelection: Option[ScorpioChannelSelection]): Result[Unit] =
-    channelSelection.filterNot(_ === ScorpioChannelSelection.VisOnly).fold(Result.unit): a =>
-      Result.failure(s"SCORPIO Long Slit only supports the VIS_ONLY channel selection, not ${a.tag.toUpperCase}")
+    ScorpioChannelInput.checkChannelSelection("SCORPIO Long Slit", channelSelection)
 
   case class Create(
     fpu:                      ScorpioFpu,
@@ -41,14 +38,8 @@ object ScorpioLongSlitInput:
     def observingModeType: ObservingModeType =
       ObservingModeType.ScorpioLongSlit
 
-    // A channel left out takes its controller partner's mode before the requirements'.
     def exposureTimeModes: NonEmptyList[(ScorpioFilter, Option[ExposureTimeMode])] =
-      NonEmptyList.of(
-        ScorpioFilter.G -> g.orElse(r),
-        ScorpioFilter.R -> r.orElse(g),
-        ScorpioFilter.I -> i.orElse(z),
-        ScorpioFilter.Z -> z.orElse(i)
-      )
+      ScorpioChannelInput.createExposureTimeModes(g, r, i, z)
 
     private val stored = explicitTelescopeConfigs.map(storedSlitTelescopeConfigs)
 
@@ -94,12 +85,7 @@ object ScorpioLongSlitInput:
     val formattedTelescopeConfigs = stored.map(_.telescopeConfigs)
 
     def exposureTimeModes: List[(ScorpioFilter, ExposureTimeMode)] =
-      List(
-        g.tupleLeft(ScorpioFilter.G),
-        r.tupleLeft(ScorpioFilter.R),
-        i.tupleLeft(ScorpioFilter.I),
-        z.tupleLeft(ScorpioFilter.Z)
-      ).flatten
+      ScorpioChannelInput.editExposureTimeModes(g, r, i, z)
 
     def toCreate: Result[Create] =
       Result

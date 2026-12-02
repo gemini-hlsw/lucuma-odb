@@ -59,7 +59,8 @@ object ObservationValidator:
     // Here are our composed validators
 
     val engValidator: ObservationValidator =
-      StepViolationValidator.missingSmartGcal
+      StepViolationValidator.missingSmartGcal |+|
+      UnsupportedModeValidator
 
     val calibrationValidator: ObservationValidator = info =>
       val own =
@@ -82,7 +83,8 @@ object ObservationValidator:
       OpportunityTargetValidator               |+|
       OtherConfigErrorValidator                |+|
       PosAngleValidator                        |+|
-      ConditionsProbabilityValidator
+      ConditionsProbabilityValidator           |+|
+      UnsupportedModeValidator
 
     // Checks downstream of the ITC.  The steps checked come from the sequence,
     // which is generated from the ITC result.

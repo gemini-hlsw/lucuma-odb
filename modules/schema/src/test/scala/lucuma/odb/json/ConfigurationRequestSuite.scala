@@ -77,6 +77,12 @@ class ConfigurationRequestSuite extends FunSuite:
         .left.exists(_.message.contains("SCORPIO Long Slit configurations are not supported yet"))
     )
 
+  test("SCORPIO imaging is rejected until configuration requests support it"):
+    assert(
+      decode("SCORPIO_IMAGING", "scorpioImaging" -> json"""{ "filters": ["G"] }""")
+        .left.exists(_.message.contains("SCORPIO Imaging configurations are not supported yet"))
+    )
+
   // A string that is not an `ObservingModeType` at all fails earlier, in the enum decoder.
   test("a mode that is not an observing mode type at all is rejected"):
     assert(decode("NO_SUCH_MODE").left.exists(_.message.contains("NO_SUCH_MODE")))

@@ -570,6 +570,9 @@ object GuideService {
         case _: scorpio.longslit.Config                       =>
           // No guide probe is defined for SCORPIO yet, so the wavelength is not used.
           (Site.GS, ObservingModeType.ScorpioLongSlit, ScorpioFilter.R.wavelength)
+        case _: scorpio.imaging.Config                        =>
+          // No guide probe is defined for SCORPIO yet, so the wavelength is not used.
+          (Site.GS, ObservingModeType.ScorpioImaging, ScorpioFilter.R.wavelength)
         case visitor.Config(mode, wavelength, _, _, _, _)        =>
           (mode.instrument.site, mode, wavelength)
 
@@ -608,6 +611,7 @@ object GuideService {
         case c: gnirs.spectroscopy.Config      => c.telescopeConfigs.hashBytes
         case c: igrins2.longslit.Config        => c.steps.hashBytes
         case c: scorpio.longslit.Config        => c.steps.hashBytes
+        case c: scorpio.imaging.Config         => c.offsetHashBytes
         case _: visitor.Config                 => Array.emptyByteArray
 
     // The AOWFS guides only behind Altair; every other probe and mode combination is decided by

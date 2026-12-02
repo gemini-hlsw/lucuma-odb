@@ -162,6 +162,11 @@ object ObservingModeServices:
               .select(oids)
               .map(_.widen[ObservingMode])
 
+          case (ScorpioImaging, oids) =>
+            scorpioImagingService
+              .select(oids)
+              .map(_.widen[ObservingMode])
+
           case (ScorpioLongSlit, oids) =>
             scorpioLongSlitService
               .select(oids)
@@ -216,6 +221,7 @@ object ObservingModeServices:
           input.gmosSouthLongSlit.map(m =>  gmosLongSlitService.insertSouth(m, etm, which)),
           input.gmosSouthMos.map(m =>       gmosMosService.insertSouth(m, etm, which)),
           input.igrins2LongSlit.map(m =>    igrins2LongSlitService.insert(m, etm, which)),
+          input.scorpioImaging.map(m =>     scorpioImagingService.insert(m, etm, which)),
           input.scorpioLongSlit.map(m =>    scorpioLongSlitService.insert(m, etm, which)),
           input.gnirsImaging.map(m =>       gnirsImagingService.insert(m, etm, which)),
           input.gnirsSpectroscopy.map(m =>  gnirsSpectroscopyService.insert(m, etm, which)),
@@ -252,6 +258,7 @@ object ObservingModeServices:
             case ObservingModeType.GnirsImaging         => gnirsImagingService.delete(which)
             case ObservingModeType.GnirsLongSlit | ObservingModeType.GnirsIfu => gnirsSpectroscopyService.delete(which)
             case ObservingModeType.Igrins2LongSlit      => igrins2LongSlitService.delete(which)
+            case ObservingModeType.ScorpioImaging       => scorpioImagingService.delete(which)
             case ObservingModeType.ScorpioLongSlit      => scorpioLongSlitService.delete(which)
             case _: VisitorObservingModeType            => visitorService.delete(which)
 
@@ -277,6 +284,7 @@ object ObservingModeServices:
           input.gmosSouthLongSlit.map(m => gmosLongSlitService.updateSouth(m, which).map(_.success)),
           input.gmosSouthMos.map(m => gmosMosService.updateSouth(m, which)),
           input.igrins2LongSlit.map(m => igrins2LongSlitService.update(m, which)),
+          input.scorpioImaging.map(_ => OdbError.InvalidArgument(s"${ObservingMode.ScorpioImagingName} observing modes cannot be edited yet.".some).asFailureF[F, Unit]),
           input.scorpioLongSlit.map(m => scorpioLongSlitService.update(m, which)),
           input.gnirsImaging.map(m => gnirsImagingService.update(m, which)),
           input.gnirsSpectroscopy.map(m => gnirsSpectroscopyService.update(m, which)),
@@ -319,6 +327,7 @@ object ObservingModeServices:
             case ObservingModeType.GnirsImaging         => gnirsImagingService.clone(origOid, newOid, etms)
             case ObservingModeType.GnirsLongSlit | ObservingModeType.GnirsIfu => gnirsSpectroscopyService.clone(origOid, newOid, etms)
             case ObservingModeType.Igrins2LongSlit      => igrins2LongSlitService.clone(origOid, newOid)
+            case ObservingModeType.ScorpioImaging       => MonadCancelThrow[F].raiseError(new RuntimeException(s"${ObservingMode.ScorpioImagingName} observing modes cannot be cloned yet."))
             case ObservingModeType.ScorpioLongSlit      => scorpioLongSlitService.clone(origOid, newOid, etms)
             case _: VisitorObservingModeType            => visitorService.clone(origOid, newOid)
 

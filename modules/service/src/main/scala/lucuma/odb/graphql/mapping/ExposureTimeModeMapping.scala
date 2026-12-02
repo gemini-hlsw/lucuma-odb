@@ -118,6 +118,10 @@ trait ExposureTimeModeMapping[F[_]] extends ExposureTimeModeView[F]:
       etmMappings(ScorpioLongSlitType, ScorpioRExposureTimeModeView, "r", false),
       etmMappings(ScorpioLongSlitType, ScorpioIExposureTimeModeView, "i", false),
       etmMappings(ScorpioLongSlitType, ScorpioZExposureTimeModeView, "z", false),
+      etmMappings(ScorpioImagingType,  ScorpioGExposureTimeModeView, "g", false),
+      etmMappings(ScorpioImagingType,  ScorpioRExposureTimeModeView, "r", false),
+      etmMappings(ScorpioImagingType,  ScorpioIExposureTimeModeView, "i", false),
+      etmMappings(ScorpioImagingType,  ScorpioZExposureTimeModeView, "z", false),
 
       // Science Requirements
       etmMappings(ScienceRequirementsType, ExposureTimeModeView)

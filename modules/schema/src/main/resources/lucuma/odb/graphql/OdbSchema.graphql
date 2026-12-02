@@ -6401,6 +6401,11 @@ input ObservingModeInput @oneOf {
   igrins2LongSlit: Igrins2LongSlitInput
 
   """
+  The scorpioImaging field must be either specified or skipped altogether.  It cannot be unset with a null value.
+  """
+  scorpioImaging: ScorpioImagingInput
+
+  """
   The scorpioLongSlit field must be either specified or skipped altogether.  It cannot be unset with a null value.
   """
   scorpioLongSlit: ScorpioLongSlitInput
@@ -9415,6 +9420,11 @@ enum ObservingModeType {
   ObservingModeType MaroonX
   """
   MAROON_X
+
+  """
+  ObservingModeType ScorpioImaging
+  """
+  SCORPIO_IMAGING
 
   """
   ObservingModeType ScorpioLongSlit
@@ -17828,6 +17838,115 @@ input ScorpioLongSlitInput {
 
 }
 
+"""
+SCORPIO Imaging mode.  Only the visible arm is configured, with one exposure
+time mode for each of its channels.  All channels are exposed at once, so the
+offsets apply to every channel.
+"""
+type ScorpioImaging {
+
+  """
+  The arms used for science.  Only VIS_ONLY is currently supported.
+  """
+  channelSelection: ScorpioChannelSelection!
+
+  """
+  Exposure time mode of the g channel.  It has the same exposure time and count
+  as r, which shares its detector controller.
+  """
+  g: ExposureTimeMode!
+
+  """
+  Exposure time mode of the r channel.  It has the same exposure time and count
+  as g, which shares its detector controller.
+  """
+  r: ExposureTimeMode!
+
+  """
+  Exposure time mode of the i channel.  It has the same exposure time and count
+  as z, which shares its detector controller.
+  """
+  i: ExposureTimeMode!
+
+  """
+  Exposure time mode of the z channel.  It has the same exposure time and count
+  as i, which shares its detector controller.
+  """
+  z: ExposureTimeMode!
+
+  """
+  Offset generator for the science object datasets.
+  """
+  offsets: TelescopeConfigGenerator!
+
+  """
+  Number of sky positions to collect before and after the object datasets.
+  """
+  skyCount: NonNegInt!
+
+  """
+  Offset generator for the sky positions.
+  """
+  skyOffsets: TelescopeConfigGenerator!
+
+}
+
+"""
+Edit or create SCORPIO Imaging configuration.  Each channel exposure time mode
+must be time and count.  The g and r channels share a detector controller and
+must have the same exposure time and count, and so must i and z.  A channel
+that is not specified on create takes the exposure time mode of the channel it
+shares a controller with, or of the observation's science requirements when
+neither is specified.
+"""
+input ScorpioImagingInput {
+
+  """
+  The arms used for science.  Only VIS_ONLY is currently supported, and it is
+  the value used when skipped.  It cannot be unset with a null value.
+  """
+  channelSelection: ScorpioChannelSelection
+
+  """
+  Exposure time mode of the g channel.  It cannot be unset with a null value.
+  """
+  g: ExposureTimeModeInput
+
+  """
+  Exposure time mode of the r channel.  It cannot be unset with a null value.
+  """
+  r: ExposureTimeModeInput
+
+  """
+  Exposure time mode of the i channel.  It cannot be unset with a null value.
+  """
+  i: ExposureTimeModeInput
+
+  """
+  Exposure time mode of the z channel.  It cannot be unset with a null value.
+  """
+  z: ExposureTimeModeInput
+
+  """
+  Offset generator for the science object datasets.  If not specified, no
+  offsets are used.  May be unset by assigning a null value.
+  """
+  offsets: TelescopeConfigGeneratorInput
+
+  """
+  Number of sky positions to collect before and after the object datasets.
+  Defaults to 0 on create.  It cannot be unset with a null value.
+  """
+  skyCount: NonNegInt
+
+  """
+  Offset generator for the sky positions.  If not specified, no offsets are
+  used.  May be unset by assigning a null value.
+  """
+  skyOffsets: TelescopeConfigGeneratorInput
+
+}
+
 enum GnirsCamera {
   LONG_BLUE
   LONG_RED
@@ -21296,6 +21415,11 @@ type ObservingMode {
   IGRINS-2 Long Slit mode
   """
   igrins2LongSlit: Igrins2LongSlit
+
+  """
+  SCORPIO Imaging mode
+  """
+  scorpioImaging: ScorpioImaging
 
   """
   SCORPIO Long Slit mode
