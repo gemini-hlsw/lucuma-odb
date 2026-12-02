@@ -36,6 +36,8 @@ import lucuma.odb.sequence.util.CommitHash
 import lucuma.odb.service.EmailWebhookService
 import lucuma.odb.service.ItcService
 import lucuma.odb.service.S3FileService
+import lucuma.odb.service.TimeService
+import lucuma.odb.service.TwilightService
 import lucuma.odb.service.UserService
 import lucuma.odb.util.OdbTelemetry
 import lucuma.otel.OtelServices
@@ -412,6 +414,16 @@ object FMain extends MainParams {
     }
   }
 
+  /**
+   * A startup action that brings the twilight table up to date.  It reaches far
+   * enough ahead that a failure is only logged, and left to the next start.
+   */
+  def refreshTwilight[F[_]: Async: Console: Network: Logger](config: Config.Database): F[Unit] =
+    singleSession(config)
+      .use: s =>
+        s.unique(TimeService.Statements.TransactionTime).flatMap(TwilightService.refresh(s, _))
+      .handleErrorWith(t => Logger[F].error(t)("Failed to update the twilight table."))
+
   def runStartupDiagnostics[F[_]: Async : Console : Network: Logger](
     config:          Config.Database,
     fatal:           Boolean,
@@ -439,6 +451,7 @@ object FMain extends MainParams {
       _  <- Resource.eval(banner[F](c))
       _  <- Applicative[Resource[F, *]].whenA(reset.isRequested)(Resource.eval(resetDatabase[F](c.database)))
       _  <- Applicative[Resource[F, *]].unlessA(skipMigration.isRequested)(Resource.eval(migrateDatabase[F](c.database)))
+      _  <- Resource.eval(refreshTwilight[F](c.database))
       _  <- Resource.eval(runStartupDiagnostics(c.database, true))
       given OtelServices[F] <- OdbTelemetry.otel(ServiceName, c)
       ap <- routesResource(c)

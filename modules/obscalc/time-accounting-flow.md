@@ -5,7 +5,8 @@
 Time accounting is the record of how much observing time an execution consumed
 and how it was charged. It is computed **per visit** and stored on `t_visit`
 (`c_raw_*` and `c_final_*` interval columns), plus a set of discount rows in
-`t_time_charge_discount`. It is *derived* data: a function of the visit's
+`t_time_charge_discount` and the intervals spent on steps that aren't charged in
+`t_non_charged_interval`. It is *derived* data: a function of the visit's
 execution events, its datasets' QA state, manual staff corrections, and the
 observing night.
 
@@ -413,9 +414,10 @@ comment above `Update` in `TimeAccountingService`):
 
 - **A recompute writes the visit row before the discount rows.** `Update.run`
   computes the charge without taking any locks, then updates `t_visit`, then
-  deletes and rewrites the visit's `t_time_charge_discount` rows. The other way
-  round, the worker could hold a visit's discount rows while waiting for the
-  visit row that unfreeze holds, while unfreeze waited for those discount rows.
+  deletes and rewrites the visit's `t_time_charge_discount` and
+  `t_non_charged_interval` rows. The other way round, the worker could hold those
+  rows while waiting for the visit row that unfreeze holds, while unfreeze waited
+  for them.
   Locking the visit row only when it is written, not before computing, keeps
   execution events for the visit (which update its row) from waiting out the
   whole recompute.
@@ -423,8 +425,8 @@ comment above `Update` in `TimeAccountingService`):
   its dirty visits in that order, and unfreeze locks all of its targets in that
   order (`FOR NO KEY UPDATE`) before updating them.
 
-Execution events and QA changes take the mutex and then a visit row, never
-discount rows, so they can't join a cycle with these.
+Execution events and QA changes take the mutex and then a visit row, never the
+rows that a recompute rewrites, so they can't join a cycle with these.
 
 #### Mode: `FOR NO KEY UPDATE`, never `FOR UPDATE`
 
@@ -521,8 +523,9 @@ its events, then applies discounts and corrections to produce the invoice:
   (`dataset_qa_passes`). Since version 2, when **no written science dataset**
   in the visit passes QA, whatever remains is discounted too: time between atoms
   (e.g., while the sequence was paused), before the first atom and after the
-  last. The remainder is discounted one run of adjacent intervals at a time, so
-  that no discount's interval overlaps another's. Acquisition datasets and
+  last. Both are discounted one run of adjacent intervals at a time, so that no
+  discount's interval includes time that is charged or in another discount (an
+  atom may have more than one run). Acquisition datasets and
   datasets that were never written are ignored here, since nobody assesses them,
   so an unassessed acquisition image doesn't keep the rule from applying.
 - **Corrections** — staff `Add`/`Subtract` entries from `t_time_charge_correction`
@@ -530,6 +533,12 @@ its events, then applies discounts and corrections to produce the invoice:
   apply to reflects the current algorithm).
 
 Final charge = raw execution time − discounts, then corrected.
+
+Steps of class `DAY_CAL` aren't charged in the first place, so they need no
+discount. The intervals spent on them that aren't in a discount are stored in
+`t_non_charged_interval`, for the `unchargedTimes` query alone. Generated
+sequences only have such steps in observations that aren't chargeable, but an
+edited one may have them in any observation.
 
 ## Known limitation: cross-visit overlap
 
@@ -554,6 +563,42 @@ write/execution path), so eventual consistency is safe:
 - `Observation.execution` time charge — `ExecutionMapping` via
   `timeAccountingService.selectObservations` (sums the visits).
 - `Program` banded time — `ProgramMapping` via `selectProgram`.
+- `unchargedTimes` — the `v_uncharged_time` view, which reads the stored
+  `nodata` and `qa` discounts and non-charged intervals. See [Uncharged night time](#uncharged-night-time).
 
 obscalc itself does **not** read time accounting, so there is no dependency
 cycle in that direction.
+
+## Uncharged night time
+
+The staff-only `unchargedTimes` query reports the rest of the night: the time
+between nautical dusk and dawn that no visit is charged for. It changes nothing
+about charges.
+
+| Concern | Location |
+|---|---|
+| Work out the uncharged times | the `v_uncharged_time` view, `V1449__uncharged_time.sql` |
+| Nautical twilight for each night | `t_twilight`, `V1448__twilight.sql` |
+| Fill in `t_twilight` | `TwilightService.refresh`, when the ODB service starts |
+| Query | `UnchargedTimeMapping`; totals from `UnchargedTimeService.selectTotals` |
+
+- **The view repeats one rule.** Where a visit's charge ends is worked out in
+  `TimeAccountingService` (overlaps, and `VisitInfo.visitorEnd`) and again in the
+  view. **A change to one must be made to the other.** The `unchargedTimes` suite
+  checks that, for random visits, the uncharged times and the visits' charges add
+  up to the night.
+- **Discounts and non-charged intervals are read as stored**, so a frozen visit is
+  reported as it was charged, and unattributed time can lag an event or QA change
+  by as long as the worker takes. A visit that was frozen before non-charged
+  intervals were stored has none.
+- **A QA discount must not span charged time**, since its interval is reported as
+  uncharged. An atom that ran in two parts, with a repeated acquisition between
+  them, gets two discounts. Invoices written before this was so have one discount
+  for both parts until they are recomputed.
+- **Twilight doesn't change for nights that are over.** Each start of the service
+  adds the nights that are missing, up to a year ahead, and updates the ones that
+  aren't over yet. If the calculation changes, the nights to come follow it, like
+  time accounting, and the others keep the times they were charged with. The
+  table isn't filled in by a migration because obscalc waits for pending
+  migrations, and because the test database is built from the SQL migrations
+  alone; a suite that needs `t_twilight` calls `TwilightService.refresh`.

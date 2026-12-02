@@ -293,10 +293,10 @@ object TimeAccountingService {
       //
       //   * A recompute (Update.run) computes the charge without taking any
       //     locks, then writes the visit row before it deletes and rewrites the
-      //     visit's discount rows (updateInvoice).  The other way round, the
-      //     worker could hold the discount rows while waiting for the visit row
-      //     that unfreeze's upgrade holds, while unfreeze waited for those
-      //     discount rows.  Locking the visit row only when it is written, not
+      //     visit's discount rows and non-charged intervals (updateInvoice).
+      //     The other way round, the worker could hold those rows while waiting
+      //     for the visit row that unfreeze's upgrade holds, while unfreeze
+      //     waited for them.  Locking the visit row only when it is written, not
       //     before computing, keeps execution events for the visit (which
       //     update its row) from waiting out the whole recompute.
       //   * Both lock an observation's visit rows in visit id order: updateAll
@@ -307,8 +307,8 @@ object TimeAccountingService {
       // The upgrade locks FOR NO KEY UPDATE, the mode the UPDATE of t_visit
       // takes anyway, so that inserts of rows referencing a visit (which take
       // FOR KEY SHARE) aren't blocked (see V1227).  Execution events and QA
-      // changes take the execution lock and then a visit row, never discount
-      // rows, so they can't join a cycle with these.
+      // changes take the execution lock and then a visit row, never the rows
+      // that a recompute rewrites, so they can't join a cycle with these.
       case class Update(visitId: Visit.Id)(using Transaction[F]) {
         // A visit on another version of the rules is frozen: its stored charge
         // is left as it is.  The end of a visitor visit's charge is recorded so
@@ -316,10 +316,10 @@ object TimeAccountingService {
         lazy val run: F[Unit] =
           session.unique(SelectVisitInfo)(visitId).flatMap: v =>
             (for
-              now <- timeService.transactionTime
-              end  = v.visitorEnd(now)
-              i   <- computeInvoice(v, end)
-              _   <- updateInvoice(i, end)
+              now    <- timeService.transactionTime
+              end     = v.visitorEnd(now)
+              (i, n) <- computeInvoice(v, end)
+              _      <- updateInvoice(i, n, end)
             yield ()).whenA(v.version === TimeAccounting.version.Current)
 
         private def initialState(end: Option[Timestamp]): F[TimeAccountingState] =
@@ -370,9 +370,11 @@ object TimeAccountingService {
 
         // Each atom with a dataset that doesn't pass QA is discounted.  When no
         // science dataset in the visit passes QA, whatever remains (e.g., time
-        // between atoms while the sequence was paused) is discounted too.  The
-        // remainder is discounted one run of adjacent intervals at a time so
-        // that no discount spans time already discounted otherwise.
+        // between atoms while the sequence was paused) is discounted too.  Each
+        // run of adjacent intervals gets its own discount, so that a discount
+        // never spans time that is charged or already discounted otherwise.  An
+        // atom has more than one run if, say, an acquisition was repeated in the
+        // middle of it.
         private val qaDiscounts: StateT[F, TimeAccountingState, List[TimeCharge.DiscountEntry]] =
           StateT { tas =>
             for
@@ -386,10 +388,10 @@ object TimeAccountingService {
               val (rest, perAtom) =
                 failures.foldLeft((tas, List.empty[TimeCharge.DiscountEntry])) { case ((state, discounts), (atomId, datasets)) =>
                   val (in, out) = state.partitionOnAtom(atomId)
-                  val discount  = toDiscount(in, TimeAccounting.comment.Qa).map { d =>
-                    TimeCharge.DiscountEntry.Qa(d, datasets.toSet)
+                  val entries   = in.contiguous.flatMap { run =>
+                    toDiscount(run, TimeAccounting.comment.Qa).map(TimeCharge.DiscountEntry.Qa(_, datasets.toSet))
                   }
-                  (out, discount.fold(discounts)(_ :: discounts))
+                  (out, entries ++ discounts)
                 }
 
               if allFail then
@@ -401,11 +403,14 @@ object TimeAccountingService {
               else (rest, perAtom)
           }
 
+        // Computes the invoice along with the intervals that aren't charged
+        // even though they aren't discounted, because of the class of the steps
+        // executed in them.
         private def computeInvoice(
           visit:      VisitInfo,
           visitorEnd: Option[Timestamp]
-        ): F[TimeCharge.Invoice] = {
-          def invoice(corrections: List[Correction]): StateT[F, TimeAccountingState, TimeCharge.Invoice] =
+        ): F[(TimeCharge.Invoice, List[TimestampInterval])] = {
+          def invoice(corrections: List[Correction]): StateT[F, TimeAccountingState, (TimeCharge.Invoice, List[TimestampInterval])] =
             for {
               ini <- StateT.get[F, TimeAccountingState]
               nod <- noDataDiscount(visit.isVisitor)
@@ -414,7 +419,10 @@ object TimeAccountingService {
               qa  <- qaDiscounts
               // ... other discounts here ...
               fin <- StateT.get[F, TimeAccountingState]
-            } yield TimeCharge.Invoice(ini.charge, nod ++ day ++ ovr ++ qa, fin.charge.corrected(corrections))
+            } yield (
+              TimeCharge.Invoice(ini.charge, nod ++ day ++ ovr ++ qa, fin.charge.corrected(corrections)),
+              fin.ofClass(ChargeClass.NonCharged).contiguous.flatMap(r => (r.start, r.end).mapN(TimestampInterval.between))
+            )
 
           for {
             s <- initialState(visitorEnd)
@@ -423,11 +431,24 @@ object TimeAccountingService {
           } yield i
         }
 
-        // Updates the visit row before its discount rows (see "Lock order").
-        private def updateInvoice(inv: TimeCharge.Invoice, visitorEnd: Option[Timestamp]): F[Unit] =
+        // Updates the visit row before the rows that belong to it (see "Lock
+        // order").
+        private def updateInvoice(
+          inv:        TimeCharge.Invoice,
+          nonCharged: List[TimestampInterval],
+          visitorEnd: Option[Timestamp]
+        ): F[Unit] =
           for {
             _ <- session.execute(UpdateTimeAccounting)((visitId, inv.executionTime, inv.finalCharge, visitorEnd))
             _ <- updateDiscounts(inv.discounts)
+            _ <- updateNonCharged(nonCharged)
+          } yield ()
+
+        // Delete existing non-charged intervals (if any) and write the new ones.
+        private def updateNonCharged(intervals: List[TimestampInterval]): F[Unit] =
+          for {
+            _ <- session.execute(DeleteNonChargedIntervals)(visitId)
+            _ <- intervals.traverse_(session.execute(StoreNonChargedInterval)(visitId, _))
           } yield ()
 
         // Delete existing discounts (if any) and write the new ones.
@@ -676,7 +697,7 @@ object TimeAccountingService {
           WHERE v2.c_site = v.c_site     AND
                 v2.c_chargeable          AND
                 v2.c_start IS NOT NULL   AND
-                (v2.c_start, v2.c_visit_id) > (v.c_start, v.c_visit_id)
+                (v2.c_start, gid_index(v2.c_visit_id)) > (v.c_start, gid_index(v.c_visit_id))
         )
       """
 
@@ -821,6 +842,28 @@ object TimeAccountingService {
           t_time_charge_discount
         WHERE
           c_visit_id = $visit_id
+      """.command
+
+    val DeleteNonChargedIntervals: Command[Visit.Id] =
+      sql"""
+        DELETE FROM
+          t_non_charged_interval
+        WHERE
+          c_visit_id = $visit_id
+      """.command
+
+    val StoreNonChargedInterval: Command[(Visit.Id, TimestampInterval)] =
+      sql"""
+        INSERT INTO
+          t_non_charged_interval (
+            c_visit_id,
+            c_start,
+            c_end
+          )
+        VALUES (
+          $visit_id,
+          $timestamp_interval
+        )
       """.command
 
     val StoreDiscountEntry: Query[(Visit.Id, TimeCharge.DiscountEntry), Long] =

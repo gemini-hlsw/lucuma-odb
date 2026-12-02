@@ -250,6 +250,18 @@ final class TimeAccountingStateSuite extends ScalaCheckSuite {
     }
   }
 
+  test("ofClass partitions the state by charge class") {
+    forAll { (d: TestData) =>
+      val parts = ChargeClass.values.toList.map(c => c -> d.state.ofClass(c))
+
+      parts.foreach { (c, s) =>
+        assert(s.toList.forall(_._2.chargeClass === c))
+        assertEquals(s.charge(c), d.state.charge(c))
+      }
+      assertEquals(parts.flatMap(_._2.toList).toMap, d.state.toList.toMap)
+    }
+  }
+
   test("contiguous runs reassemble the state, split only at gaps") {
     forAll { (d: TestData) =>
       // Excluding an interval may leave a gap to split on.
