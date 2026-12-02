@@ -8,9 +8,9 @@ GNIRS SC	16	Y, J, K	yes		n
 GNIRS SC	20	X, H	yes		n
 GNIRS LC	16	Y, J, K	yes		n
 GNIRS LC	20	X, H	yes		n
-ALOPEKE	3	u,g,r,i,z,EO466,EO562,EO716,EO832	no	speckle	n
+ALOPEKE	3	u,g,r,i,z,EO466,EO562,EO716,EO832,Halpha	no	speckle	n
 ZORRO	3	u,g,r,i,z,EO466,EO562,EO716,EO832,Halpha	no	speckle	s
-ALOPEKE	35	u,g,r,i,z,EO466,EO562,EO716,EO832	no	wide field	n
+ALOPEKE	35	u,g,r,i,z,EO466,EO562,EO716,EO832,Halpha	no	wide field	n
 ZORRO	35	u,g,r,i,z,EO466,EO562,EO716,EO832,Halpha	no	wide field	s
 SCORPIO	180	g,r,i,z	no		s
 Visitor @ GN	-	-	yes		n
