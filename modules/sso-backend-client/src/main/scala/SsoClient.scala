@@ -22,6 +22,7 @@ import org.typelevel.log4cats.Logger
 import pdi.jwt.exceptions.JwtException
 import pdi.jwt.exceptions.JwtLengthException
 
+import java.time.Instant
 import scala.collection.immutable.TreeMap
 import scala.concurrent.duration.*
 
@@ -132,10 +133,15 @@ object SsoClient {
     assert(claim.getUser == Right(user)) // sanity check
   }
 
+  /** How long an API key stays in the cache of a client, at most. */
+  val DefaultMaxAge: FiniteDuration = 5.minutes
+
   /**
    * Construct an initial SSO client that extracts `UserInfo` from `Authorization: Bearer` headers,
    * exchanging and caching API keys as required. Transformations of this client share the same
-   * underlyiny API key cache. Note that the cache is never expunged; we rely on server cycling.
+   * underlying API key cache. An API key stays in the cache for at most `maxAge`, and never later
+   * than `gracePeriod` before its JWT expires, so a revoked key works for up to `maxAge` after SSO
+   * revokes it.
    */
   def initial[F[_]: Concurrent: Clock: Logger](
     httpClient:  Client[F],
@@ -143,8 +149,10 @@ object SsoClient {
     jwtReader:   SsoJwtReader[F],
     serviceJwt:  String,
     gracePeriod: FiniteDuration = 5.minutes,
+    maxAge:      FiniteDuration = DefaultMaxAge,
   ): F[SsoClient[F, UserInfo]] =
-    Ref[F].of(TreeMap.empty[ApiKey, UserInfo]).map { ref =>
+    // Each entry carries the instant at which it expires.
+    Ref[F].of(TreeMap.empty[ApiKey, (UserInfo, Instant)]).map { ref =>
 
       val Bearer = CIString("Bearer")
 
@@ -152,8 +160,8 @@ object SsoClient {
         Authorization(Credentials.Token(Bearer, jwt))
 
       def getCachedApiInfo(apiKey: ApiKey): F[Option[UserInfo]] =
-        Clock[F].realTimeInstant.map(_.plusSeconds(gracePeriod.toSeconds)).flatMap { t =>
-          ref.get.map(_.get(apiKey).filter(_.claim.expiration.isAfter(t)))
+        Clock[F].realTimeInstant.flatMap { now =>
+          ref.get.map(_.get(apiKey).collect { case (info, expires) if now.isBefore(expires) => info })
         }
 
       def exchangeRequest(apiKey: ApiKey): Request[F] =
@@ -165,11 +173,17 @@ object SsoClient {
 
       def fetchApiInfo(apiKey: ApiKey): F[UserInfo] =
         for {
-          jwt   <- httpClient.expect[String](exchangeRequest(apiKey))(using EntityDecoder.text[F])
-          claim <- jwtReader.decodeClaim(jwt)
-          user  <- claim.getUser.liftTo[F] // this really is a server error
-          info   = UserInfo(user, claim, authorization(jwt))
-          _     <- ref.update(m => m + (apiKey -> info))
+          jwt     <- httpClient.expect[String](exchangeRequest(apiKey))(using EntityDecoder.text[F])
+          claim   <- jwtReader.decodeClaim(jwt)
+          user    <- claim.getUser.liftTo[F] // this really is a server error
+          info     = UserInfo(user, claim, authorization(jwt))
+          now     <- Clock[F].realTimeInstant
+          expires  = Ordering[Instant].min(
+                       claim.expiration.minusMillis(gracePeriod.toMillis),
+                       now.plusMillis(maxAge.toMillis)
+                     )
+          // Drop the expired entries, so that the cache holds only the keys of the last `maxAge`.
+          _       <- ref.update(m => m.filter((_, e) => now.isBefore(e._2)) + (apiKey -> (info, expires)))
         } yield info
 
       def getOrFetchApiInfo(apiKey: ApiKey): F[Either[String, UserInfo]] =

@@ -26,11 +26,13 @@ import skunk.Session
 object GraphQLRoutes:
 
   /** The GraphQL service of SSO, which serves every request. */
-  def service[F[_]: Async: Tracer: Meter: Logger](pool: Resource[F, Session[F]]): Resource[F, GraphQLService[F]] =
+  def service[F[_]: Async: Tracer: Meter: Logger](
+    pool:        Resource[F, Session[F]],
+    revocations: ApiKeyRevocationHub[F]
+  ): Resource[F, GraphQLService[F]] =
     for {
       schema   <- Resource.eval(SsoMapping.loadSchema[F])
-      channels <- SsoMapping.Channels(pool)
-      service  <- Resource.eval(GraphQLService[F](SsoMapping(channels, pool, SkunkMonitor.noopMonitor[F], schema)))
+      service  <- Resource.eval(GraphQLService[F](SsoMapping(revocations, pool, SkunkMonitor.noopMonitor[F], schema)))
     } yield service
 
   def apply[F[_]: Async: Tracer: Logger](

@@ -201,7 +201,8 @@ object FMain extends AnsiColor {
       httpClient  <- EmberClientBuilder.default[F].build
       dbPool       = pool.map(Database.fromSession(_))
       serviceUser <- Resource.eval(dbPool.use(_.getSsoServiceUser))
-      service     <- GraphQLRoutes.service(pool)
+      revocations <- ApiKeyRevocationHub(pool)
+      service     <- GraphQLRoutes.service(pool, revocations)
       middleware   = ServerMiddleware[F](config)
       instrument  <- Resource.eval(ServerMiddleware.instrumentation[F])
       health      <- Resource.eval(HealthRoutes[F](

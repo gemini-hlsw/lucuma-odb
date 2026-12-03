@@ -147,7 +147,8 @@ trait SsoSimulator extends TestContainerForAll { self: Suite =>
         pool    <- FMain.databasePoolResource[F](config.database)
         dbPool   = pool.map(Database.fromSession(_))
         svcUser <- dbPool.evalMap(_.getSsoServiceUser)
-        service <- GraphQLRoutes.service(pool)
+        hub     <- ApiKeyRevocationHub(pool)
+        service <- GraphQLRoutes.service(pool, hub)
       } yield (dbPool, sim, Routes[F](
           dbPool    = dbPool,
           orcid     = OrcidService(OrcidConfig.orcidHost(Environment.Production), "unused", "unused", sim.client),
