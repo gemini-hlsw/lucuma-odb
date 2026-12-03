@@ -109,11 +109,8 @@ object DatasetService {
             .unique(Statements.InsertDataset)(input)
             .map(_.success)
             .recover:
-              case SqlState.UniqueViolation(ex)    =>
-                val Ansi    = "\u001B\\[[;\\d]*m".r
-                val clean   = Ansi.replaceAllIn(ex.getMessage, "")
-                val Detail  = """.*Detail:\s*(.*)""".r
-                filenameDuplicated(clean.linesIterator.collectFirst { case Detail(d) => d })
+              case SqlState.UniqueViolation(ex) if ex.constraintName.contains("t_dataset_file_key") =>
+                filenameDuplicated(ex.detail.map(_.stripSuffix(" already exists.")))
               case SqlState.ForeignKeyViolation(_) => stepNotFound
               case SqlState.CheckViolation(_)      => stepNotExecuted
               case SqlState.NotNullViolation(ex) if ex.getMessage.contains("c_observation_id") => stepNotFound
@@ -177,6 +174,7 @@ object DatasetService {
           c_file_site,
           c_file_date,
           c_file_index,
+          c_file_suffix,
           c_qa_state,
           c_comment,
           c_idempotency_key

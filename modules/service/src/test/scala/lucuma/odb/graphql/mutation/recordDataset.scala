@@ -8,6 +8,7 @@ import cats.effect.IO
 import cats.syntax.either.*
 import cats.syntax.eq.*
 import cats.syntax.option.*
+import cats.syntax.parallel.*
 import io.circe.Json
 import io.circe.literal.*
 import lucuma.core.enums.ObservingModeType
@@ -217,9 +218,97 @@ class recordDataset extends OdbSuite with query.ExecutionTestSupportForGmos with
           }
         }
       """,
-      (_, _) => "The filename 'N18630101S0002.fits' is already assigned: Key (c_file_site, c_file_date, c_file_index)=(gn, 1863-01-01, 2)".asLeft
+      (_, _) => "The filename 'N18630101S0002.fits' is already assigned: Key (c_file_site, c_file_date, c_file_index, c_file_suffix)=(gn, 1863-01-01, 2, null)".asLeft
     )
   }
+
+  private def datasetsQuery(where: String): String =
+    s"""
+      query {
+        datasets(WHERE: $where) {
+          matches {
+            filename
+            index
+          }
+        }
+      }
+    """
+
+  private def datasetsResult(matches: (String, Int)*): Either[List[String], Json] =
+    Json.obj(
+      "datasets" -> Json.obj(
+        "matches" -> Json.fromValues(matches.map: (f, i) =>
+          Json.obj("filename" -> Json.fromString(f), "index" -> Json.fromInt(i))
+        )
+      )
+    ).asRight
+
+  test("recordDataset - one dataset per suffixed file"):
+    for
+      (_, _, vid, _, sid) <- setup(ObservingModeType.GmosNorthLongSlit, serviceUser)
+      _ <- recordDatasetAs(serviceUser, sid, vid, "S20270501S0101_001.fits")
+      _ <- recordDatasetAs(serviceUser, sid, vid, "S20270501S0101_002.fits")
+      _ <- expect(
+             serviceUser,
+             datasetsQuery(s"""{ stepId: { EQ: "$sid" } }"""),
+             datasetsResult("S20270501S0101_001.fits" -> 1, "S20270501S0101_002.fits" -> 2)
+           )
+    yield ()
+
+  test("recordDataset - reused suffixed filename"):
+    for
+      (_, _, vid, _, sid) <- setup(ObservingModeType.GmosNorthLongSlit, serviceUser)
+      _ <- recordDatasetAs(serviceUser, sid, vid, "S20270501S0102_001.fits")
+      _ <- expect(
+             serviceUser,
+             s"""
+               mutation {
+                 recordDataset(input: {
+                   stepId: "$sid"
+                   visitId: "$vid"
+                   filename: "S20270501S0102_001.fits"
+                 }) {
+                   dataset {
+                     filename
+                   }
+                 }
+               }
+             """,
+             List("The filename 'S20270501S0102_001.fits' is already assigned: Key (c_file_site, c_file_date, c_file_index, c_file_suffix)=(gs, 2027-05-01, 102, 1)").asLeft
+           )
+    yield ()
+
+  test("recordDataset - plain and suffixed filenames share an index"):
+    for
+      (_, _, vid, _, sid) <- setup(ObservingModeType.GmosNorthLongSlit, serviceUser)
+      _ <- recordDatasetAs(serviceUser, sid, vid, "S20270501S0103.fits")
+      _ <- recordDatasetAs(serviceUser, sid, vid, "S20270501S0103_001.fits")
+      _ <- expect(
+             serviceUser,
+             datasetsQuery(s"""{ stepId: { EQ: "$sid" } }"""),
+             datasetsResult("S20270501S0103.fits" -> 1, "S20270501S0103_001.fits" -> 2)
+           )
+    yield ()
+
+  test("recordDataset - files of one step recorded concurrently"):
+    val files = (1 to 8).toList.map(i => f"S20270501S0105_$i%03d.fits")
+    for
+      (_, _, vid, _, sid) <- setup(ObservingModeType.GmosNorthLongSlit, serviceUser)
+      _  <- files.parTraverse(recordDatasetAs(serviceUser, sid, vid, _))
+      js <- query(serviceUser, datasetsQuery(s"""{ stepId: { EQ: "$sid" } }"""))
+      is  = js.hcursor.downFields("datasets", "matches").values.toList.flatten.flatMap(_.hcursor.get[Int]("index").toOption)
+    yield assertEquals(is.sorted, (1 to 8).toList)
+
+  test("recordDataset - suffixed filename matches a filename filter"):
+    for
+      (_, _, vid, _, sid) <- setup(ObservingModeType.GmosNorthLongSlit, serviceUser)
+      _ <- recordDatasetAs(serviceUser, sid, vid, "S20270501S0104_012.fits")
+      _ <- expect(
+             serviceUser,
+             datasetsQuery("""{ filename: { EQ: "S20270501S0104_012.fits" } }"""),
+             datasetsResult("S20270501S0104_012.fits" -> 1)
+           )
+    yield ()
 
   test("recordDataset - unkown step id") {
     recordDatasetTest(

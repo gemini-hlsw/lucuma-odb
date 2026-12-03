@@ -962,10 +962,10 @@ trait Codecs extends CoreCodecs {
     ).to[ConstraintSet]
 
   val dataset_filename: Codec[Dataset.Filename] =
-    (site *: date *: int4_pos).eimap { case (s, d, p) =>
-      Dataset.Filename.from(s, d, p).toRight(s"Unsupported date: $d")
+    (site *: date *: int4_pos *: int4_pos.opt).eimap { case (s, d, p, x) =>
+      Dataset.Filename.from(s, d, p, x).toRight(s"Unsupported date: $d")
     } { f =>
-      (f.site, f.localDate, f.index)
+      (f.site, f.localDate, f.index, f.suffix)
     }
 
   val offset: Codec[Offset] =
