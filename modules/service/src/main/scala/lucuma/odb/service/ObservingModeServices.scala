@@ -327,7 +327,7 @@ object ObservingModeServices:
             case ObservingModeType.GnirsImaging         => gnirsImagingService.clone(origOid, newOid, etms)
             case ObservingModeType.GnirsLongSlit | ObservingModeType.GnirsIfu => gnirsSpectroscopyService.clone(origOid, newOid, etms)
             case ObservingModeType.Igrins2LongSlit      => igrins2LongSlitService.clone(origOid, newOid)
-            case ObservingModeType.ScorpioImaging       => MonadCancelThrow[F].raiseError(new RuntimeException(s"${ObservingMode.ScorpioImagingName} observing modes cannot be cloned yet."))
+            case ObservingModeType.ScorpioImaging       => scorpioImagingService.clone(origOid, newOid, etms)
             case ObservingModeType.ScorpioLongSlit      => scorpioLongSlitService.clone(origOid, newOid, etms)
             case _: VisitorObservingModeType            => visitorService.clone(origOid, newOid)
 

@@ -7,8 +7,12 @@ import cats.syntax.all.*
 import grackle.Result
 import lucuma.core.enums.ScorpioFilter
 import lucuma.core.model.ExposureTimeMode
+import lucuma.odb.data.ExposureTimeModeId
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
+import lucuma.odb.util.Codecs.*
+import skunk.*
+import skunk.implicits.*
 
 /** Exposure time mode rules shared by the SCORPIO observing modes. */
 object ScorpioExposureTimeModes:
@@ -55,3 +59,27 @@ object ScorpioExposureTimeModes:
 
   def etmIdColumn(channel: ScorpioFilter): String =
     s"c_${channel.tag.toLowerCase}_exposure_time_mode_id"
+
+  private def cloneAlias(channel: ScorpioFilter): String =
+    s"${channel.tag.toLowerCase}_map"
+
+  /** The channel id columns of a SCORPIO mode table. */
+  val EtmIdColumns: String =
+    ScorpioFilter.visible.toList.map(etmIdColumn).mkString(",\n")
+
+  /** The ids `cloneJoins` selects for `EtmIdColumns`. */
+  val ClonedEtmIdColumns: String =
+    ScorpioFilter.visible.toList.map(c => s"${cloneAlias(c)}.new_id").mkString(",\n")
+
+  /** Joins a mode table aliased `src` to the cloned id of each of its channels. */
+  def cloneJoins(etms: List[(ExposureTimeModeId, ExposureTimeModeId)]): AppliedFragment =
+    val mappingValues: AppliedFragment =
+      etms
+        .map: (oldEtm, newEtm) =>
+          sql"($exposure_time_mode_id, $exposure_time_mode_id)"(oldEtm, newEtm)
+        .intercalate(void", ")
+
+    ScorpioFilter.visible.toList.foldMap: channel =>
+      val alias = cloneAlias(channel)
+      void" JOIN (VALUES " |+| mappingValues |+|
+        sql") AS #$alias(old_id, new_id) ON #$alias.old_id = src.#${etmIdColumn(channel)}"(Void)
