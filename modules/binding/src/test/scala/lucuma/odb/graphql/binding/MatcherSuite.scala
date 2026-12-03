@@ -49,7 +49,7 @@ class MatcherSuite extends FunSuite {
     assertEquals(
       messages(r),
       List(
-        "Argument 'input.a' is invalid: expected Int, found StringValue(x)",
+        "Argument 'input.a' is invalid: expected Int, found \"x\"",
         "Argument 'input.b' is invalid: Int cannot be null"
       )
     )
@@ -72,7 +72,7 @@ class MatcherSuite extends FunSuite {
       messages(r),
       List(
         "Argument 'ns' is invalid: at index 1: Int cannot be null",
-        "Argument 'ns' is invalid: at index 2: expected Int, found StringValue(x)"
+        "Argument 'ns' is invalid: at index 2: expected Int, found \"x\""
       )
     )
   }
@@ -92,7 +92,7 @@ class MatcherSuite extends FunSuite {
       }
     val r = PairBinding.or(LenientBinding)
       .validate(Binding("v", obj("a" -> StringValue("x"), "b" -> AbsentValue)))
-    assertEquals(messages(r), List("Argument 'v.a' is invalid: expected Int, found StringValue(x)", "Argument 'v.b' is invalid: Int is not optional"))
+    assertEquals(messages(r), List("Argument 'v.a' is invalid: expected Int, found \"x\"", "Argument 'v.b' is invalid: Int is not optional"))
   }
 
   test("or gives Both when both sides succeed") {
@@ -139,7 +139,7 @@ class MatcherSuite extends FunSuite {
 
   test("rmap with no matching case is a validation failure") {
     val r = IntBinding.rmap { case 0 => Result(0) }.validate(Binding("n", IntValue(1)))
-    assertEquals(messages(r), List("Argument 'n' is invalid: rmap: unhandled case; no match for IntValue(1)"))
+    assertEquals(messages(r), List("Argument 'n' is invalid: rmap: unhandled case; no match for 1"))
   }
 
   test("Warning keeps its value and its problems unchanged") {
@@ -175,8 +175,8 @@ class MatcherSuite extends FunSuite {
     assertEquals(
       messages(r),
       List(
-        "Argument 'v.n' is invalid: expected Int, found StringValue(x)",
-        "Argument 'v.s' is invalid: expected String, found IntValue(1)"
+        "Argument 'v.n' is invalid: expected Int, found \"x\"",
+        "Argument 'v.s' is invalid: expected String, found 1"
       )
     )
   }
