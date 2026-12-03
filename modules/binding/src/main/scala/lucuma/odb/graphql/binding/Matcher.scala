@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import grackle.Problem
 import grackle.Query.Binding
 import grackle.Result
+import grackle.SchemaRenderer
 import grackle.Value
 import grackle.Value.AbsentValue
 import grackle.Value.NullValue
@@ -39,7 +40,7 @@ trait Matcher[A] { outer =>
 
   final def rmap[B](f: PartialFunction[A, Result[B]]): Matcher[B] = v =>
     outer.validate(v).flatMap { a =>
-      f.applyOrElse(a, _ => Result.failure(s"rmap: unhandled case; no match for $v"))
+      f.applyOrElse(a, _ => Result.failure(s"rmap: unhandled case; no match for ${SchemaRenderer.renderValue(v)}"))
     }
 
   def unapply(b: Binding): Some[(String, Result[A])] =
