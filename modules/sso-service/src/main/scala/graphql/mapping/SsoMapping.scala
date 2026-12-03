@@ -3,9 +3,7 @@
 
 package lucuma.sso.service.graphql.mapping
 
-import _root_.skunk.Channel
 import _root_.skunk.Session
-import _root_.skunk.implicits.*
 import cats.ApplicativeThrow
 import cats.effect.{Unique as _, *}
 import cats.syntax.all.*
@@ -34,6 +32,7 @@ import lucuma.odb.graphql.binding.BooleanBinding
 import lucuma.odb.graphql.binding.NonNegIntBinding
 import lucuma.odb.graphql.binding.UserIdBinding
 import lucuma.odb.graphql.schema.SchemaStitcher
+import lucuma.sso.service.ApiKeyRevocationHub
 import lucuma.sso.service.database.Database
 import lucuma.sso.service.database.RoleRequest
 import lucuma.sso.service.database.RoleType
@@ -47,24 +46,11 @@ object SsoMapping {
   /** Env key under which the routes record whether the request was authenticated with an API key. */
   val ApiKeyAuthKey: String = "apiKeyAuth"
 
-  case class Channels[F[_]](
-    apiKeyDeletions: Channel[F, String, String]
-  )
-
-  object Channels {
-    def apply[F[_]](pool: Resource[F, Session[F]]): Resource[F, Channels[F]] =
-      pool.map { s =>
-        Channels(
-          apiKeyDeletions = s.channel(ident"lucuma_api_key_deleted")
-        )
-      }
-  }
-
   def loadSchema[F[_]: ApplicativeThrow: Logger]: F[Schema] =
     SchemaStitcher.load("Sso.graphql")
 
   def apply[F[_]: Async: Tracer](
-    channels: Channels[F],
+    revocations: ApiKeyRevocationHub[F],
     pool:     Resource[F, Session[F]],
     monitor:  SkunkMonitor[F],
     loadedSchema: Schema
@@ -123,11 +109,7 @@ object SsoMapping {
                 db.deleteApiKey(id, Some(user.id)).map(Result.success)
 
       val apiKeyRevocation: Stream[F, Result[String]] =
-        channels
-          .apiKeyDeletions
-          .listen(1024)
-          .evalTap(n => Async[F].delay(println(n)))
-          .map(a => Result.success(a.value))
+        Stream.resource(revocations.subscribe).flatten.map(Result.success)
 
       new SkunkMapping[F](pool, monitor) with SsoTables[F] with Predicates[F] with BaseMapping[F] with ResultMapping[F] {
 

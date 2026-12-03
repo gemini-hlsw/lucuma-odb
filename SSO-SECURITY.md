@@ -28,9 +28,9 @@ HTTP Only cookies are not accessible from Javascript and are only sent with secu
 
 Advanced users can request an API key, which functions much like a JWT but does not expire and must be revoked explicitly. It is otherwise equivalent from the user's point of view and is passed in the same `Authorization: Bearer` header.
 
-API servers validate API keys with SSO, receiving user identities in response. These results are cached locally for 3h.
+API servers validate API keys with SSO, receiving user identities in response (as a JWT that is valid for 3h). `SsoClient` caches each result for at most 5 minutes.
 
-Users can revoke API keys at any time. Cached sessions on API servers will remain active until they expire.
+Users can revoke API keys at any time. An API server may keep using a revoked key for the 5-minute cache life, plus the life of any cache of its own (the ODB GraphQL routes cache authentication results for 30 minutes).
 
 #### Discussion
 
