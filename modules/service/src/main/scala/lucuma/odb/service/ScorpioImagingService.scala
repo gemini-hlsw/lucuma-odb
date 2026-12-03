@@ -22,6 +22,7 @@ import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.scorpio.imaging.Config
 import lucuma.odb.util.Codecs.*
 import skunk.*
+import skunk.data.Completion
 import skunk.implicits.*
 
 import Services.Syntax.*
@@ -46,6 +47,12 @@ trait ScorpioImagingService[F[_]]:
     which: List[Observation.Id]
   )(using Transaction[F]): F[Result[Unit]]
 
+  def clone(
+    originalId: Observation.Id,
+    newId:      Observation.Id,
+    etms:       List[(ExposureTimeModeId, ExposureTimeModeId)]
+  )(using Transaction[F]): F[Unit]
+
 object ScorpioImagingService:
 
   private val ModeTableName: String =
@@ -54,7 +61,7 @@ object ScorpioImagingService:
   private def validateEtms(modes: ScorpioExposureTimeModes.ChannelModes): Result[Unit] =
     ScorpioExposureTimeModes.validate(ObservingMode.ScorpioImagingName, modes)
 
-  def instantiate[F[_]: {Concurrent, Services}]: ScorpioImagingService[F] =
+  def instantiate[F[_]: {Concurrent as F, Services}]: ScorpioImagingService[F] =
 
     new ScorpioImagingService[F]:
 
@@ -129,6 +136,19 @@ object ScorpioImagingService:
               _ <- ResultT.liftF(replaceOffsets(SET.skyOffsets, OffsetPurpose.Sky)(oids))
             yield ()
           .value
+
+      override def clone(
+        originalId: Observation.Id,
+        newId:      Observation.Id,
+        etms:       List[(ExposureTimeModeId, ExposureTimeModeId)]
+      )(using Transaction[F]): F[Unit] =
+        session
+          .executeCommand(Statements.clone(originalId, newId, etms))
+          .flatMap:
+            case Completion.Insert(1) =>
+              services.telescopeConfigGeneratorService.clone(originalId, newId)
+            case _                    =>
+              F.raiseError(new RuntimeException(s"Could not clone ${ObservingMode.ScorpioImagingName} observing mode $originalId, $newId"))
 
   object Statements:
 
@@ -221,6 +241,27 @@ object ScorpioImagingService:
         etms(ScorpioFilter.Z),
         skyCount
       )
+
+    def clone(
+      originalId: Observation.Id,
+      newId:      Observation.Id,
+      etms:       List[(ExposureTimeModeId, ExposureTimeModeId)]
+    ): AppliedFragment =
+      sql"""
+        INSERT INTO t_scorpio_imaging (
+          c_observation_id,
+          c_program_id,
+          #${ScorpioExposureTimeModes.EtmIdColumns},
+          c_sky_count
+        )
+        SELECT
+          $observation_id,
+          src.c_program_id,
+          #${ScorpioExposureTimeModes.ClonedEtmIdColumns},
+          src.c_sky_count
+        FROM t_scorpio_imaging src"""(newId) |+|
+        ScorpioExposureTimeModes.cloneJoins(etms) |+|
+        sql" WHERE src.c_observation_id = $observation_id"(originalId)
 
     def delete(
       which: List[Observation.Id]
