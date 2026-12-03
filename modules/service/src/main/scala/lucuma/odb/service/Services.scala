@@ -254,6 +254,9 @@ trait Services[F[_]]:
   /** The `ProposalService`. */
   def proposalService: ProposalService[F]
 
+  /** The `SemesterParametersService`. */
+  def semesterParametersService: SemesterParametersService[F]
+
   /** The `SmartGcalService`. */
   def smartGcalService: SmartGcalService[F]
 
@@ -441,6 +444,7 @@ object Services:
       lazy val programNoteService = ProgramNoteService.instantiate
       lazy val tooTriggerService = TooTriggerService.instantiate
       lazy val programUserService = ProgramUserService.instantiate(emailConfig)
+      lazy val semesterParametersService = SemesterParametersService.instantiate
       lazy val smartGcalService = SmartGcalService.instantiate
       lazy val tacFeedbackService = TacFeedbackService.instantiate
       lazy val targetService = TargetService.instantiate
@@ -541,6 +545,7 @@ object Services:
     def programUserService[F[_]](using Services[F]): ProgramUserService[F] = summon[Services[F]].programUserService
     def proposalService[F[_]](using Services[F]): ProposalService[F] = summon[Services[F]].proposalService
     def pdfSummaryJobService[F[_]](using Services[F]): PdfSummaryJobService[F] = summon[Services[F]].pdfSummaryJobService
+    def semesterParametersService[F[_]](using Services[F]): SemesterParametersService[F] = summon[Services[F]].semesterParametersService
     def smartGcalService[F[_]](using Services[F]): SmartGcalService[F] = summon[Services[F]].smartGcalService
     def sequenceService[F[_]](using Services[F]): SequenceService[F] = summon[Services[F]].sequenceService
     def tacFeedbackService[F[_]](using Services[F]): TacFeedbackService[F] = summon[Services[F]].tacFeedbackService
