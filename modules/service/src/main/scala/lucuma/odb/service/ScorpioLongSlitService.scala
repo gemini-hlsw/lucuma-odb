@@ -115,8 +115,8 @@ object ScorpioLongSlitService:
             for
               _ <- ResultT.fromResult(validateEtms(modes))
               _ <- ResultT.liftF(Statements.update(SET, oids).traverse_(session.exec))
-              _ <- ResultT.liftF(modes.traverse_((c, etm) => session.exec(ScorpioExposureTimeModes.updateEtm(ModeTableName, oids, c, etm))))
-              _ <- ResultT.liftF(partners.traverse_((c, etm) => session.exec(ScorpioExposureTimeModes.updateExposure(ModeTableName, oids, c, etm))))
+              _ <- ResultT.liftF(modes.traverse_((c, etm) => exposureTimeModeService.updateReferenced(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
+              _ <- ResultT.liftF(partners.traverse_((c, etm) => exposureTimeModeService.updateReferencedExposure(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
             yield ()
           .value
 

@@ -123,8 +123,8 @@ object ScorpioImagingService:
             for
               _ <- ResultT.fromResult(validateEtms(modes))
               _ <- ResultT.liftF(SET.skyCount.traverse_(n => session.exec(Statements.updateSkyCount(oids, n))))
-              _ <- ResultT.liftF(modes.traverse_((c, etm) => session.exec(ScorpioExposureTimeModes.updateEtm(ModeTableName, oids, c, etm))))
-              _ <- ResultT.liftF(partners.traverse_((c, etm) => session.exec(ScorpioExposureTimeModes.updateExposure(ModeTableName, oids, c, etm))))
+              _ <- ResultT.liftF(modes.traverse_((c, etm) => exposureTimeModeService.updateReferenced(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
+              _ <- ResultT.liftF(partners.traverse_((c, etm) => exposureTimeModeService.updateReferencedExposure(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
               _ <- ResultT.liftF(replaceOffsets(SET.offsets, OffsetPurpose.Object)(oids))
               _ <- ResultT.liftF(replaceOffsets(SET.skyOffsets, OffsetPurpose.Sky)(oids))
             yield ()

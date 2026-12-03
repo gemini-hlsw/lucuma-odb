@@ -34,7 +34,6 @@ import lucuma.odb.data.OdbErrorExtensions.*
 import lucuma.odb.graphql.input.GhostIfuInput
 import lucuma.odb.sequence.ghost.DetectorConfig
 import lucuma.odb.sequence.ghost.ifu.Config
-import lucuma.odb.syntax.exposureTimeMode.*
 import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.GhostCodecs.*
 import skunk.*
@@ -206,8 +205,8 @@ object GhostIfuService:
         (for
           _ <- ResultT.liftF(Statements.updateGhostIfu(SET, which).traverse_(session.exec))
           _ <- validateEtmUpdate
-          _ <- ResultT.liftF(setRedEtm.traverse_(etm => session.exec(Statements.updateEtm(which, etm, Channel.Red))))
-          _ <- ResultT.liftF(setBlueEtm.traverse_(etm => session.exec(Statements.updateEtm(which, etm, Channel.Blue))))
+          _ <- ResultT.liftF(setRedEtm.traverse_(etm => exposureTimeModeService.updateReferenced("t_ghost_ifu", Channel.Red.etmIdColumn, which, etm)))
+          _ <- ResultT.liftF(setBlueEtm.traverse_(etm => exposureTimeModeService.updateReferenced("t_ghost_ifu", Channel.Blue.etmIdColumn, which, etm)))
         yield ()).value
 
       override def clone(
@@ -471,31 +470,6 @@ object GhostIfuService:
         JOIN (VALUES""" |+| mappingValues |+| sql""") AS blue_map(old_id, new_id)
           ON blue_map.old_id = src.c_blue_exposure_time_mode_id
         WHERE src.c_observation_id = $observation_id"""(originalId)
-
-    def updateEtm(
-      oids:    List[Observation.Id],
-      update:  ExposureTimeMode,
-      channel: Channel
-    ): AppliedFragment =
-      sql"""
-        UPDATE t_exposure_time_mode e
-        SET c_exposure_time_mode = $exposure_time_mode_type,
-            c_signal_to_noise    = ${signal_to_noise.opt},
-            c_signal_to_noise_at = $wavelength_pm,
-            c_exposure_time      = ${time_span.opt},
-            c_exposure_count     = ${int4_pos.opt}
-        FROM t_ghost_ifu g
-        WHERE g.c_observation_id        = e.c_observation_id
-          AND g.#${channel.etmIdColumn} = e.c_exposure_time_mode_id
-          AND e.c_observation_id IN ${observation_id.list(oids.length).values}
-      """.apply(
-        update.modeType,
-        update.signalToNoise,
-        update.at,
-        update.exposureTime,
-        update.frameCount,
-        oids
-      )
 
     def selectGhostScienceExposureTimeModes(
       oids:    List[Observation.Id],
