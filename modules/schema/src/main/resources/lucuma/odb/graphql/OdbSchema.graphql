@@ -4344,6 +4344,14 @@ type Mutation {
   ): SetProgramResourceLimitResult!
 
   """
+  Set the parameters that apply from a semester on, until a later semester that
+  has its own.  Requires staff access.
+  """
+  setSemesterParameters(
+    input: SetSemesterParametersInput!
+  ): SetSemesterParametersResult!
+
+  """
   Regenerate the proposal summary PDFs: one per partner, in that partner's
   style, replacing the SUMMARY attachments once rendered.
 
@@ -5344,6 +5352,35 @@ input ProgramPropertiesInput {
   """
   tooActivationCeiling: TooActivation
 
+  """
+  How many times the program may interrupt ongoing work at each site (see
+  `Program.tooInterruptLimit`).  May be set only by those with staff access or better.
+  """
+  tooInterruptLimit: TooInterruptLimitInput
+
+}
+
+"""
+How many times a program may interrupt ongoing work at each site.  A site that is
+left out isn't changed, and can't be null.
+"""
+input TooInterruptLimitInput {
+  "Gemini North"
+  gn: SiteTooInterruptLimitInput
+
+  "Gemini South"
+  gs: SiteTooInterruptLimitInput
+}
+
+"""
+How many times a program may interrupt ongoing work at one site.
+"""
+input SiteTooInterruptLimitInput {
+  """
+  The limit to use in place of the default.  Omit it to keep the current value.  Set
+  to null to return to the default.
+  """
+  explicitLimit: NonNegInt
 }
 
 """
@@ -6964,6 +7001,25 @@ input SetProgramResourceLimitInput {
 type SetProgramResourceLimitResult {
   "The updated program."
   program: Program!
+}
+
+"Input to `setSemesterParameters`."
+input SetSemesterParametersInput {
+  "The first semester that the parameters apply to."
+  semester: Semester!
+
+  """
+  The time charged for each interrupting Target of Opportunity.  Omit it to
+  keep the current value.  Set to null to remove the semester's own value, so that
+  it uses that of the latest earlier semester with one, or else the default.
+  """
+  interruptOverhead: TimeSpanInput
+}
+
+"The result of `setSemesterParameters`."
+type SetSemesterParametersResult {
+  "The updated parameters."
+  semesterParameters: SemesterParameters!
 }
 
 """
@@ -20240,6 +20296,13 @@ type Program {
   maxTooActivation: TooActivation!
 
   """
+  How many times the program may interrupt ongoing work at each site, with
+  Targets of Opportunity whose activation is `INTERRUPTING`.  The others are not
+  limited.
+  """
+  tooInterruptLimit: TooInterruptLimit!
+
+  """
   The most restrictive scheduling mode among the program's observations, or
   `UNCONSTRAINED` if it has none.  A summary of what the observations ask for.
   """
@@ -20250,6 +20313,50 @@ type Program {
   """
   emails: [Email!]!
 
+}
+
+"""
+How many times a program may interrupt ongoing work at each site.
+"""
+type TooInterruptLimit {
+  "Gemini North"
+  gn: SiteTooInterruptLimit!
+
+  "Gemini South"
+  gs: SiteTooInterruptLimit!
+}
+
+"""
+How many times a program may interrupt ongoing work at one site.
+"""
+type SiteTooInterruptLimit {
+  """
+  The limit in effect: `explicitLimit` if it is set, and otherwise `defaultLimit`.
+
+  This is not enforced yet.
+  """
+  limit: NonNegInt!
+
+  """
+  The limit unless staff set another, which is 0 unless the proposal is accepted.
+
+  Each acceptance sets this to the number of interrupting Targets of Opportunity the
+  program has at the site.  Later changes to the observations don't affect it.  A group
+  with `minimumRequired` set counts for at most that many of its elements at each site.
+  Which ones will be observed isn't known, so a choice between a ToO at each site
+  counts once at both.
+
+  It is also 0 whenever the program's `tooActivationCeiling` is below `INTERRUPTING`,
+  or the program has time allocated but none in Band 1.  This follows later changes to
+  the ceiling and the allocations.
+  """
+  defaultLimit: NonNegInt!
+
+  """
+  The limit that staff set in place of the default, or null if they haven't.  They
+  may do so on any program, through `ProgramPropertiesInput.tooInterruptLimit`.
+  """
+  explicitLimit: NonNegInt
 }
 
 """
@@ -20773,6 +20880,12 @@ type Query {
   This query is for use by staff and the GOA and will fail for other users.
   """
   goaDataDownloadAccess(orcidId: String!): [ProgramReferenceLabel!]!
+
+  """
+  The parameters in effect for the given semester, or null if the semester isn't
+  supported.  Semesters run from 2000A to the end of next year.
+  """
+  semesterParameters(semester: Semester!): SemesterParameters
 
   """
   Returns the group indicated by the given groupId, if found.
@@ -21443,6 +21556,22 @@ which assumes the millennium 2000, is also permitted.  For example, 24A is read
 as 2024A.
 """
 scalar Semester
+
+"""
+Parameters that staff may set for a semester.
+"""
+type SemesterParameters {
+  semester: Semester!
+
+  """
+  The time charged for each interrupting Target of Opportunity, for programs of
+  this semester.  If staff haven't set it for this semester, it is the value of the
+  latest earlier semester for which they have, or else 30 minutes.
+
+  This is not charged yet.
+  """
+  interruptOverhead: TimeSpan!
+}
 
 """
 Sequence-level command
