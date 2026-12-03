@@ -1,0 +1,254 @@
+// Copyright (c) 2016-2026 Association of Universities for Research in Astronomy, Inc. (AURA)
+// For license information see LICENSE or https://opensource.org/licenses/BSD-3-Clause
+
+package lucuma.odb.graphql
+package mutation
+
+import cats.effect.IO
+import cats.syntax.either.*
+import io.circe.Json
+import io.circe.literal.*
+import lucuma.core.model.Observation
+
+class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmos with UpdateObservationsOps:
+
+  private def timeAndCount(seconds: Int, count: Int, nm: Int): String =
+    s"{ timeAndCount: { time: { seconds: $seconds }, count: $count, at: { nanometers: $nm } } }"
+
+  private def spiral(arcsec: Int): String =
+    s"{ spiral: { size: { arcseconds: $arcsec } } }"
+
+  private val ScorpioInput: String =
+    s"""
+      scorpioImaging: {
+        g: ${timeAndCount(10, 2, 469)}
+        r: ${timeAndCount(10, 2, 622)}
+        i: ${timeAndCount(20, 1, 755)}
+        z: ${timeAndCount(20, 1, 889)}
+        offsets: ${spiral(8)}
+        skyCount: 2
+        skyOffsets: ${spiral(120)}
+      }
+    """
+
+  private val ChannelQuery: String =
+    "{ timeAndCount { time { seconds } count at { nanometers } } }"
+
+  private def channelJson(seconds: Int, count: Int, nm: Int): Json =
+    json"""
+      {
+        "timeAndCount": {
+          "time": { "seconds": ${BigDecimal(seconds).setScale(6)} },
+          "count": $count,
+          "at": { "nanometers": ${BigDecimal(nm).setScale(3)} }
+        }
+      }
+    """
+
+  private val GeneratorQuery: String =
+    "{ generatorType spiral { size { arcseconds } } }"
+
+  private def spiralJson(arcsec: Int): Json =
+    json"""
+      {
+        "generatorType": "SPIRAL",
+        "spiral": { "size": { "arcseconds": $arcsec } }
+      }
+    """
+
+  private val NoGeneratorJson: Json =
+    json"""{ "generatorType": "NONE", "spiral": null }"""
+
+  private val ModeQuery: String =
+    s"""
+      observations {
+        observingMode {
+          mode
+          scorpioImaging {
+            g $ChannelQuery
+            r $ChannelQuery
+            i $ChannelQuery
+            z $ChannelQuery
+            offsets $GeneratorQuery
+            skyCount
+            skyOffsets $GeneratorQuery
+          }
+        }
+      }
+    """
+
+  private def expectedMode(
+    g:          Json = channelJson(10, 2, 469),
+    r:          Json = channelJson(10, 2, 622),
+    i:          Json = channelJson(20, 1, 755),
+    z:          Json = channelJson(20, 1, 889),
+    offsets:    Json = spiralJson(8),
+    skyCount:   Int  = 2,
+    skyOffsets: Json = spiralJson(120)
+  ): Either[String, Json] =
+    json"""
+      {
+        "updateObservations": {
+          "observations": [
+            {
+              "observingMode": {
+                "mode": "SCORPIO_IMAGING",
+                "scorpioImaging": {
+                  "g": $g,
+                  "r": $r,
+                  "i": $i,
+                  "z": $z,
+                  "offsets": $offsets,
+                  "skyCount": $skyCount,
+                  "skyOffsets": $skyOffsets
+                }
+              }
+            }
+          ]
+        }
+      }
+    """.asRight
+
+  private val createScorpio: IO[Observation.Id] =
+    for
+      p <- createProgramAs(pi)
+      t <- createTargetWithProfileAs(pi, p)
+      o <- createObservationWithModeAs(pi, p, List(t), ScorpioInput)
+    yield o
+
+  private def edit(scorpio: String): String =
+    s"observingMode: { scorpioImaging: { $scorpio } }"
+
+  test("update both channels of a pair"):
+    createScorpio.flatMap: o =>
+      updateObservation(
+        pi, o,
+        edit(s"g: ${timeAndCount(30, 3, 470)}, r: ${timeAndCount(30, 3, 620)}"),
+        ModeQuery,
+        expectedMode(g = channelJson(30, 3, 470), r = channelJson(30, 3, 620))
+      )
+
+  test("a channel updated alone takes its controller partner along"):
+    createScorpio.flatMap: o =>
+      updateObservation(
+        pi, o,
+        edit(s"g: ${timeAndCount(30, 3, 470)}, z: ${timeAndCount(40, 4, 890)}"),
+        ModeQuery,
+        expectedMode(
+          g = channelJson(30, 3, 470),
+          r = channelJson(30, 3, 622),
+          i = channelJson(40, 4, 755),
+          z = channelJson(40, 4, 890)
+        )
+      )
+
+  test("cannot switch a channel to signal to noise"):
+    createScorpio.flatMap: o =>
+      updateObservation(
+        pi, o,
+        edit("g: { signalToNoise: { value: 100.0, at: { nanometers: 469 } } }"),
+        ModeQuery,
+        "SCORPIO Imaging requires time and count exposure time modes.".asLeft
+      )
+
+  test("cannot update a pair to different exposures"):
+    createScorpio.flatMap: o =>
+      updateObservation(
+        pi, o,
+        edit(s"i: ${timeAndCount(20, 1, 755)}, z: ${timeAndCount(20, 3, 889)}"),
+        ModeQuery,
+        "The SCORPIO i and z channels share a detector controller and must have the same exposure time and count.".asLeft
+      )
+
+  test("cannot update to both arms"):
+    createScorpio.flatMap: o =>
+      updateObservation(
+        pi, o,
+        edit("channelSelection: VIS_IR"),
+        ModeQuery,
+        "Argument 'input.SET.observingMode.scorpioImaging' is invalid: SCORPIO Imaging only supports the VIS_ONLY channel selection, not VIS_IR".asLeft
+      )
+
+  test("an empty edit changes nothing"):
+    createScorpio.flatMap: o =>
+      updateObservation(pi, o, edit(""), ModeQuery, expectedMode())
+
+  test("update the sky count"):
+    createScorpio.flatMap: o =>
+      updateObservation(pi, o, edit("skyCount: 5"), ModeQuery, expectedMode(skyCount = 5))
+
+  test("other edits leave the sky count unchanged"):
+    for
+      o <- createScorpio
+      _ <- updateObservation(pi, o, edit("skyCount: 5"), ModeQuery, expectedMode(skyCount = 5))
+      _ <- updateObservation(
+             pi, o,
+             edit(s"offsets: ${spiral(10)}"),
+             ModeQuery,
+             expectedMode(offsets = spiralJson(10), skyCount = 5)
+           )
+    yield ()
+
+  test("cannot unset the sky count"):
+    createScorpio.flatMap: o =>
+      updateObservation(
+        pi, o,
+        edit("skyCount: null"),
+        ModeQuery,
+        "Argument 'input.SET.observingMode.scorpioImaging.skyCount' is invalid: cannot be null".asLeft
+      )
+
+  test("replace and clear the object offsets"):
+    for
+      o <- createScorpio
+      _ <- updateObservation(pi, o, edit(s"offsets: ${spiral(10)}"), ModeQuery, expectedMode(offsets = spiralJson(10)))
+      _ <- updateObservation(pi, o, edit("offsets: null"), ModeQuery, expectedMode(offsets = NoGeneratorJson))
+      _ <- updateObservation(pi, o, edit(s"offsets: ${spiral(12)}"), ModeQuery, expectedMode(offsets = spiralJson(12)))
+    yield ()
+
+  test("replace and clear the sky offsets"):
+    for
+      o <- createScorpio
+      _ <- updateObservation(pi, o, edit(s"skyOffsets: ${spiral(90)}"), ModeQuery, expectedMode(skyOffsets = spiralJson(90)))
+      _ <- updateObservation(pi, o, edit("skyOffsets: null"), ModeQuery, expectedMode(skyOffsets = NoGeneratorJson))
+      _ <- updateObservation(pi, o, edit(s"skyOffsets: ${spiral(60)}"), ModeQuery, expectedMode(skyOffsets = spiralJson(60)))
+    yield ()
+
+  test("switch an observation from another mode to SCORPIO imaging"):
+    for
+      p <- createProgramAs(pi)
+      t <- createTargetWithProfileAs(pi, p)
+      o <- createGmosNorthLongSlitObservationAs(pi, p, List(t))
+      _ <- updateObservation(pi, o, s"observingMode: { $ScorpioInput }", ModeQuery, expectedMode())
+    yield ()
+
+  test("switching from SCORPIO long slit takes the exposures of the requirements"):
+    val longSlit =
+      s"""
+        scorpioLongSlit: {
+          fpu: LONG_SLIT_0_54
+          g: ${timeAndCount(10, 2, 469)}
+          r: ${timeAndCount(10, 2, 622)}
+          i: ${timeAndCount(20, 1, 755)}
+          z: ${timeAndCount(20, 1, 889)}
+        }
+      """
+    val req = channelJson(5, 3, 500)
+
+    for
+      p <- createProgramAs(pi)
+      t <- createTargetWithProfileAs(pi, p)
+      o <- createObservationWithModeAs(pi, p, List(t), longSlit)
+      _ <- updateObservation(
+             pi, o,
+             s"scienceRequirements: { exposureTimeMode: ${timeAndCount(5, 3, 500)} }",
+             "observations { id }",
+             json"""{ "updateObservations": { "observations": [ { "id": $o } ] } }""".asRight
+           )
+      _ <- updateObservation(
+             pi, o,
+             edit(""),
+             ModeQuery,
+             expectedMode(req, req, req, req, NoGeneratorJson, 0, NoGeneratorJson)
+           )
+    yield ()

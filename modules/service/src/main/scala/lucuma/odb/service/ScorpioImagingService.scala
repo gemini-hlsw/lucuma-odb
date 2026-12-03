@@ -14,7 +14,9 @@ import lucuma.core.enums.ScorpioFilter
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.odb.data.ExposureTimeModeId
+import lucuma.odb.data.Nullable
 import lucuma.odb.graphql.input.ScorpioImagingInput
+import lucuma.odb.graphql.input.TelescopeConfigGeneratorInput
 import lucuma.odb.sequence.ObservingMode
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.scorpio.imaging.Config
@@ -39,7 +41,15 @@ trait ScorpioImagingService[F[_]]:
     which: List[Observation.Id]
   )(using Transaction[F]): F[Unit]
 
+  def update(
+    SET:   ScorpioImagingInput.Edit,
+    which: List[Observation.Id]
+  )(using Transaction[F]): F[Result[Unit]]
+
 object ScorpioImagingService:
+
+  private val ModeTableName: String =
+    "t_scorpio_imaging"
 
   private def validateEtms(modes: ScorpioExposureTimeModes.ChannelModes): Result[Unit] =
     ScorpioExposureTimeModes.validate(ObservingMode.ScorpioImagingName, modes)
@@ -95,7 +105,38 @@ object ScorpioImagingService:
       )(using Transaction[F]): F[Unit] =
         Statements.delete(which).traverse_(session.exec)
 
+      override def update(
+        SET:   ScorpioImagingInput.Edit,
+        which: List[Observation.Id]
+      )(using Transaction[F]): F[Result[Unit]] =
+        val modes    = SET.exposureTimeModes
+        val partners = ScorpioExposureTimeModes.partners(modes)
+
+        def replaceOffsets(input: Nullable[TelescopeConfigGeneratorInput], role: OffsetPurpose)(
+          oids: NonEmptyList[Observation.Id]
+        ): F[Unit] =
+          input.toOptionOption.traverse_(services.telescopeConfigGeneratorService.replace(oids, _, role))
+
+        NonEmptyList
+          .fromList(which)
+          .fold(ResultT.unit[F]): oids =>
+            for
+              _ <- ResultT.fromResult(validateEtms(modes))
+              _ <- ResultT.liftF(SET.skyCount.traverse_(n => session.exec(Statements.updateSkyCount(oids, n))))
+              _ <- ResultT.liftF(modes.traverse_((c, etm) => exposureTimeModeService.updateReferenced(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
+              _ <- ResultT.liftF(partners.traverse_((c, etm) => exposureTimeModeService.updateReferencedExposure(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
+              _ <- ResultT.liftF(replaceOffsets(SET.offsets, OffsetPurpose.Object)(oids))
+              _ <- ResultT.liftF(replaceOffsets(SET.skyOffsets, OffsetPurpose.Sky)(oids))
+            yield ()
+          .value
+
   object Statements:
+
+    def updateSkyCount(
+      which:    NonEmptyList[Observation.Id],
+      skyCount: NonNegInt
+    ): AppliedFragment =
+      sql"UPDATE t_scorpio_imaging SET c_sky_count = $int4_nonneg WHERE "(skyCount) |+| observationIdIn(which)
 
     val scorpio_imaging: Decoder[(ExposureTimeMode, ExposureTimeMode, ExposureTimeMode, ExposureTimeMode, NonNegInt)] =
       exposure_time_mode *:
@@ -105,7 +146,7 @@ object ScorpioImagingService:
       int4_nonneg
 
     private def etmIdColumn(channel: ScorpioFilter): String =
-      s"c_${channel.tag.toLowerCase}_exposure_time_mode_id"
+      ScorpioExposureTimeModes.etmIdColumn(channel)
 
     private def etmColumns(channel: ScorpioFilter): String =
       val alias = channel.tag.toLowerCase

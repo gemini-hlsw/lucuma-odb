@@ -284,7 +284,7 @@ object ObservingModeServices:
           input.gmosSouthLongSlit.map(m => gmosLongSlitService.updateSouth(m, which).map(_.success)),
           input.gmosSouthMos.map(m => gmosMosService.updateSouth(m, which)),
           input.igrins2LongSlit.map(m => igrins2LongSlitService.update(m, which)),
-          input.scorpioImaging.map(_ => OdbError.InvalidArgument(s"${ObservingMode.ScorpioImagingName} observing modes cannot be edited yet.".some).asFailureF[F, Unit]),
+          input.scorpioImaging.map(m => scorpioImagingService.update(m, which)),
           input.scorpioLongSlit.map(m => scorpioLongSlitService.update(m, which)),
           input.gnirsImaging.map(m => gnirsImagingService.update(m, which)),
           input.gnirsSpectroscopy.map(m => gnirsSpectroscopyService.update(m, which)),

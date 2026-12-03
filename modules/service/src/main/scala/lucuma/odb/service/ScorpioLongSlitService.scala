@@ -19,7 +19,6 @@ import lucuma.odb.format.telescopeConfigs.*
 import lucuma.odb.graphql.input.ScorpioLongSlitInput
 import lucuma.odb.sequence.ObservingMode
 import lucuma.odb.sequence.scorpio.longslit.Config
-import lucuma.odb.syntax.exposureTimeMode.*
 import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.ScorpioCodecs.*
 import skunk.*
@@ -56,6 +55,9 @@ trait ScorpioLongSlitService[F[_]]:
   )(using Transaction[F]): F[Unit]
 
 object ScorpioLongSlitService:
+
+  private val ModeTableName: String =
+    "t_scorpio_long_slit"
 
   private def validateEtms(modes: ScorpioExposureTimeModes.ChannelModes): Result[Unit] =
     ScorpioExposureTimeModes.validate(ObservingMode.ScorpioLongSlitName, modes)
@@ -113,8 +115,8 @@ object ScorpioLongSlitService:
             for
               _ <- ResultT.fromResult(validateEtms(modes))
               _ <- ResultT.liftF(Statements.update(SET, oids).traverse_(session.exec))
-              _ <- ResultT.liftF(modes.traverse_((c, etm) => session.exec(Statements.updateEtm(oids, c, etm))))
-              _ <- ResultT.liftF(partners.traverse_((c, etm) => session.exec(Statements.updateExposure(oids, c, etm))))
+              _ <- ResultT.liftF(modes.traverse_((c, etm) => exposureTimeModeService.updateReferenced(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
+              _ <- ResultT.liftF(partners.traverse_((c, etm) => exposureTimeModeService.updateReferencedExposure(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
             yield ()
           .value
 
@@ -150,7 +152,7 @@ object ScorpioLongSlitService:
           .map(Config(fpu, g, r, i, z, _, repeats))
 
     private def etmIdColumn(channel: ScorpioFilter): String =
-      s"c_${channel.tag.toLowerCase}_exposure_time_mode_id"
+      ScorpioExposureTimeModes.etmIdColumn(channel)
 
     private def etmColumns(channel: ScorpioFilter): String =
       val alias = channel.tag.toLowerCase
@@ -262,47 +264,6 @@ object ScorpioLongSlitService:
           void"UPDATE t_scorpio_long_slit " |+|
             void"SET " |+| us.intercalate(void", ") |+| void" " |+|
             void"WHERE " |+| observationIdIn(which)
-
-    def updateEtm(
-      which:   NonEmptyList[Observation.Id],
-      channel: ScorpioFilter,
-      update:  ExposureTimeMode
-    ): AppliedFragment =
-      sql"""
-        UPDATE t_exposure_time_mode e
-        SET c_exposure_time_mode = $exposure_time_mode_type,
-            c_signal_to_noise    = ${signal_to_noise.opt},
-            c_signal_to_noise_at = $wavelength_pm,
-            c_exposure_time      = ${time_span.opt},
-            c_exposure_count     = ${int4_pos.opt}
-        FROM t_scorpio_long_slit s
-        WHERE s.c_observation_id         = e.c_observation_id
-          AND s.#${etmIdColumn(channel)} = e.c_exposure_time_mode_id
-          AND """.apply(
-        update.modeType,
-        update.signalToNoise,
-        update.at,
-        update.exposureTime,
-        update.frameCount
-      ) |+| observationIdIn(which, "e".some)
-
-    // Copies the exposure time and count, leaving the channel's own wavelength.
-    def updateExposure(
-      which:   NonEmptyList[Observation.Id],
-      channel: ScorpioFilter,
-      update:  ExposureTimeMode
-    ): AppliedFragment =
-      sql"""
-        UPDATE t_exposure_time_mode e
-        SET c_exposure_time  = ${time_span.opt},
-            c_exposure_count = ${int4_pos.opt}
-        FROM t_scorpio_long_slit s
-        WHERE s.c_observation_id         = e.c_observation_id
-          AND s.#${etmIdColumn(channel)} = e.c_exposure_time_mode_id
-          AND """.apply(
-        update.exposureTime,
-        update.frameCount
-      ) |+| observationIdIn(which, "e".some)
 
     def clone(
       originalId: Observation.Id,

@@ -52,3 +52,6 @@ object ScorpioExposureTimeModes:
   def validate(modeName: String, modes: ChannelModes): Result[Unit] =
     timeAndCount(modeName, modes) *>
       SharedControllers.traverse_((a, b) => sharedController(modes, a, b))
+
+  def etmIdColumn(channel: ScorpioFilter): String =
+    s"c_${channel.tag.toLowerCase}_exposure_time_mode_id"

@@ -74,6 +74,25 @@ sealed trait ExposureTimeModeService[F[_]]:
     isExplicit: Boolean = true
   )(using Transaction[F]): F[Unit]
 
+  /**
+   * Updates the rows that `modeTable` refers to through its `idColumn`, for
+   * modes with several rows of the same role.
+   */
+  def updateReferenced(
+    modeTable: String,
+    idColumn:  String,
+    oids:      List[Observation.Id],
+    update:    ExposureTimeMode
+  )(using Transaction[F]): F[Unit]
+
+  /** Like `updateReferenced`, but only the exposure time and count change. */
+  def updateReferencedExposure(
+    modeTable: String,
+    idColumn:  String,
+    oids:      List[Observation.Id],
+    update:    ExposureTimeMode
+  )(using Transaction[F]): F[Unit]
+
   /** Rewrites one row with a user-set mode and marks it explicit. */
   def setExplicit(
     eid:    ExposureTimeModeId,
@@ -282,6 +301,24 @@ object ExposureTimeModeService:
           _ <- session.exec(Statements.updateWherePresent(oids, role, update, isExplicit))
           _ <- session.exec(Statements.insertWhereNotPresent(oids, role, update, isExplicit))
         yield ()
+
+      override def updateReferenced(
+        modeTable: String,
+        idColumn:  String,
+        oids:      List[Observation.Id],
+        update:    ExposureTimeMode
+      )(using Transaction[F]): F[Unit] =
+        NonEmptyList.fromList(oids).traverse_ : nel =>
+          session.exec(Statements.updateReferenced(modeTable, idColumn, nel, update))
+
+      override def updateReferencedExposure(
+        modeTable: String,
+        idColumn:  String,
+        oids:      List[Observation.Id],
+        update:    ExposureTimeMode
+      )(using Transaction[F]): F[Unit] =
+        NonEmptyList.fromList(oids).traverse_ : nel =>
+          session.exec(Statements.updateReferencedExposure(modeTable, idColumn, nel, update))
 
       override def setExplicit(
         eid:    ExposureTimeModeId,
@@ -572,28 +609,67 @@ object ExposureTimeModeService:
     private def whereRow(eid: ExposureTimeModeId): AppliedFragment =
       sql"c_exposure_time_mode_id = $exposure_time_mode_id".apply(eid)
 
-    private def updateWhere(
-      update:     ExposureTimeMode,
-      isExplicit: Boolean,
-      where:      AppliedFragment
-    ): AppliedFragment =
+    private def setMode(update: ExposureTimeMode): AppliedFragment =
       sql"""
-        UPDATE t_exposure_time_mode
-        SET c_exposure_time_mode = $exposure_time_mode_type,
-            c_signal_to_noise    = ${signal_to_noise.opt},
-            c_signal_to_noise_at = $wavelength_pm,
-            c_exposure_time      = ${time_span.opt},
-            c_exposure_count     = ${int4_pos.opt},
-            c_is_explicit        = $bool
-        WHERE
+        c_exposure_time_mode = $exposure_time_mode_type,
+        c_signal_to_noise    = ${signal_to_noise.opt},
+        c_signal_to_noise_at = $wavelength_pm,
+        c_exposure_time      = ${time_span.opt},
+        c_exposure_count     = ${int4_pos.opt}
       """.apply(
         update.modeType,
         update.signalToNoise,
         update.at,
         update.exposureTime,
-        update.frameCount,
-        isExplicit
-      ) |+| where
+        update.frameCount
+      )
+
+    private def setExposure(update: ExposureTimeMode): AppliedFragment =
+      sql"""
+        c_exposure_time  = ${time_span.opt},
+        c_exposure_count = ${int4_pos.opt}
+      """.apply(update.exposureTime, update.frameCount)
+
+    private def updateWhere(
+      update:     ExposureTimeMode,
+      isExplicit: Boolean,
+      where:      AppliedFragment
+    ): AppliedFragment =
+      void"UPDATE t_exposure_time_mode SET " |+|
+        setMode(update)                      |+|
+        sql", c_is_explicit = $bool WHERE "(isExplicit) |+|
+        where
+
+    private def updateReferencedRows(
+      set:       AppliedFragment,
+      modeTable: String,
+      idColumn:  String,
+      oids:      NonEmptyList[Observation.Id]
+    ): AppliedFragment =
+      void"UPDATE t_exposure_time_mode e SET " |+|
+        set                                    |+|
+        sql"""
+          FROM #$modeTable m
+          WHERE m.c_observation_id = e.c_observation_id
+            AND m.#$idColumn       = e.c_exposure_time_mode_id
+            AND """(Void)                      |+|
+        observationIdIn(oids, "e".some)
+
+    def updateReferenced(
+      modeTable: String,
+      idColumn:  String,
+      oids:      NonEmptyList[Observation.Id],
+      update:    ExposureTimeMode
+    ): AppliedFragment =
+      updateReferencedRows(setMode(update), modeTable, idColumn, oids)
+
+    def updateReferencedExposure(
+      modeTable: String,
+      idColumn:  String,
+      oids:      NonEmptyList[Observation.Id],
+      update:    ExposureTimeMode
+    ): AppliedFragment =
+      updateReferencedRows(setExposure(update), modeTable, idColumn, oids)
 
     def updateWherePresent(
       oids:       List[Observation.Id],
