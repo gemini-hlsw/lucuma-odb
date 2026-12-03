@@ -61,6 +61,7 @@ trait ProgramMapping[F[_]]
      with UserInvitationTable[F]
      with KeyValueEffectHandler[F]
      with AllocationTable[F]
+     with TooInterruptLimitView[F]
      with TacFeedbackTable[F]
      with EmailTable[F] {
 
@@ -113,6 +114,7 @@ trait ProgramMapping[F[_]]
       SqlField("tooActivationCeiling", ProgramView.TooActivationCeiling),
       SqlField("maxTooActivation", ProgramView.MaxTooActivation),
       SqlField("maxSchedulingMode", ProgramView.MaxSchedulingMode),
+      SqlObject("tooInterruptLimit", Join(ProgramView.Id, TooInterruptLimitView.ProgramId)),
       SqlField("ngoPartners", ProgramView.NgoPartners, hidden = true),
       SqlObject("emails", Join(ProgramView.Id, EmailTable.ProgramId)),
     )
