@@ -20,6 +20,8 @@ import lucuma.core.model.Target
 import lucuma.core.syntax.timespan.*
 import lucuma.odb.graphql.input.AllocationInput
 import lucuma.odb.service.workflow.validator.PosAngleValidator
+import lucuma.odb.util.Codecs.program_id
+import skunk.syntax.all.*
 
 /**
  * MOS observations checked against `PosAngleValidator` and `MosMaskValidator`.
@@ -218,3 +220,16 @@ class observation_workflow_mos extends ExecutionTestSupportForGmos with MosMaskS
     yield
       assertEquals(removed, (Defined, List(Inactive)))
       assertEquals(restored, (Ready, List(Inactive, Defined)))
+
+  // The API refuses to dismiss the warning, so the dismissal is written directly.
+  test("transitions: a stored dismissal of the mask warning does not allow Ready"):
+    for
+      (pid, oid) <- acceptedMosObservation(none)
+      _          <- withSession:
+                      _.execute(sql"""
+                        UPDATE t_program
+                           SET c_dismissed_warnings = ARRAY['mos_mask_missing']::d_tag[]
+                         WHERE c_program_id = $program_id
+                      """.command)(pid)
+      dismissed  <- stateAndTransitions(pid, oid)
+    yield assertEquals(dismissed, (Defined, List(Inactive)))

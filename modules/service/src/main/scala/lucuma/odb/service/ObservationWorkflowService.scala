@@ -227,10 +227,11 @@ object ObservationWorkflowService {
                   ObservationValidationCode.TooActivationUnapproved          => Unapproved
             case _: ObservationValidationCode.Warning                        => Defined // with warnings
 
-        // Warnings that the program has not dismissed.
+        // Warnings that the program has not dismissed.  One that is not
+        // dismissible counts whatever the program's dismissals say.
         val hasWarnings: Boolean =
-          val warnings = codes.flatMap(_.asWarning)
-          !warnings.forall(info.dismissedWarnings.contains)
+          codes.flatMap(_.asWarning).exists: w =>
+            !w.isDismissible || !info.dismissedWarnings.contains(w)
 
         def userStatus(validationStatus: ValidationState): Option[UserState] =
           info.effectiveUserState.flatMap:
@@ -241,8 +242,7 @@ object ObservationWorkflowService {
                 case Unapproved => None
                 // Undismissed warnings override Ready too.  As with errors the
                 // user state is kept, so Ready returns once they're dismissed.
-                // So does a MOS observation's missing mask, which no dismissal lifts.
-                case Defined    => Option.unless(hasWarnings || info.mosMaskMissing)(Ready)
+                case Defined    => Option.unless(hasWarnings)(Ready)
 
         // A suspension holds until the observation completes.  Only an executing
         // observation can be suspended, but a per-observation calibration takes its
@@ -303,16 +303,10 @@ object ObservationWorkflowService {
               // nothing to ask an observer to do.  Setting a ToO Ready is what
               // requests its trigger, so the real target has to take the
               // placeholder's place in the asterism first.
-              //
-              // A MOS observation without a mask is blocked the same way: it stays
-              // Defined, so its calibrations are still generated, but it cannot be
-              // observed.  MosMaskValidator explains it with a warning that cannot
-              // be dismissed.
               List(Inactive) ++
                 Option.when(
                   (!info.isExchange) && 
                   (!info.hasTooTarget) && 
-                  (!info.mosMaskMissing) &&
                   info.isReadyPermitted &&
                   (!hasWarnings)
                 )(Ready)

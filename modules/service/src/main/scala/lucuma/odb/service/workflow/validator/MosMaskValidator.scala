@@ -12,7 +12,8 @@ import lucuma.odb.data.ObservationValidationMap
  *
  * The mask is designed in Phase 2, so an observation without one is valid and
  * stays Defined.  The warning appears only once Ready would otherwise be on
- * offer, and it cannot be dismissed.
+ * offer.  It cannot be dismissed, so it withholds Ready until a mask is
+ * selected.
  */
 object MosMaskValidator extends ObservationValidator:
 
