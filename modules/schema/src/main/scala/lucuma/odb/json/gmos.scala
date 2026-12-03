@@ -3,9 +3,11 @@
 
 package lucuma.odb.json
 
+import cats.syntax.either.*
 import eu.timepit.refined.types.numeric.PosInt
 import io.circe.Decoder
 import io.circe.Encoder
+import io.circe.HCursor
 import io.circe.Json
 import io.circe.refined.*
 import io.circe.syntax.*
@@ -48,30 +50,40 @@ import lucuma.core.util.TimeSpan
 trait GmosCodec {
 
   import offset.decoder.given
+  import stepconfig.given
   import time.decoder.given
   import wavelength.decoder.given
 
-  // The schema has only the offset of each nod position so far, so they are
-  // read as guided object positions.
+  // The schema has only the offset of each nod position so far (`posA`,
+  // `posB`), so a position read through it alone is taken to be a guided
+  // object position.  `telescopeConfigA` and `telescopeConfigB` carry the
+  // whole position.
   given Decoder[GmosNodAndShuffle] =
+    def position(c: HCursor, name: String, offsetName: String): Decoder.Result[TelescopeConfig] =
+      c.downField(name).as[Option[TelescopeConfig]].flatMap:
+        case Some(config) => config.asRight
+        case None         => c.downField(offsetName).as[Offset].map(o => TelescopeConfig.offset.replace(o)(TelescopeConfig.Default))
+
     Decoder.instance { c =>
       for {
-        a <- c.downField("posA").as[Offset]
-        b <- c.downField("posB").as[Offset]
+        a <- position(c, "telescopeConfigA", "posA")
+        b <- position(c, "telescopeConfigB", "posB")
         e <- c.downField("eOffset").as[GmosEOffsetting]
         o <- c.downField("shuffleOffset").as[PosInt]
         y <- c.downField("shuffleCycles").as[PosInt]
-      } yield GmosNodAndShuffle(TelescopeConfig.offset.replace(a)(TelescopeConfig.Default), TelescopeConfig.offset.replace(b)(TelescopeConfig.Default), e, o, y)
+      } yield GmosNodAndShuffle(a, b, e, o, y)
     }
 
   given (using Encoder[Offset]): Encoder[GmosNodAndShuffle] =
     Encoder.instance { c =>
       Json.obj(
-        "posA"          -> c.posA.offset.asJson,
-        "posB"          -> c.posB.offset.asJson,
-        "eOffset"       -> c.eOffset.asJson,
-        "shuffleOffset" -> c.shuffleOffset.asJson,
-        "shuffleCycles" -> c.shuffleCycles.asJson
+        "posA"             -> c.posA.offset.asJson,
+        "posB"             -> c.posB.offset.asJson,
+        "telescopeConfigA" -> c.posA.asJson,
+        "telescopeConfigB" -> c.posB.asJson,
+        "eOffset"          -> c.eOffset.asJson,
+        "shuffleOffset"    -> c.shuffleOffset.asJson,
+        "shuffleCycles"    -> c.shuffleCycles.asJson
       )
     }
 
