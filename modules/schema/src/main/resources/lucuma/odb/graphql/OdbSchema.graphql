@@ -18391,6 +18391,16 @@ GNIRS imaging ITC results.  Here each filter is paired with its result set.
 """
 type ItcGnirsImaging implements Itc {
   itcType: ItcType!
+
+  """
+  The ITC results for the acquisition sequence, which is sized by its own ITC
+  calculation rather than by any of the science results.  GNIRS acquisitions
+  fold every exposure the ITC asks for into the coadds of a single step, so the
+  `total` signal-to-noise is what that step delivers.  Null when the
+  observation has no acquisition ITC result.
+  """
+  acquisition: ItcResultSet
+
   gnirsImagingScience: [ItcGnirsImagingResultSet!]!
 }
 
