@@ -54,7 +54,10 @@ class ApiKeyRevocationSuite extends SsoSuite with Fixture {
 
   // A hub with a pool of its own.
   def hub: Resource[IO, ApiKeyRevocationHub[IO]] =
-    FMain.databasePoolResource[IO](SsoSimulator.config.database).flatMap(ApiKeyRevocationHub(_))
+    hub(ApiKeyRevocationHub.MaxQueued)
+
+  def hub(maxQueued: Int): Resource[IO, ApiKeyRevocationHub[IO]] =
+    FMain.databasePoolResource[IO](SsoSimulator.config.database).flatMap(ApiKeyRevocationHub(_, maxQueued = maxQueued))
 
   // Subscribes to `hub`, then collects the revocations in the background for the life of the
   // resource. The subscription is in place before the resource is acquired, so none is missed.
@@ -110,6 +113,20 @@ class ApiKeyRevocationSuite extends SsoSuite with Fixture {
                        e <- next(q)
                      yield e
         yield assertEquals(event, hex(k2))
+    }
+  }
+
+  test("A subscriber that does not read does not stop the revocations of another.") {
+    SsoSimulator[IO].use { case (db, sim, sso, _, _) =>
+      hub(maxQueued = 2).use: hub =>
+        for
+          bob    <- loginAsBob(sso, sim, db)
+          keys   <- db.use(d => List.fill(4)(d.createApiKey(bob.role.id)).sequence)
+          // The first subscriber never reads, so it falls behind after two revocations.
+          events <- (hub.subscribe, collect(hub)).tupled.use: (_, q) =>
+                      keys.traverse: k =>
+                        db.use(_.deleteApiKey(k.id, Some(bob.id))) >> next(q)
+        yield assertEquals(events, keys.map(hex))
     }
   }
 
