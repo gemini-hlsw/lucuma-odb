@@ -48,6 +48,7 @@ import lucuma.core.model.sequence.gnirs.GnirsAcquisitionMode
 import lucuma.core.util.TimeSpan
 import lucuma.itc.AltairParameters
 import lucuma.itc.AsterismIntegrationTimes
+import lucuma.itc.Error.SourceTooBright
 import lucuma.itc.IntegrationTime
 import lucuma.itc.ItcGhostDetector
 import lucuma.itc.ItcResultReadMode
@@ -624,7 +625,7 @@ object ItcService {
           def atMinimum(indices: List[Int]): F[Map[Int, TargetIntegrationTime]] =
             NonEmptyList
               .fromList(indices.flatMap(i => imInput.asterism.get(i).tupleLeft(i)))
-              .fold(Map.empty[Int, TargetIntegrationTime].pure[F]): tooBright =>
+              .fold(Map.empty.pure): tooBright =>
                 client
                   .imaging(ImagingInput(ImagingParameters(imInput.constraints, minimumMode), tooBright.map(_._2)), useCache = false)
                   .map: ccr =>
@@ -639,18 +640,24 @@ object ItcService {
               .imaging(imInput, useCache = false)
               .flatMap: ccr =>
                 val tooBright: List[Int] =
-                  ccr.targetTimes.value.toList.zipWithIndex.collect:
-                    case (o, i) if o.value.left.exists(_.isInstanceOf[lucuma.itc.Error.SourceTooBright]) => i
+                  ccr.targetTimes.value.toList.map(_.value).zipWithIndex.collect:
+                    case (Left(SourceTooBright(_)), i) => i
 
                 atMinimum(tooBright).map: recomputed =>
                   val modifiedTargetTimes =
                     ccr.targetTimes.modifyValue:
                       _.zipWithIndex.map: (outcome, index) =>
                         outcome.modifyValue:
-                          case Left(lucuma.itc.Error.SourceTooBright(_))    =>
+                          case Left(SourceTooBright(_))    =>
                             recomputed
                               .get(index)
-                              .fold(TargetIntegrationTime(minimum, Band.R.asLeft, None, Nil))(_.copy(times = minimum))
+                              .fold(
+                                TargetIntegrationTime(
+                                  minimum, 
+                                  Band.R.asLeft, // Band is meaningless here, but we need to provide one
+                                  None, // Imaging doesn't return signal-to-noise at
+                                  Nil // No ccd data for this case
+                                ))(_.copy(times = minimum))
                               .asRight
                           case Right(r) if r.times.focus.exposureTime > max =>
                             r.copy(times = r.times.map(_.copy(exposureTime = max))).asRight
