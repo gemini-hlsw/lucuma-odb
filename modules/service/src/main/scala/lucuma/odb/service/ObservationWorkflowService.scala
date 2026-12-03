@@ -227,10 +227,11 @@ object ObservationWorkflowService {
                   ObservationValidationCode.TooActivationUnapproved          => Unapproved
             case _: ObservationValidationCode.Warning                        => Defined // with warnings
 
-        // Warnings that the program has not dismissed.
+        // Warnings that the program has not dismissed.  One that is not
+        // dismissible counts whatever the program's dismissals say.
         val hasWarnings: Boolean =
-          val warnings = codes.flatMap(_.asWarning)
-          !warnings.forall(info.dismissedWarnings.contains)
+          codes.flatMap(_.asWarning).exists: w =>
+            !w.isDismissible || !info.dismissedWarnings.contains(w)
 
         def userStatus(validationStatus: ValidationState): Option[UserState] =
           info.effectiveUserState.flatMap:
@@ -306,7 +307,7 @@ object ObservationWorkflowService {
                 Option.when(
                   (!info.isExchange) && 
                   (!info.hasTooTarget) && 
-                  (info.isAccepted || !info.tpe.hasProposal) &&
+                  info.isReadyPermitted &&
                   (!hasWarnings)
                 )(Ready)
 

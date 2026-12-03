@@ -23,7 +23,7 @@ object ProgramPropertiesInput:
     enumeratedBinding[ObservationValidationCode].emap: c =>
       c.fold(
         e => Left(s"Fatal error ${e.tag.toScreamingSnakeCase} cannot be dismissed."),
-        w => Right(w)
+        w => Either.cond(w.isDismissible, w, s"${w.tag.toScreamingSnakeCase} cannot be dismissed.")
       )
 
   case class Create(
