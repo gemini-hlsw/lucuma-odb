@@ -100,15 +100,24 @@ object PdfSummaryJobDaemon:
       logged(s"rendering job ${prepared.job.id}"):
         T.rootSpan("pdf-summary-job.render").surround:
           info"Summary job ${prepared.job.id}: rendering (attempt ${prepared.job.attempts})" *>
-            render(prepared).onCancel(logged(s"releasing job ${prepared.job.id}")(release(prepared)))
+            render(prepared)
 
-    // Takes jobs until nothing is waiting.  A failure to take one ends the
+    // Claiming is uncancelable so that a shutdown can never land between the
+    // claim and the release handler, which would strand the job in `rendering`.
+    def takeOne: F[Boolean] =
+      Async[F].uncancelable: poll =>
+        next.flatMap:
+          case None           => false.pure[F]
+          case Some(prepared) =>
+            poll(renderOne(prepared))
+              .onCancel(logged(s"releasing job ${prepared.job.id}")(release(prepared)))
+              .as(true)
+
+    // Takes jobs until nothing is waiting. A failure to take one ends the
     // drain; the next notification or poll starts another.
     def drain: F[Unit] =
       logged("draining pending jobs"):
-        next.flatMap:
-          case None           => ().pure[F]
-          case Some(prepared) => renderOne(prepared) *> drain
+        takeOne.ifM(drain, ().pure[F])
 
     val daemon: F[Unit] =
       for
