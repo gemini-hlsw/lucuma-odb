@@ -3,12 +3,18 @@
 
 package lucuma.odb.service
 
+import cats.data.NonEmptyList
 import cats.syntax.all.*
 import grackle.Result
 import lucuma.core.enums.ScorpioFilter
 import lucuma.core.model.ExposureTimeMode
+import lucuma.core.model.Observation
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
+import lucuma.odb.syntax.exposureTimeMode.*
+import lucuma.odb.util.Codecs.*
+import skunk.*
+import skunk.implicits.*
 
 /** Exposure time mode rules shared by the SCORPIO observing modes. */
 object ScorpioExposureTimeModes:
@@ -52,3 +58,49 @@ object ScorpioExposureTimeModes:
   def validate(modeName: String, modes: ChannelModes): Result[Unit] =
     timeAndCount(modeName, modes) *>
       SharedControllers.traverse_((a, b) => sharedController(modes, a, b))
+
+  def etmIdColumn(channel: ScorpioFilter): String =
+    s"c_${channel.tag.toLowerCase}_exposure_time_mode_id"
+
+  def updateEtm(
+    modeTable: String,
+    which:     NonEmptyList[Observation.Id],
+    channel:   ScorpioFilter,
+    update:    ExposureTimeMode
+  ): AppliedFragment =
+    sql"""
+      UPDATE t_exposure_time_mode e
+      SET c_exposure_time_mode = $exposure_time_mode_type,
+          c_signal_to_noise    = ${signal_to_noise.opt},
+          c_signal_to_noise_at = $wavelength_pm,
+          c_exposure_time      = ${time_span.opt},
+          c_exposure_count     = ${int4_pos.opt}
+      FROM #$modeTable s
+      WHERE s.c_observation_id         = e.c_observation_id
+        AND s.#${etmIdColumn(channel)} = e.c_exposure_time_mode_id
+        AND """.apply(
+      update.modeType,
+      update.signalToNoise,
+      update.at,
+      update.exposureTime,
+      update.frameCount
+    ) |+| observationIdIn(which, "e".some)
+
+  // Copies the exposure time and count, leaving the channel's own wavelength.
+  def updateExposure(
+    modeTable: String,
+    which:     NonEmptyList[Observation.Id],
+    channel:   ScorpioFilter,
+    update:    ExposureTimeMode
+  ): AppliedFragment =
+    sql"""
+      UPDATE t_exposure_time_mode e
+      SET c_exposure_time  = ${time_span.opt},
+          c_exposure_count = ${int4_pos.opt}
+      FROM #$modeTable s
+      WHERE s.c_observation_id         = e.c_observation_id
+        AND s.#${etmIdColumn(channel)} = e.c_exposure_time_mode_id
+        AND """.apply(
+      update.exposureTime,
+      update.frameCount
+    ) |+| observationIdIn(which, "e".some)
