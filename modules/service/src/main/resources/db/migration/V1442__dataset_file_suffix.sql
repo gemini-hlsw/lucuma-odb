@@ -45,3 +45,14 @@ ALTER TABLE t_dataset
   DROP CONSTRAINT t_dataset_c_file_site_c_file_date_c_file_index_key,
   ADD CONSTRAINT t_dataset_file_key
     UNIQUE NULLS NOT DISTINCT (c_file_site, c_file_date, c_file_index, c_file_suffix);
+
+-- Several files of one step may be recorded at once.  Lock the step's
+-- execution row so concurrent inserts do not compute the same index.
+CREATE OR REPLACE FUNCTION set_dataset_index()
+RETURNS TRIGGER AS $$
+BEGIN
+  PERFORM 1 FROM t_step_execution WHERE c_step_id = NEW.c_step_id FOR NO KEY UPDATE;
+  NEW.c_exposure_index := COALESCE((SELECT MAX(c_exposure_index) FROM t_dataset WHERE c_step_id = NEW.c_step_id), 0) + 1;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;

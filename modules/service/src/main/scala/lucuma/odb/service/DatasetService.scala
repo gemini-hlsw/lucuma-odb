@@ -109,7 +109,7 @@ object DatasetService {
             .unique(Statements.InsertDataset)(input)
             .map(_.success)
             .recover:
-              case SqlState.UniqueViolation(ex)    =>
+              case SqlState.UniqueViolation(ex) if ex.constraintName.contains("t_dataset_file_key") =>
                 filenameDuplicated(ex.detail.map(_.stripSuffix(" already exists.")))
               case SqlState.ForeignKeyViolation(_) => stepNotFound
               case SqlState.CheckViolation(_)      => stepNotExecuted

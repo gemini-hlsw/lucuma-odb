@@ -8,6 +8,7 @@ import cats.effect.IO
 import cats.syntax.either.*
 import cats.syntax.eq.*
 import cats.syntax.option.*
+import cats.syntax.parallel.*
 import io.circe.Json
 import io.circe.literal.*
 import lucuma.core.enums.ObservingModeType
@@ -288,6 +289,15 @@ class recordDataset extends OdbSuite with query.ExecutionTestSupportForGmos with
              datasetsResult("S20270501S0103.fits" -> 1, "S20270501S0103_001.fits" -> 2)
            )
     yield ()
+
+  test("recordDataset - files of one step recorded concurrently"):
+    val files = (1 to 8).toList.map(i => f"S20270501S0105_$i%03d.fits")
+    for
+      (_, _, vid, _, sid) <- setup(ObservingModeType.GmosNorthLongSlit, serviceUser)
+      _  <- files.parTraverse(recordDatasetAs(serviceUser, sid, vid, _))
+      js <- query(serviceUser, datasetsQuery(s"""{ stepId: { EQ: "$sid" } }"""))
+      is  = js.hcursor.downFields("datasets", "matches").values.toList.flatten.flatMap(_.hcursor.get[Int]("index").toOption)
+    yield assertEquals(is.sorted, (1 to 8).toList)
 
   test("recordDataset - suffixed filename matches a filename filter"):
     for
