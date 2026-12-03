@@ -605,29 +605,61 @@ object ItcService {
               case InstrumentMode.GnirsImaging(filter = _)      => ItcResultReadMode.Gnirs(GnirsReadMode.forExposureTime(min)).some
               case InstrumentMode.Flamingos2Imaging(filter = _) => ItcResultReadMode.Flamingos2(Flamingos2ReadMode.forExposureTime(min)).some
               case _                                            => none
+
+          val minimum: Zipper[IntegrationTime] =
+            Zipper.one(IntegrationTime(min, 1.refined, readMode = tooBrightReadMode))
+
+          val minimumMode: InstrumentMode =
+            val etm: ExposureTimeMode = ExposureTimeMode.TimeAndCountMode(min, 1.refined, imInput.mode.exposureTimeMode.at)
+            imInput.mode match
+              case m: InstrumentMode.GmosNorthImaging  => m.copy(exposureTimeMode = etm)
+              case m: InstrumentMode.GmosSouthImaging  => m.copy(exposureTimeMode = etm)
+              case m: InstrumentMode.Flamingos2Imaging => m.copy(exposureTimeMode = etm, readMode = Flamingos2ReadMode.forExposureTime(min))
+              case m: InstrumentMode.GnirsImaging      => m.copy(exposureTimeMode = etm, readMode = GnirsReadMode.forExposureTime(min))
+              case m                                   => m
+
+          // The S/N mode call reports nothing for a too bright target, so its S/N and
+          // peak pixel come from a time and count call at the minimum exposure. A
+          // failure here leaves them empty rather than failing the acquisition.
+          def atMinimum(indices: List[Int]): F[Map[Int, TargetIntegrationTime]] =
+            NonEmptyList
+              .fromList(indices.flatMap(i => imInput.asterism.get(i).tupleLeft(i)))
+              .fold(Map.empty[Int, TargetIntegrationTime].pure[F]): tooBright =>
+                client
+                  .imaging(ImagingInput(ImagingParameters(imInput.constraints, minimumMode), tooBright.map(_._2)), useCache = false)
+                  .map: ccr =>
+                    tooBright.toList.map(_._1).zip(ccr.targetTimes.value.toList.map(_.value)).collect:
+                      case (i, Right(r)) => i -> r
+                    .toMap
+                  .handleErrorWith: t =>
+                    L.warn(t)(s"Observation $oid: no ITC result for a too bright acquisition at the minimum exposure").as(Map.empty)
+
           EitherT:
             client
               .imaging(imInput, useCache = false)
-              .map: ccr =>
-                val modifiedTargetTimes =
-                  ccr.targetTimes.modifyValue:
-                    _.map:
-                      _.modifyValue:
-                        case Left(lucuma.itc.Error.SourceTooBright(_))    =>
-                          TargetIntegrationTime(
-                            Zipper.one(IntegrationTime(min, 1.refined, readMode = tooBrightReadMode)),
-                            Band.R.asLeft, // Band is meaningless here, but we need to provide one
-                            None, // Imaging doesn't return signal-to-noise at
-                            Nil // No ccd data for this case
-                          ).asRight
-                        case Right(r) if r.times.focus.exposureTime > max =>
-                          r.copy(times = r.times.map(_.copy(exposureTime = max))).asRight
-                        case Right(r) if r.times.focus.exposureTime < min =>
-                          r.copy(times = r.times.map(_.copy(exposureTime = min))).asRight
-                        case other => other
+              .flatMap: ccr =>
+                val tooBright: List[Int] =
+                  ccr.targetTimes.value.toList.zipWithIndex.collect:
+                    case (o, i) if o.value.left.exists(_.isInstanceOf[lucuma.itc.Error.SourceTooBright]) => i
 
-                val modifiedCcr = ClientCalculationResult(ccr.versions, modifiedTargetTimes)
-                toTargetResults(targets, NonEmptyList.one(modifiedCcr)).map(_.head)
+                atMinimum(tooBright).map: recomputed =>
+                  val modifiedTargetTimes =
+                    ccr.targetTimes.modifyValue:
+                      _.zipWithIndex.map: (outcome, index) =>
+                        outcome.modifyValue:
+                          case Left(lucuma.itc.Error.SourceTooBright(_))    =>
+                            recomputed
+                              .get(index)
+                              .fold(TargetIntegrationTime(minimum, Band.R.asLeft, None, Nil))(_.copy(times = minimum))
+                              .asRight
+                          case Right(r) if r.times.focus.exposureTime > max =>
+                            r.copy(times = r.times.map(_.copy(exposureTime = max))).asRight
+                          case Right(r) if r.times.focus.exposureTime < min =>
+                            r.copy(times = r.times.map(_.copy(exposureTime = min))).asRight
+                          case other => other
+
+                  val modifiedCcr = ClientCalculationResult(ccr.versions, modifiedTargetTimes)
+                  toTargetResults(targets, NonEmptyList.one(modifiedCcr)).map(_.head)
               .handleErrorWith:
                 case e: ResponseException[?] =>
                   OdbError.ItcError(e.getMessage.some).asLeft.pure
