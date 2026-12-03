@@ -169,6 +169,7 @@ object OdbMapping {
           with ConfigurationRequestSelectResultMapping[F]
           with TooTriggerMapping[F]
           with TooTriggerEditMapping[F]
+          with TooInterruptLimitMapping[F]
           with TooTriggerResultMappings[F]
           with TooTriggerSelectResultMapping[F]
           with TooTriggerChronicleEntryMapping[F]
@@ -313,6 +314,7 @@ object OdbMapping {
           with RightAscensionMapping[F]
           with SchedulingConstraintsMapping[F]
           with ScienceRequirementsMapping[F]
+          with SemesterParametersMapping[F]
           with SetAllocationsResultMapping[F]
           with SetGuideTargetResultMapping[F]
           with SetProgramReferenceResultMapping[F]
@@ -728,9 +730,11 @@ object OdbMapping {
                 OffsetMappings,
                 RegionMappings,
                 RightAscensionMappings,
+                SemesterParametersMappings,
                 SiteCoordinateLimitsMappings,
                 TelescopeConfigMappings,
                 TimeSpanMappings,
+                TooInterruptLimitMappings,
                 UnchargedTimeMappings,
                 UserProfileMappings,
                 WavelengthMappings

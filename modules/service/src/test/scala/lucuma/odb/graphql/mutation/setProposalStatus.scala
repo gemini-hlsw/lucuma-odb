@@ -673,7 +673,15 @@ class setProposalStatus extends OdbSuite
             "c_mod_program_id"      : false,
             "c_new_program_id"      : null,
             "c_mod_proposal_status" : true,
-            "c_new_proposal_status" : "submitted"
+            "c_new_proposal_status" : "submitted",
+            "c_mod_accepted_interrupts_gn" : false,
+            "c_new_accepted_interrupts_gn" : null,
+            "c_mod_accepted_interrupts_gs" : false,
+            "c_new_accepted_interrupts_gs" : null,
+            "c_mod_explicit_interrupt_limit_gn" : false,
+            "c_new_explicit_interrupt_limit_gn" : null,
+            "c_mod_explicit_interrupt_limit_gs" : false,
+            "c_new_explicit_interrupt_limit_gs" : null
           }
           """,
           json"""
@@ -688,7 +696,15 @@ class setProposalStatus extends OdbSuite
             "c_mod_program_id"      : false,
             "c_new_program_id"      : null,
             "c_mod_proposal_status" : true,
-            "c_new_proposal_status" : "not_submitted"
+            "c_new_proposal_status" : "not_submitted",
+            "c_mod_accepted_interrupts_gn" : false,
+            "c_new_accepted_interrupts_gn" : null,
+            "c_mod_accepted_interrupts_gs" : false,
+            "c_new_accepted_interrupts_gs" : null,
+            "c_mod_explicit_interrupt_limit_gn" : false,
+            "c_new_explicit_interrupt_limit_gn" : null,
+            "c_mod_explicit_interrupt_limit_gs" : false,
+            "c_new_explicit_interrupt_limit_gs" : null
           }
           """
         )

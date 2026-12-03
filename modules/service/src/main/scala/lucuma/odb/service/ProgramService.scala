@@ -28,6 +28,7 @@ import lucuma.odb.data.*
 import lucuma.odb.graphql.input.GoaPropertiesInput
 import lucuma.odb.graphql.input.ProgramPropertiesInput
 import lucuma.odb.graphql.input.ProgramReferencePropertiesInput
+import lucuma.odb.graphql.input.TooInterruptLimitInput
 import lucuma.odb.graphql.mapping.AccessControl
 import lucuma.odb.service.Services.SuperUserAccess
 import lucuma.odb.util.Codecs.*
@@ -252,6 +253,20 @@ object ProgramService {
               case _                                            => !present
           )
 
+      // Like the ceiling, an approval.  An input that sets no site's limit is
+      // accepted from anyone, since it changes nothing.
+      def validateTooInterruptLimit(limit: Option[TooInterruptLimitInput]): Result[Unit] =
+        OdbError
+          .NotAuthorized(user.id, "Only staff may set the ToO interrupt limit.".some)
+          .asFailure
+          .unlessA(
+            user.role.access match
+              case Access.Admin | Access.Service | Access.Staff => true
+              case _                                            =>
+                limit.forall: l =>
+                  List(l.gn, l.gs).flatten.forall(_.explicitLimit.isAbsent)
+          )
+
       def validateProprietaryPeriod(period: Option[NonNegInt]): Result[Unit] =
         OdbError
           .NotAuthorized(user.id, "Only staff may set the proprietary months.".some)
@@ -301,6 +316,7 @@ object ProgramService {
               _ <- ResultT.fromResult(validateProprietaryPeriod(proprietaryMonths))
               _ <- ResultT.fromResult(validatedismissedWarnings(SETʹ.dismissedWarnings))
               _ <- ResultT.fromResult(validateTooActivationCeiling(SETʹ.tooActivationCeiling.isDefined))
+              _ <- ResultT.fromResult(validateTooInterruptLimit(SETʹ.tooInterruptLimit))
               p <- ResultT(create)
               _ <- SETʹ.active.fold(ResultT.unit)(a => ResultT(setActivePeriod(p, a)))
             } yield p).value
@@ -343,6 +359,7 @@ object ProgramService {
             _   <- ResultT.fromResult(validateExplicitStatus(SET.explicitStatus))
               _ <- ResultT.fromResult(validatedismissedWarnings(SET.dismissedWarnings))
             _   <- ResultT.fromResult(validateTooActivationCeiling(!SET.tooActivationCeiling.isAbsent))
+            _   <- ResultT.fromResult(validateTooInterruptLimit(SET.tooInterruptLimit))
             ids <- ResultT(updatePrograms)
           yield ids).value
 
@@ -432,6 +449,8 @@ object ProgramService {
           SET.active.flatMap(_.right).map(sql"c_active_end = $date"),
           SET.dismissedWarnings.map(sql"c_dismissed_warnings = $_observation_validation_warning"),
           SET.tooActivationCeiling.foldPresent(sql"c_too_activation_ceiling = ${too_activation.opt}"),
+          SET.tooInterruptLimit.flatMap(_.gn).flatMap(_.explicitLimit.foldPresent(sql"c_explicit_interrupt_limit_gn = ${int4_nonneg.opt}")),
+          SET.tooInterruptLimit.flatMap(_.gs).flatMap(_.explicitLimit.foldPresent(sql"c_explicit_interrupt_limit_gs = ${int4_nonneg.opt}")),
         ).flatten
       )
 
@@ -458,7 +477,9 @@ object ProgramService {
           c_existence,
           c_explicit_status,
           c_dismissed_warnings,
-          c_too_activation_ceiling
+          c_too_activation_ceiling,
+          c_explicit_interrupt_limit_gn,
+          c_explicit_interrupt_limit_gs
         )
         VALUES (
           ${text_nonempty.opt},
@@ -469,7 +490,9 @@ object ProgramService {
           $existence,
           ${program_status.opt},
           $_observation_validation_warning,
-          ${too_activation.opt}
+          ${too_activation.opt},
+          ${int4_nonneg.opt},
+          ${int4_nonneg.opt}
         )
         RETURNING c_program_id
       """.query(program_id).contramap { c => (
@@ -482,6 +505,8 @@ object ProgramService {
         c.explicitStatus.toOption,
         c.dismissedWarnings.orEmpty,
         c.tooActivationCeiling,
+        c.tooInterruptLimit.flatMap(_.gn).flatMap(_.explicitLimit.toOption),
+        c.tooInterruptLimit.flatMap(_.gs).flatMap(_.explicitLimit.toOption),
       )}
 
     /** Insert a calibration program, without a user for a staff program */

@@ -712,7 +712,15 @@ class createProgram extends OdbSuite {
             "c_mod_program_id"      : true,
             "c_new_program_id"      : ${pid},
             "c_mod_proposal_status" : true,
-            "c_new_proposal_status" : "not_submitted"
+            "c_new_proposal_status" : "not_submitted",
+            "c_mod_accepted_interrupts_gn" : true,
+            "c_new_accepted_interrupts_gn" : 0,
+            "c_mod_accepted_interrupts_gs" : true,
+            "c_new_accepted_interrupts_gs" : 0,
+            "c_mod_explicit_interrupt_limit_gn" : false,
+            "c_new_explicit_interrupt_limit_gn" : null,
+            "c_mod_explicit_interrupt_limit_gs" : false,
+            "c_new_explicit_interrupt_limit_gs" : null
           }
         """
       ))
