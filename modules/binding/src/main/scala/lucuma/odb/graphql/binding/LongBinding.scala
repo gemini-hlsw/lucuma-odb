@@ -3,22 +3,22 @@
 
 package lucuma.odb.graphql.binding
 
-import grackle.Result
-import grackle.Value
-import grackle.syntax.*
+import grackle.Value.FloatValue
+import grackle.Value.IntValue
+import grackle.Value.StringValue
 
-import scala.util.control.NonFatal
+val LongBinding: Matcher[Long] =
+  primitiveBinding("Long") {
+    case IntValue(i)                => i.toLong
+    case FloatValue(WholeLong(l))   => l
+    case StringValue(LongString(l)) => l
+  }
 
-val LongBinding: Matcher[Long] = {
-  case Value.IntValue(v)            => v.toLong.success
-  case v @ Value.FloatValue(double) =>
-    lazy val long = double.toLong
-    if double.isWhole && long.toDouble == double then long.success
-    else Result.failure(s"Expected Long, got $v")
-  case Value.StringValue(v)         =>
-    try v.toLong.success
-    catch { case NonFatal(e) => Result.failure(s"Invalid Long: $v: ${e.getMessage}") }
-  case Value.NullValue              => Result.failure(s"cannot be null")
-  case Value.AbsentValue            => Result.failure(s"cannot be absent")
-  case other                        => Result.failure(s"Expected Long, got $other")
-}
+/** A `Double` with no fractional part that fits in a `Long`. */
+private object WholeLong:
+  def unapply(d: Double): Option[Long] =
+    val l = d.toLong
+    Option.when(d.isWhole && l.toDouble == d)(l)
+
+private object LongString:
+  def unapply(s: String): Option[Long] = s.toLongOption

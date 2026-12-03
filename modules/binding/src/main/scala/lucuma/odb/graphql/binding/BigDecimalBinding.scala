@@ -3,19 +3,18 @@
 
 package lucuma.odb.graphql.binding
 
-import grackle.Result
-import grackle.Value
-import grackle.syntax.*
+import grackle.Value.FloatValue
+import grackle.Value.IntValue
+import grackle.Value.StringValue
 
-import scala.util.control.NonFatal
+import scala.util.Try
 
-val BigDecimalBinding: Matcher[BigDecimal] = {
-  case Value.IntValue(v)    => BigDecimal(v).success
-  case Value.FloatValue(v)  => BigDecimal(v).success
-  case Value.StringValue(v) =>
-    try BigDecimal(v).success
-    catch { case NonFatal(e) => Result.failure(s"Invalid BigDecimal: $v: ${e.getMessage}") }
-  case Value.NullValue      => Result.failure(s"cannot be null")
-  case Value.AbsentValue    => Result.failure(s"cannot be absent")
-  case other                => Result.failure(s"Expected BigDecimal, got $other")
-}
+val BigDecimalBinding: Matcher[BigDecimal] =
+  primitiveBinding("BigDecimal") {
+    case IntValue(i)                      => BigDecimal(i)
+    case FloatValue(d)                    => BigDecimal(d)
+    case StringValue(BigDecimalString(d)) => d
+  }
+
+private object BigDecimalString:
+  def unapply(s: String): Option[BigDecimal] = Try(BigDecimal(s)).toOption
