@@ -89,6 +89,14 @@ object SsoClient {
   /** The message for a denied API key, which the SSO server refused to exchange. */
   val InvalidApiKey: String = s"$AccessDenied: invalid API key"
 
+  /** The message for an API key in the old format, which was revoked. */
+  val RevokedApiKey: String =
+    s"$AccessDenied: this API key uses an old format and was revoked. Create a new API key in Explore."
+
+  /** The message for a token with the API key prefix that is not a valid API key. */
+  val MalformedApiKey: String =
+    s"$AccessDenied: invalid API key format. Expected ${ApiKey.ExpectedFormat}."
+
   /**
    * The message for the denied API key with id `id`. The id is not secret, and the log shows it, so
    * an operator can tell which key the SSO server refused.
@@ -179,9 +187,6 @@ object SsoClient {
               UnexpectedStatus(status, method, uri.removeQueryParam("key")).raiseError[F, Either[String, UserInfo]]
           }
 
-      def getApiKey(bearerAuthorization: String): Option[ApiKey] =
-        ApiKey.fromString.getOption(bearerAuthorization)
-
       def getJwtInfo(bearerAuthorization: String): F[Either[String, UserInfo]] = {
         for {
           claim <- jwtReader.decodeClaim(bearerAuthorization)
@@ -194,7 +199,13 @@ object SsoClient {
       })
 
       def getUserInfo(bearerAuthorization: String): F[Either[String, UserInfo]] =
-        getApiKey(bearerAuthorization).fold(getJwtInfo(bearerAuthorization))(getOrFetchApiInfo)
+        if ApiKey.looksLikeKey(bearerAuthorization) then
+          ApiKey.parse(bearerAuthorization).fold(
+            reason => Logger[F].debug(s"Refused API key: $reason").as(reason.asLeft[UserInfo]),
+            getOrFetchApiInfo
+          )
+        else
+          getJwtInfo(bearerAuthorization)
 
       new AbstractSsoClient[F, UserInfo] {
 

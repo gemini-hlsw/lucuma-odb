@@ -34,7 +34,9 @@ Users can revoke API keys at any time. Cached sessions on API servers will remai
 
 #### Discussion
 
-SSO maintains a table of API key identifiers and hashes. The full API key is unrecoverable.
+An API key has the format `gpp_<id>_<secret>`, where `<id>` is the key identifier in lowercase hex and `<secret>` is 64 random hex characters. SSO maintains a table of API key identifiers and SHA-256 hashes of the secrets. The full API key is unrecoverable.
+
+Keys in the old `<id>.<secret>` format were revoked. SSO, and API servers that use a `lucuma-sso-backend-client` version that knows the new format, refuse them with a message that tells the user to create a new key. An API server on an older client version does not recognize new keys, and it can accept a cached old key until the key's JWT expires (at most 3 hours after the revocation).
 
 Users accept responsibility for protecting API keys.
 

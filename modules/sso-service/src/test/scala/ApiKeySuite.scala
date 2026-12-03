@@ -6,6 +6,7 @@ package lucuma.sso.service
 import cats.effect.*
 import cats.implicits.*
 import eu.timepit.refined.numeric.Positive
+import io.circe.Json
 import lucuma.core.model.ServiceUser
 import lucuma.core.model.StandardRole
 import lucuma.core.model.StandardUser
@@ -13,6 +14,7 @@ import lucuma.core.model.User
 import lucuma.core.refined.auto.*
 import lucuma.core.util.Gid
 import lucuma.sso.client.ApiKey
+import lucuma.sso.client.SsoClient
 import lucuma.sso.client.SsoJwtClaim
 import lucuma.sso.service.database.RoleRequest
 import org.http4s.Credentials
@@ -21,9 +23,15 @@ import org.http4s.Method
 import org.http4s.QueryParamEncoder
 import org.http4s.Request
 import org.http4s.Status
+import org.http4s.circe.*
 import org.http4s.headers.Authorization
 import org.http4s.headers.Location
 import org.typelevel.ci.CIString
+import skunk.codec.all.*
+import skunk.implicits.*
+
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 class ApiKeySuite extends SsoSuite with Fixture {
   inline given Predicate[Long, Positive] with
@@ -31,6 +39,109 @@ class ApiKeySuite extends SsoSuite with Fixture {
 
   implicit def gidQueryParamEncoder[A: Gid]: QueryParamEncoder[A] =
     QueryParamEncoder[String].contramap(Gid[A].fromString.reverseGet)
+
+  val Secret: String = "0123456789abcdef" * 4
+
+  test("ApiKey.fromString accepts and round-trips the gpp_<id>_<secret> format."):
+    val s = s"gpp_10d_$Secret"
+    val k = ApiKey.fromString.getOption(s)
+    assertEquals(k.map(k => (k.id.value, k.body)), Some((0x10dL, Secret)))
+    assertEquals(k.map(ApiKey.fromString.reverseGet), Some(s))
+
+  test("ApiKey.fromString rejects other formats."):
+    List(
+      LegacyKey,                        // old format
+      s"gpp_inv_10d_$Secret",           // invitation key
+      s"gpp_inv_$Secret",               // invitation key
+      s"gpp_10d_${Secret.toUpperCase}", // uppercase
+      s"gpp_10d_${Secret.drop(1)}",     // short secret
+      s"gpp_10d_${Secret}0",            // long secret
+      s"gpp_10d.$Secret",               // wrong separator
+      s"10d_$Secret",                   // no prefix
+      s"gpp_0_$Secret",                 // id must be positive
+    ).foreach: s =>
+      assertEquals(ApiKey.fromString.getOption(s), None, s)
+
+  test("ApiKey.parse accepts a valid key, revokes an old-format key, and states the expected format otherwise."):
+    assertEquals(ApiKey.parse(s"gpp_10d_$Secret").map(k => (k.id.value, k.body)), Right((0x10dL, Secret)))
+    assertEquals(ApiKey.parse(LegacyKey), Left(SsoClient.RevokedApiKey))
+    List(s"gpp_10d_${Secret.drop(1)}", "gpp_", "not a key").foreach: s =>
+      assertEquals(ApiKey.parse(s), Left(SsoClient.MalformedApiKey), s)
+    assert(SsoClient.MalformedApiKey.contains(ApiKey.ExpectedFormat))
+
+  test("ApiKey.looksLikeKey recognizes the API key prefix and the old format."):
+    assert(ApiKey.looksLikeKey(s"gpp_10d_$Secret"))
+    assert(ApiKey.looksLikeKey(s"gpp_10d_${Secret.drop(1)}"))
+    assert(ApiKey.looksLikeKey(LegacyKey))
+    assert(!ApiKey.looksLikeKey("not.a.jwt"))
+
+  test("SSO stores the SHA-256 hash of the API key secret."):
+    // The simulator's Database has no raw SQL access, so read the stored hash through another pool.
+    val pool = FMain.databasePoolResource[IO](SsoSimulator.config.database)
+    val q    = sql"""
+      SELECT api_key_hash
+      FROM   lucuma_api_key
+      WHERE  api_key_id = $varchar
+    """.query(bytea)
+    def sha256(s: String): List[Byte] =
+      MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)).toList
+    SsoSimulator[IO].use { case (db, sim, sso, _, _) =>
+      val stage1  = (SsoRoot / "auth" / "v1" / "stage1").withQueryParam("state", ExploreRoot)
+      for {
+        redir  <- sso.get(stage1)(_.headers.get[Location].map(_.uri).get.pure[IO])
+        stage2 <- sim.authenticate(redir, Bob, None)
+        tok    <- sso.get(stage2)(CookieReader[IO].getSessionToken)
+        user   <- db.use(_.getStandardUserFromToken(tok))
+        apiKey <- db.use(_.createApiKey(user.role.id))
+        stored <- pool.use(_.use(_.unique(q)(apiKey.id.value.toHexString)))
+      } yield assertEquals(stored.toList, sha256(apiKey.body))
+    }
+
+  /** Exchange `key` for a JWT as a service user, and return the status and body of the response. */
+  def exchange(key: String): IO[(Status, String)] =
+    SsoSimulator[IO].use { case (_, _, sso, _, writer) =>
+      writer.newJwt(ServiceUser(User.Id(1L.refined), "bogus")).flatMap: serviceJwt =>
+        sso.run(
+          Request[IO](
+            uri     = (SsoRoot / "api" / "v1" / "exchange-api-key").withQueryParam("key", key),
+            headers = Headers(Authorization(Credentials.Token(CIString("Bearer"), serviceJwt)))
+          )
+        ).use(r => r.as[String].tupleLeft(r.status))
+    }
+
+  test("Exchanging an old-format API key fails with a clear message."):
+    assertIO(exchange(LegacyKey), (Status.BadRequest, SsoClient.RevokedApiKey))
+
+  test("Exchanging a malformed API key fails with the expected format."):
+    assertIO(exchange("bogus"), (Status.BadRequest, SsoClient.MalformedApiKey))
+
+  /** Call the SSO GraphQL API with `bearer`, and return the status and body of the response. */
+  def graphql(bearer: String): IO[(Status, String)] =
+    SsoSimulator[IO].use { case (_, _, sso, _, _) =>
+      sso.run(
+        Request[IO](
+          method  = Method.POST,
+          uri     = SsoRoot / "graphql",
+          headers = Headers(Authorization(Credentials.Token(CIString("Bearer"), bearer))),
+        ).withEntity(Json.obj("query" -> Json.fromString("query { role { id } }")))
+      ).use(r => r.as[String].tupleLeft(r.status))
+    }
+
+  test("Calling the SSO GraphQL API with an old-format API key fails with a clear message."):
+    graphql(LegacyKey).map: (status, body) =>
+      assertEquals(status, Status.Forbidden)
+      assert(body.contains(SsoClient.RevokedApiKey), body)
+
+  test("Calling the SSO GraphQL API with a malformed API key fails with the expected format."):
+    graphql(s"gpp_10d_${Secret}0").map: (status, body) =>
+      assertEquals(status, Status.Forbidden)
+      assert(body.contains(SsoClient.MalformedApiKey), body)
+      assert(body.contains(ApiKey.ExpectedFormat), body)
+
+  test("Calling the SSO GraphQL API with an unknown API key fails with an invalid API key message."):
+    graphql(s"gpp_10d_$Secret").map: (status, body) =>
+      assertEquals(status, Status.Forbidden)
+      assert(body.contains(SsoClient.InvalidApiKey), body)
 
   test("Create and redeem an API key.") {
     SsoSimulator[IO].use { case (db, sim, sso, reader, _) =>
@@ -159,7 +270,6 @@ class ApiKeySuite extends SsoSuite with Fixture {
       } yield assertEq(Status.Forbidden, status)
     } .onError(e => IO(println(e)))
   }
-
 
   test("Promote an API key.") {
     SsoSimulator[IO].use { case (db, sim, sso, reader, writer) =>

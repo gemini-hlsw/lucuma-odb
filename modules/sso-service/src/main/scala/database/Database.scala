@@ -567,7 +567,7 @@ object Database extends Codecs {
       JOIN lucuma_user    u on u.user_id = k.user_id
       JOIN lucuma_role    r on r.user_id = k.user_id
       WHERE k.api_key_id = $varchar
-      AND   k.api_key_hash = md5($varchar)
+      AND   k.api_key_hash = sha256(convert_to($varchar, 'UTF8'))
       AND   u.user_enabled;
     """
       .contramap[ApiKey](k => (k.id.value.toHexString, k.body))

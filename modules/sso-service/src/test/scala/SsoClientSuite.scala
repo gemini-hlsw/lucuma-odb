@@ -109,6 +109,27 @@ class SsoClientSuite extends SsoSuite with Fixture {
     }
   }
 
+  test("Calling a remote service with an old-format API key fails with a clear message.") {
+    SsoSimulator[IO].use { case (_, _, sso, reader, writer) =>
+      val Bearer = CIString("Bearer")
+      for {
+        serviceJwt <- writer.newJwt(ServiceUser(User.Id(1L.refined), "bogus"))
+        ssoClient  <- SsoClient.initial[IO](
+          httpClient  = sso,
+          ssoRoot     = SsoRoot,
+          jwtReader   = reader,
+          gracePeriod = 5.minutes,
+          serviceJwt  = serviceJwt
+        )
+        result     <- otherServer(ssoClient).run(
+                        Request[IO](
+                          uri     = uri"http://whatever.com/echo-name",
+                          headers = Headers(Authorization(Credentials.Token(Bearer, LegacyKey)))
+                        )
+                      ).use(r => r.as[String].tupleLeft(r.status))
+      } yield assertEquals(result, (Status.Forbidden, SsoClient.RevokedApiKey))
+    }
+  }
 
   test("Can't call remote service with no user.") {
     SsoSimulator[IO].use { case (_, sim, sso, reader, writer) =>
@@ -146,7 +167,7 @@ class SsoClientSuite extends SsoSuite with Fixture {
     SsoSimulator[IO].use { case (_, _, sso, reader, writer) =>
       val Bearer = CIString("Bearer")
       val keyId  = PosLong.unsafeFrom(0xfffL)
-      val badKey = ApiKey.fromString.reverseGet(ApiKey(keyId, "0" * 96))
+      val badKey = ApiKey.fromString.reverseGet(ApiKey(keyId, "0" * 64))
       for {
         log        <- IO(TestingLogger.impl[IO]())
         serviceJwt <- writer.newJwt(ServiceUser(User.Id(1L.refined), "bogus"))
@@ -159,13 +180,15 @@ class SsoClientSuite extends SsoSuite with Fixture {
                       )(using summon[Concurrent[IO]], summon[Clock[IO]], log)
         jwt        <- ssoClient.get(Authorization(Credentials.Token(Bearer, "not.a.jwt")))
         key        <- ssoClient.get(Authorization(Credentials.Token(Bearer, badKey)))
+        malformed  <- ssoClient.get(Authorization(Credentials.Token(Bearer, s"${badKey}0")))
         ms         <- log.logged
       } yield {
         assert(jwt.isLeft, jwt)
         assertEquals(key, Left(SsoClient.invalidApiKey(keyId)))
         assert(key.left.exists(_.endsWith(" fff")), key)
+        assertEquals(malformed, Left(SsoClient.MalformedApiKey))
         assertEquals(ms.collect { case TestingLogger.WARN(m, _) => m }, Vector.empty)
-        assertEquals(ms.count { case TestingLogger.DEBUG(_, _) => true; case _ => false }, 2, ms)
+        assertEquals(ms.count { case TestingLogger.DEBUG(_, _) => true; case _ => false }, 3, ms)
       }
     }
   }

@@ -3,7 +3,6 @@
 
 package lucuma.sso.service
 
-import cats.data.OptionT
 import cats.effect.*
 import cats.syntax.all.*
 import lucuma.core.model.StandardUser
@@ -38,23 +37,20 @@ object LocalSsoClient {
       def fetchApiUser(apiKey: ApiKey): F[Option[StandardUser]] =
         dbPool.use(_.findStandardUserFromApiKey(apiKey))
 
-      def getApiKey(bearerAuthorization: String): Option[ApiKey] =
-        ApiKey.fromString.getOption(bearerAuthorization)
-
-      def getApiUser(bearerAuthorization: String): F[Option[StandardUser]] =
-        getApiKey(bearerAuthorization).flatTraverse(fetchApiUser)
-
       def getJwtInfo(bearerAuthorization: String): F[Either[String, User]] =
         jwtReader.decodeUser(bearerAuthorization).attempt.map(_.leftMap(SsoClient.denialMessage))
 
       def getUserInfo(bearerAuthorization: String): F[Either[String, Authenticated]] =
-        OptionT(getApiUser(bearerAuthorization))
-          .map(u => Authenticated(u, viaApiKey = true).asRight[String])
-          .getOrElseF:
-            getJwtInfo(bearerAuthorization).map:
-              _.flatMap:
-                case su: StandardUser => Authenticated(su, viaApiKey = false).asRight
-                case _                => SsoClient.AccessDenied.asLeft
+        if ApiKey.looksLikeKey(bearerAuthorization) then
+          ApiKey.parse(bearerAuthorization).flatTraverse: apiKey =>
+            // A well-formed key that is unknown (or deleted) is an invalid key, not a bad JWT.
+              fetchApiUser(apiKey).map:
+                _.map(Authenticated(_, viaApiKey = true)).toRight(SsoClient.InvalidApiKey)
+        else
+          getJwtInfo(bearerAuthorization).map:
+            _.flatMap:
+              case su: StandardUser => Authenticated(su, viaApiKey = false).asRight
+              case _                => SsoClient.AccessDenied.asLeft
 
       def get(authorization: Authorization): F[Either[String, Authenticated]] =
         authorization.credentials match {
