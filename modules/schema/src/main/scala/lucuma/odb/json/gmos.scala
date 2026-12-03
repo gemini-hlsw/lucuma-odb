@@ -35,6 +35,7 @@ import lucuma.core.math.Wavelength
 import lucuma.core.model.Attachment
 import lucuma.core.model.Defined
 import lucuma.core.model.ToBeDefined
+import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.DynamicConfig
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gmos.GmosFpuMask
@@ -50,6 +51,8 @@ trait GmosCodec {
   import time.decoder.given
   import wavelength.decoder.given
 
+  // The schema has only the offset of each nod position so far, so they are
+  // read as guided object positions.
   given Decoder[GmosNodAndShuffle] =
     Decoder.instance { c =>
       for {
@@ -58,14 +61,14 @@ trait GmosCodec {
         e <- c.downField("eOffset").as[GmosEOffsetting]
         o <- c.downField("shuffleOffset").as[PosInt]
         y <- c.downField("shuffleCycles").as[PosInt]
-      } yield GmosNodAndShuffle(a, b, e, o, y)
+      } yield GmosNodAndShuffle(TelescopeConfig.offset.replace(a)(TelescopeConfig.Default), TelescopeConfig.offset.replace(b)(TelescopeConfig.Default), e, o, y)
     }
 
   given (using Encoder[Offset]): Encoder[GmosNodAndShuffle] =
     Encoder.instance { c =>
       Json.obj(
-        "posA"          -> c.posA.asJson,
-        "posB"          -> c.posB.asJson,
+        "posA"          -> c.posA.offset.asJson,
+        "posB"          -> c.posB.offset.asJson,
         "eOffset"       -> c.eOffset.asJson,
         "shuffleOffset" -> c.shuffleOffset.asJson,
         "shuffleCycles" -> c.shuffleCycles.asJson

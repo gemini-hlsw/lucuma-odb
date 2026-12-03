@@ -47,7 +47,7 @@ class SequenceDigestOpsSuite extends ScalaCheckSuite:
     Iterator.continually(a.arbitrary.sample).flatten.next()
 
   private val ctx: PendingExposureRules.Context =
-    PendingExposureRules.Context(sample[ConstraintSet])
+    PendingExposureRules.Context(sample[ConstraintSet], none)
 
   // Steps without an instrument have nothing to check.
   given StepCheck[Unit] = (_, _) => Nil

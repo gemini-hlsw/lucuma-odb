@@ -62,6 +62,7 @@ import lucuma.core.model.probes
 import lucuma.core.model.sequence.ExecutionDigest
 import lucuma.core.model.sequence.flamingos2.Flamingos2FpuMask
 import lucuma.core.model.sequence.ghost.CentralWavelength as GhostCentralWavelength
+import lucuma.core.model.sequence.gmos.GmosIfuFpu
 import lucuma.core.model.sequence.gnirs.GnirsFpu
 import lucuma.core.model.sequence.igrins2.CentralWavelength as Igrins2CentralWavelength
 import lucuma.core.util.TimeSpan
@@ -506,7 +507,7 @@ object GuideService {
       val common = Array.concat(a.probe.hashBytes, a.altair.hashBytes)
       val fields = a match
         case AgsParams.GmosImaging(port, _)                          => Array.concat(tag("gmosImaging"), port.hashBytes)
-        case AgsParams.GmosIfu(fpu, port, _)                         => Array.concat(tag("gmosIfu"), either(fpu), port.hashBytes)
+        case AgsParams.GmosIfu(fpu, port, _)                         => Array.concat(tag("gmosIfu"), either(fpu.fold(_.asLeft, _.asRight)), port.hashBytes)
         case AgsParams.GmosLongSlit(fpu, port, _)                    => Array.concat(tag("gmosLongSlit"), either(fpu), port.hashBytes)
         case AgsParams.GmosMos(site, port, _)                        => Array.concat(tag("gmosMos"), site.hashBytes, port.hashBytes)
         case AgsParams.Flamingos2LongSlit(lyot, fpu, port, _)        => Array.concat(tag("f2LongSlit"), lyot.hashBytes, f2Mask(fpu), port.hashBytes)
@@ -687,17 +688,17 @@ object GuideService {
             case (_: gmos.mos.Config.GmosSouth, GuideProbe.PWFS2, _)                                            =>
               AgsParams.GmosMos(Site.GS, PortDisposition.Side).withPWFS2.some
             case (gmos.ifu.Config.GmosNorth(fpu = fpu), GuideProbe.GmosOIWFS, _)                                =>
-              AgsParams.GmosIfu(fpu.asLeft, PortDisposition.Side).some
+              AgsParams.GmosIfu(GmosIfuFpu.North(fpu), PortDisposition.Side).some
             case (gmos.ifu.Config.GmosNorth(fpu = fpu), GuideProbe.PWFS1, _)                                    =>
-              AgsParams.GmosIfu(fpu.asLeft, PortDisposition.Side).withPWFS1.some
+              AgsParams.GmosIfu(GmosIfuFpu.North(fpu), PortDisposition.Side).withPWFS1.some
             case (gmos.ifu.Config.GmosNorth(fpu = fpu), GuideProbe.PWFS2, _)                                    =>
-              AgsParams.GmosIfu(fpu.asLeft, PortDisposition.Side).withPWFS2.some
+              AgsParams.GmosIfu(GmosIfuFpu.North(fpu), PortDisposition.Side).withPWFS2.some
             case (gmos.ifu.Config.GmosSouth(fpu = fpu), GuideProbe.GmosOIWFS, _)                                =>
-              AgsParams.GmosIfu(fpu.asRight, PortDisposition.Side).some
+              AgsParams.GmosIfu(GmosIfuFpu.South(fpu), PortDisposition.Side).some
             case (gmos.ifu.Config.GmosSouth(fpu = fpu), GuideProbe.PWFS1, _)                                    =>
-              AgsParams.GmosIfu(fpu.asRight, PortDisposition.Side).withPWFS1.some
+              AgsParams.GmosIfu(GmosIfuFpu.South(fpu), PortDisposition.Side).withPWFS1.some
             case (gmos.ifu.Config.GmosSouth(fpu = fpu), GuideProbe.PWFS2, _)                                    =>
-              AgsParams.GmosIfu(fpu.asRight, PortDisposition.Side).withPWFS2.some
+              AgsParams.GmosIfu(GmosIfuFpu.South(fpu), PortDisposition.Side).withPWFS2.some
             case (_: igrins2.longslit.Config, GuideProbe.PWFS2, _)                                              =>
               AgsParams.Igrins2LongSlit(PortDisposition.Bottom).withPWFS2.some
             case (_: igrins2.longslit.Config, GuideProbe.PWFS1, _)                                              =>

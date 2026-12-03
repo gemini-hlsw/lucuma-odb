@@ -44,6 +44,7 @@ import lucuma.core.model.sequence.StepDigest
 import lucuma.core.model.sequence.StepDigests
 import lucuma.core.model.sequence.StepViolation
 import lucuma.core.model.sequence.exposure.PendingExposureRules
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.Enumerated
 import lucuma.core.util.TimeSpan
@@ -327,12 +328,14 @@ object Generator:
       )(using Transaction[F]): EitherT[F, OdbError, ExecutionDigest] =
 
         // Steps are checked (see StepCheck) in the same pass over them.
-        val exposure = PendingExposureRules.Context(ctx.constraints)
-
+        // Only GMOS nods and shuffles.
         def digest[S, D: StepCheck](
-          stream:    StreamingExecutionConfig[F, S, D],
-          estimator: SetupTimeEstimateCalculator
+          stream:        StreamingExecutionConfig[F, S, D],
+          estimator:     SetupTimeEstimateCalculator,
+          nodAndShuffle: Option[GmosNodAndShuffle] = none
         ): EitherT[F, OdbError, ExecutionDigest] =
+
+          val exposure = PendingExposureRules.Context(ctx.constraints, nodAndShuffle)
 
           // `reported` are the violations the generator found outside of any step.
           def sequenceDigest(s: Stream[F, Atom[D]], reported: List[StepViolation]): F[Either[OdbError, SequenceDigest]] =
@@ -401,23 +404,23 @@ object Generator:
             case ObservingModeType.GhostIfu             =>
               EitherT(streaming.selectOrGenerateGhost(  ctx)).flatMap(digest(_, spectroscopySetup(calculator.ghostIfuSetup)))
             case ObservingModeType.GmosNorthImaging     =>
-              EitherT(streaming.selectOrGenerateGmosNorthImaging(ctx)).flatMap(digest(_, calculator.gmosNorthImagingSetup))
+              EitherT(streaming.selectOrGenerateGmosNorthImaging(ctx)).flatMap(s => digest(s, calculator.gmosNorthImagingSetup, s.static.nodAndShuffle))
             case ObservingModeType.GmosNorthLongSlit    =>
-              EitherT(streaming.selectOrGenerateGmosNorthLongSlit(ctx)).flatMap(digest(_, spectroscopySetup(calculator.gmosNorthLongSlitSetup)))
+              EitherT(streaming.selectOrGenerateGmosNorthLongSlit(ctx)).flatMap(s => digest(s, spectroscopySetup(calculator.gmosNorthLongSlitSetup), s.static.nodAndShuffle))
             case ObservingModeType.GmosNorthMos         =>
-              EitherT(streaming.selectOrGenerateGmosNorthMos(ctx)).flatMap(digest(_, spectroscopySetup(calculator.gmosNorthMosSetup)))
+              EitherT(streaming.selectOrGenerateGmosNorthMos(ctx)).flatMap(s => digest(s, spectroscopySetup(calculator.gmosNorthMosSetup), s.static.nodAndShuffle))
             case ObservingModeType.GmosSouthImaging     =>
-              EitherT(streaming.selectOrGenerateGmosSouthImaging(ctx)).flatMap(digest(_, calculator.gmosSouthImagingSetup))
+              EitherT(streaming.selectOrGenerateGmosSouthImaging(ctx)).flatMap(s => digest(s, calculator.gmosSouthImagingSetup, s.static.nodAndShuffle))
             case ObservingModeType.GmosSouthLongSlit    =>
-              EitherT(streaming.selectOrGenerateGmosSouthLongSlit(ctx)).flatMap(digest(_, spectroscopySetup(calculator.gmosSouthLongSlitSetup)))
+              EitherT(streaming.selectOrGenerateGmosSouthLongSlit(ctx)).flatMap(s => digest(s, spectroscopySetup(calculator.gmosSouthLongSlitSetup), s.static.nodAndShuffle))
             case ObservingModeType.GmosNorthIfu         =>
-              EitherT(streaming.selectOrGenerateGmosNorthIfu(ctx)).flatMap(digest(_, spectroscopySetup(calculator.gmosNorthIfuSetup)))
+              EitherT(streaming.selectOrGenerateGmosNorthIfu(ctx)).flatMap(s => digest(s, spectroscopySetup(calculator.gmosNorthIfuSetup), s.static.nodAndShuffle))
             case ObservingModeType.GmosSouthIfu         =>
-              EitherT(streaming.selectOrGenerateGmosSouthIfu(ctx)).flatMap(digest(_, spectroscopySetup(calculator.gmosSouthIfuSetup)))
+              EitherT(streaming.selectOrGenerateGmosSouthIfu(ctx)).flatMap(s => digest(s, spectroscopySetup(calculator.gmosSouthIfuSetup), s.static.nodAndShuffle))
             case ObservingModeType.GnirsImaging         =>
               EitherT(streaming.selectOrGenerateGnirsImaging(ctx)).flatMap(digest(_, gnirsSetup(calculator.gnirsImagingSetup)))
             case ObservingModeType.GmosSouthMos         =>
-              EitherT(streaming.selectOrGenerateGmosSouthMos(ctx)).flatMap(digest(_, spectroscopySetup(calculator.gmosSouthMosSetup)))
+              EitherT(streaming.selectOrGenerateGmosSouthMos(ctx)).flatMap(s => digest(s, spectroscopySetup(calculator.gmosSouthMosSetup), s.static.nodAndShuffle))
             case ObservingModeType.GnirsLongSlit        =>
               EitherT(streaming.selectOrGenerateGnirsSpectroscopy(ctx)).flatMap(digest(_, spectroscopySetup(gnirsSetup(calculator.gnirsLongSlitSetup))))
             case ObservingModeType.GnirsIfu             =>
