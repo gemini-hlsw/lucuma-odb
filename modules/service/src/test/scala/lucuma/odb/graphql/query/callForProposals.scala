@@ -140,17 +140,21 @@ class callForProposals extends OdbSuite:
   test("regular semester"):
     assertIO(getTitle(GeminiCallForProposalsType.RegularSemester), "2025A Regular Semester")
 
-  test("fast turnaround"):
-    val title = query(
+  private def getFastTurnaroundTitle(
+    semester:    String,
+    activeStart: String,
+    activeEnd:   String
+  ): IO[String] =
+    query(
       user = staff,
       query = s"""
         mutation {
           createCallForProposals(
             input: {
               SET: {
-                semester:    "2025A"
-                activeStart: "2025-08-01"
-                activeEnd:   "2025-08-31"
+                semester:    "$semester"
+                activeStart: "$activeStart"
+                activeEnd:   "$activeEnd"
                 gemini: {
                   type: FAST_TURNAROUND
                 }
@@ -163,14 +167,25 @@ class callForProposals extends OdbSuite:
           }
         }
       """
-    ).flatMap:
+    ).map:
       _.hcursor
        .downFields("createCallForProposals", "callForProposals", "title")
-       .as[String]
-       .leftMap(f => new RuntimeException(f.message))
-       .liftTo[IO]
+       .require[String]
 
-    assertIO(title, "2025 June Fast Turnaround")
+  test("fast turnaround"):
+    assertIO(getFastTurnaroundTitle("2025A", "2025-08-01", "2025-08-31"), "2025 June Fast Turnaround")
+
+  // The call is in the year before the semester.
+  test("fast turnaround - December call, active in February"):
+    assertIO(getFastTurnaroundTitle("2027A", "2027-02-01", "2027-04-30"), "2026 December Fast Turnaround")
+
+  // The active period starts in the year after the semester and the call.
+  test("fast turnaround - November call, active in January"):
+    assertIO(getFastTurnaroundTitle("2026B", "2027-01-01", "2027-03-31"), "2026 November Fast Turnaround")
+
+  // The B semester runs through January, so the call is in the year after the semester.
+  test("fast turnaround - January call, active in March"):
+    assertIO(getFastTurnaroundTitle("2026B", "2027-03-01", "2027-05-31"), "2027 January Fast Turnaround")
 
   test("system verification - no instruments"):
     assertIO(getTitle(GeminiCallForProposalsType.SystemVerification), "2025A System Verification")
