@@ -569,10 +569,8 @@ object GuideService {
         case _: igrins2.longslit.Config                       =>
           (Site.GN, ObservingModeType.Igrins2LongSlit, Igrins2CentralWavelength)
         case _: scorpio.longslit.Config                       =>
-          // No guide probe is defined for SCORPIO yet, so the wavelength is not used.
           (Site.GS, ObservingModeType.ScorpioLongSlit, ScorpioFilter.R.wavelength)
         case _: scorpio.imaging.Config                        =>
-          // No guide probe is defined for SCORPIO yet, so the wavelength is not used.
           (Site.GS, ObservingModeType.ScorpioImaging, ScorpioFilter.R.wavelength)
         case visitor.Config(mode, wavelength, _, _, _, _)        =>
           (mode.instrument.site, mode, wavelength)
@@ -707,6 +705,14 @@ object GuideService {
               AgsParams.GhostIfu(PortDisposition.Bottom).withPWFS2.some
             case (_: ghost.ifu.Config, GuideProbe.PWFS1, _)                                                     =>
               AgsParams.GhostIfu(PortDisposition.Bottom).withPWFS1.some
+            case (scorpio.longslit.Config(fpu = fpu), GuideProbe.PWFS2, _)                                     =>
+              AgsParams.ScorpioLongSlit(fpu, PortDisposition.Side).withPWFS2.some
+            case (scorpio.longslit.Config(fpu = fpu), GuideProbe.PWFS1, _)                                     =>
+              AgsParams.ScorpioLongSlit(fpu, PortDisposition.Side).withPWFS1.some
+            case (_: scorpio.imaging.Config, GuideProbe.PWFS2, _)                                               =>
+              AgsParams.ScorpioImaging(PortDisposition.Side).withPWFS2.some
+            case (_: scorpio.imaging.Config, GuideProbe.PWFS1, _)                                               =>
+              AgsParams.ScorpioImaging(PortDisposition.Side).withPWFS1.some
             case (c: visitor.Config, GuideProbe.PWFS2, _)                                                       =>
               AgsParams.Visitor(c.agsDiameter, c.scienceFovDiameter, PortDisposition.Bottom).withPWFS2.some
             case (c: visitor.Config, GuideProbe.PWFS1, _)                                                       =>
