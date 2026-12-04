@@ -182,10 +182,11 @@ object Routes {
 
       // Start a new session wih the same user, but a different role. On success we replace the
       // session cookie and return a new JWT.
-      case GET -> Root / "auth" / "v1" / "set-role" :? Role(Validated.Invalid(_)) =>
+      // TODO: GET is deprecated because this changes state. Remove it once clients use POST.
+      case (GET | POST) -> Root / "auth" / "v1" / "set-role" :? Role(Validated.Invalid(_)) =>
         BadRequest(InvalidRole)
 
-      case r@(GET -> Root / "auth" / "v1" / "set-role" :? Role(Validated.Valid(rid))) =>
+      case r@((GET | POST) -> Root / "auth" / "v1" / "set-role" :? Role(Validated.Valid(rid))) =>
         cookies.findSessionToken(r).flatMap {
           case None      => Forbidden("Not logged in.")
           case Some(tok) =>
