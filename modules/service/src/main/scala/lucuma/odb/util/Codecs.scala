@@ -1048,6 +1048,9 @@ trait Codecs extends CoreCodecs {
   val step_config_smart_gcal: Codec[StepConfig.SmartGcal] =
     smart_gcal_type.to[StepConfig.SmartGcal]
 
+  val use_electronic_offsetting: Codec[UseElectronicOffsetting] =
+    bool.imap(UseElectronicOffsetting(_))(_.value)
+
   val telescope_config: Codec[TelescopeConfig] =
     (offset *: guide_state *: offset_purpose).to[TelescopeConfig]
 

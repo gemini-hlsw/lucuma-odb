@@ -3,11 +3,9 @@
 
 package lucuma.odb.json
 
-import cats.syntax.either.*
 import eu.timepit.refined.types.numeric.PosInt
 import io.circe.Decoder
 import io.circe.Encoder
-import io.circe.HCursor
 import io.circe.Json
 import io.circe.refined.*
 import io.circe.syntax.*
@@ -16,7 +14,6 @@ import lucuma.core.enums.GmosAmpGain
 import lucuma.core.enums.GmosAmpReadMode
 import lucuma.core.enums.GmosCustomSlitWidth
 import lucuma.core.enums.GmosDtax
-import lucuma.core.enums.GmosEOffsetting
 import lucuma.core.enums.GmosGratingOrder
 import lucuma.core.enums.GmosNorthDetector
 import lucuma.core.enums.GmosNorthFilter
@@ -32,6 +29,7 @@ import lucuma.core.enums.GmosSouthStageMode
 import lucuma.core.enums.GmosXBinning
 import lucuma.core.enums.GmosYBinning
 import lucuma.core.enums.MosPreImaging
+import lucuma.core.enums.UseElectronicOffsetting
 import lucuma.core.math.Offset
 import lucuma.core.math.Wavelength
 import lucuma.core.model.Attachment
@@ -49,26 +47,16 @@ import lucuma.core.util.TimeSpan
 
 trait GmosCodec {
 
-  import offset.decoder.given
   import stepconfig.given
   import time.decoder.given
   import wavelength.decoder.given
 
-  // The schema has only the offset of each nod position so far (`posA`,
-  // `posB`), so a position read through it alone is taken to be a guided
-  // object position.  `telescopeConfigA` and `telescopeConfigB` carry the
-  // whole position.
   given Decoder[GmosNodAndShuffle] =
-    def position(c: HCursor, name: String, offsetName: String): Decoder.Result[TelescopeConfig] =
-      c.downField(name).as[Option[TelescopeConfig]].flatMap:
-        case Some(config) => config.asRight
-        case None         => c.downField(offsetName).as[Offset].map(o => TelescopeConfig.offset.replace(o)(TelescopeConfig.Default))
-
     Decoder.instance { c =>
       for {
-        a <- position(c, "telescopeConfigA", "posA")
-        b <- position(c, "telescopeConfigB", "posB")
-        e <- c.downField("eOffset").as[GmosEOffsetting]
+        a <- c.downField("telescopeConfigA").as[TelescopeConfig]
+        b <- c.downField("telescopeConfigB").as[TelescopeConfig]
+        e <- c.downField("useElectronicOffsetting").as[Boolean].map(UseElectronicOffsetting(_))
         o <- c.downField("shuffleOffset").as[PosInt]
         y <- c.downField("shuffleCycles").as[PosInt]
       } yield GmosNodAndShuffle(a, b, e, o, y)
@@ -77,13 +65,11 @@ trait GmosCodec {
   given (using Encoder[Offset]): Encoder[GmosNodAndShuffle] =
     Encoder.instance { c =>
       Json.obj(
-        "posA"             -> c.posA.offset.asJson,
-        "posB"             -> c.posB.offset.asJson,
-        "telescopeConfigA" -> c.posA.asJson,
-        "telescopeConfigB" -> c.posB.asJson,
-        "eOffset"          -> c.eOffset.asJson,
-        "shuffleOffset"    -> c.shuffleOffset.asJson,
-        "shuffleCycles"    -> c.shuffleCycles.asJson
+        "telescopeConfigA"        -> c.posA.asJson,
+        "telescopeConfigB"        -> c.posB.asJson,
+        "useElectronicOffsetting" -> c.useElectronicOffsetting.value.asJson,
+        "shuffleOffset"           -> c.shuffleOffset.asJson,
+        "shuffleCycles"           -> c.shuffleCycles.asJson
       )
     }
 

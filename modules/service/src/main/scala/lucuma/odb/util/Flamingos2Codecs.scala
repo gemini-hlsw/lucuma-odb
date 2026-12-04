@@ -25,7 +25,6 @@ import lucuma.core.model.sequence.flamingos2.Flamingos2FpuMask
 import lucuma.core.model.sequence.flamingos2.Flamingos2StaticConfig
 import lucuma.core.util.Enumerated
 import skunk.*
-import skunk.codec.boolean.bool
 import skunk.data.Arr
 import skunk.data.Type
 
@@ -74,7 +73,7 @@ trait Flamingos2Codecs:
   val flamingos_2_static: Codec[Flamingos2StaticConfig] =
     (
       Codecs.mos_pre_imaging *:
-      bool
+      Codecs.use_electronic_offsetting
     ).imap { case (m, e) => Flamingos2StaticConfig(m, e) } { f2 => (
       f2.mosPreImaging,
       f2.useElectronicOffsetting

@@ -12,6 +12,7 @@ import lucuma.core.enums.Flamingos2ReadoutMode
 import lucuma.core.enums.Flamingos2Reads
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.MosPreImaging
+import lucuma.core.enums.UseElectronicOffsetting
 import lucuma.core.model.sequence.flamingos2.Flamingos2StaticConfig
 import lucuma.odb.sequence.imaging.Variant
 import lucuma.odb.sequence.syntax.all.*
@@ -48,7 +49,7 @@ case class Config(
     explicitReadoutMode.getOrElse(defaultReadoutMode)
 
   def staticConfig: Flamingos2StaticConfig =
-    val base = Flamingos2StaticConfig(MosPreImaging.IsNotMosPreImaging, useElectronicOffsetting = false)
+    val base = Flamingos2StaticConfig(MosPreImaging.IsNotMosPreImaging, useElectronicOffsetting = UseElectronicOffsetting.False)
     variant.variantType match
       case ImagingVariantType.PreImaging => base.copy(mosPreImaging = MosPreImaging.IsMosPreImaging)
       case _                             => base

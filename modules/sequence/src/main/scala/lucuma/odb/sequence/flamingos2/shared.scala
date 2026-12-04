@@ -5,6 +5,7 @@ package lucuma.odb.sequence.flamingos2
 
 import lucuma.core.enums.Flamingos2ReadMode
 import lucuma.core.enums.MosPreImaging
+import lucuma.core.enums.UseElectronicOffsetting
 import lucuma.core.math.SignalToNoise
 import lucuma.core.model.sequence.flamingos2.Flamingos2StaticConfig
 import lucuma.core.syntax.timespan.*
@@ -34,5 +35,5 @@ def itcReadMode(time: IntegrationTime): Either[String, Flamingos2ReadMode] =
 val Static: Flamingos2StaticConfig =
   Flamingos2StaticConfig(
     mosPreImaging           = MosPreImaging.IsNotMosPreImaging,
-    useElectronicOffsetting = false
+    useElectronicOffsetting = UseElectronicOffsetting.False
   )

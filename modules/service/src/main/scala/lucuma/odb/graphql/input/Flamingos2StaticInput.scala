@@ -5,6 +5,7 @@ package lucuma.odb.graphql.input
 
 import cats.syntax.parallel.*
 import lucuma.core.enums.MosPreImaging
+import lucuma.core.enums.UseElectronicOffsetting
 import lucuma.core.model.sequence.flamingos2.Flamingos2StaticConfig
 import lucuma.odb.graphql.binding.*
 
@@ -20,5 +21,5 @@ object Flamingos2StaticInput:
           .parMapN: (preImage, eOffset) =>
             Flamingos2StaticConfig(
               preImage.getOrElse(MosPreImaging.IsNotMosPreImaging),
-              eOffset.getOrElse(false)
+              UseElectronicOffsetting(eOffset.getOrElse(false))
             )

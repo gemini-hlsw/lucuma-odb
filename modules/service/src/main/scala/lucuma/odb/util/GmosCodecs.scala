@@ -38,6 +38,7 @@ import lucuma.core.model.sequence.gmos.DynamicConfig
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gmos.GmosFpuMask
 import lucuma.core.model.sequence.gmos.GmosGratingConfig
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gmos.StaticConfig
 import lucuma.core.util.Enumerated
 import skunk.*
@@ -190,27 +191,45 @@ trait GmosCodecs {
      gmos_south_fpu_mask.opt
     ).to[DynamicConfig.GmosSouth]
 
-  val gmos_north_static: Codec[StaticConfig.GmosNorth] =
+  val gmos_nod_and_shuffle: Codec[GmosNodAndShuffle] =
+    (
+      Codecs.telescope_config          *:
+      Codecs.telescope_config          *:
+      Codecs.use_electronic_offsetting *:
+      Codecs.int4_pos                  *:
+      Codecs.int4_pos
+    ).to[GmosNodAndShuffle]
+
+  // The static table's own columns: nod & shuffle is in a table of its own.
+  val gmos_north_static_columns: Encoder[StaticConfig.GmosNorth] =
     (
       gmos_north_detector    *:
       Codecs.mos_pre_imaging *:
       gmos_north_stage_mode
-    ).imap { case (d, p, s) => StaticConfig.GmosNorth(s, d, p, None) } { g => (
-      g.detector,
-      g.mosPreImaging,
-      g.stageMode
-    )}
+    ).contramap(g => (g.detector, g.mosPreImaging, g.stageMode))
 
-  val gmos_south_static: Codec[StaticConfig.GmosSouth] =
+  val gmos_south_static_columns: Encoder[StaticConfig.GmosSouth] =
     (
       gmos_south_detector    *:
       Codecs.mos_pre_imaging *:
       gmos_south_stage_mode
-    ).imap { case (d, p, s) => StaticConfig.GmosSouth(s, d, p, None) } { g => (
-      g.detector,
-      g.mosPreImaging,
-      g.stageMode
-    )}
+    ).contramap(g => (g.detector, g.mosPreImaging, g.stageMode))
+
+  val gmos_north_static: Decoder[StaticConfig.GmosNorth] =
+    (
+      gmos_north_detector    *:
+      Codecs.mos_pre_imaging *:
+      gmos_north_stage_mode  *:
+      gmos_nod_and_shuffle.opt
+    ).map((d, p, s, n) => StaticConfig.GmosNorth(s, d, p, n))
+
+  val gmos_south_static: Decoder[StaticConfig.GmosSouth] =
+    (
+      gmos_south_detector    *:
+      Codecs.mos_pre_imaging *:
+      gmos_south_stage_mode  *:
+      gmos_nod_and_shuffle.opt
+    ).map((d, p, s, n) => StaticConfig.GmosSouth(s, d, p, n))
 
 }
 

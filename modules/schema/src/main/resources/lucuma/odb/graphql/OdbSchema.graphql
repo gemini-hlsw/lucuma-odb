@@ -2182,21 +2182,6 @@ enum GmosDtax {
 }
 
 """
-Electronic offsetting
-"""
-enum GmosEOffsetting {
-  """
-  GmosEOffsetting On
-  """
-  ON
-
-  """
-  GmosEOffsetting Off
-  """
-  OFF
-}
-
-"""
 GMOS grating order
 """
 enum GmosGratingOrder {
@@ -2216,29 +2201,35 @@ enum GmosGratingOrder {
   TWO
 }
 
+"""
+GMOS nod & shuffle configuration.  In each cycle the telescope nods between
+positions A and B while the detector shuffles the charge.
+"""
 type GmosNodAndShuffle {
   """
-  Offset position A
+  Nod position A: its offset, whether to guide there and whether it is on the
+  object or on sky.
   """
-  posA: Offset!
+  telescopeConfigA: TelescopeConfig!
 
   """
-  Offset position B
+  Nod position B, as for `telescopeConfigA`.
   """
-  posB: Offset!
+  telescopeConfigB: TelescopeConfig!
 
   """
-  Whether to use electronic offsetting
+  Whether to nod with electronic offsets (moving the guide point of the OIWFS)
+  rather than by moving its probe.
   """
-  eOffset: GmosEOffsetting!
+  useElectronicOffsetting: Boolean!
 
   """
-  Shuffle offset
+  Shuffle distance, in unbinned detector rows
   """
   shuffleOffset: Int!
 
   """
-  Shuffle cycles
+  Number of nod cycles in an exposure
   """
   shuffleCycles: Int!
 }
@@ -2258,9 +2249,9 @@ input GmosNodAndShuffleInput {
   posB: OffsetInput!
 
   """
-  Electronic offsetting
+  Whether to use electronic offsetting
   """
-  eOffset: GmosEOffsetting!
+  useElectronicOffsetting: Boolean!
 
   """
   Shuffle offset
@@ -2674,8 +2665,8 @@ type GmosNorthStatic {
   mosPreImaging: MosPreImaging!
 
   """
-  Nod-and-shuffle configuration.  This is currently not used and will always
-  return null.
+  Nod & shuffle configuration, null when the observation does not nod and
+  shuffle.
   """
   nodAndShuffle: GmosNodAndShuffle
 }
@@ -3611,9 +3602,8 @@ type GmosSouthStatic {
   mosPreImaging: MosPreImaging!
 
   """
-  #Nod-and-shuffle configuration
-  Nod-and-shuffle configuration.  This is currently not used and will always
-  return null.
+  Nod & shuffle configuration, null when the observation does not nod and
+  shuffle.
   """
   nodAndShuffle: GmosNodAndShuffle
 }
