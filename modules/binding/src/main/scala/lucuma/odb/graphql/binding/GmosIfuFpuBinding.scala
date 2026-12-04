@@ -9,5 +9,7 @@ import lucuma.core.enums.GmosSouthIfuFpu
 val GmosNorthIfuFpuBinding: Matcher[GmosNorthIfuFpu] =
   enumeratedBinding
 
+// Nothing generates a nod & shuffle sequence yet.
 val GmosSouthIfuFpuBinding: Matcher[GmosSouthIfuFpu] =
-  enumeratedBinding
+  enumeratedBinding[GmosSouthIfuFpu].emap: fpu =>
+    Either.cond(!fpu.isNodAndShuffle, fpu, s"The nod & shuffle IFU unit ${fpu.shortName} is not supported yet.")

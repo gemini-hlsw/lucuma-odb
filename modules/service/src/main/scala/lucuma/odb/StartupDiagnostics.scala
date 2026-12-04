@@ -170,16 +170,14 @@ object StartupDiagnostics:
           checkPostgresLookupTable(gmos_north_filter, "t_gmos_north_filter"),
           checkPostgresLookupTable(gmos_north_fpu, "t_gmos_north_fpu"),
           checkPostgresLookupTable(gmos_north_grating, "t_gmos_north_disperser"),
-          // Both IFU FPU enums are backed by the one shared table, so checking
-          // each also catches the two drifting apart.
-          checkPostgresLookupTable(gmos_north_ifu_fpu, "t_gmos_ifu_fpu"),
-          checkPostgresLookupTable(gmos_south_ifu_fpu, "t_gmos_ifu_fpu"),
+          checkPostgresLookupTable(gmos_north_ifu_fpu, "t_gmos_north_ifu_fpu"),
           checkPostgresLookupTable(gmos_north_stage_mode, "t_gmos_north_stage_mode"),
           checkPostgresLookupTable(gmos_roi, "t_gmos_roi"),
           checkPostgresLookupTable(gmos_south_detector, "t_gmos_south_detector"),
           checkPostgresLookupTable(gmos_south_filter, "t_gmos_south_filter"),
           checkPostgresLookupTable(gmos_south_fpu, "t_gmos_south_fpu"),
           checkPostgresLookupTable(gmos_south_grating, "t_gmos_south_disperser"),
+          checkPostgresLookupTable(gmos_south_ifu_fpu, "t_gmos_south_ifu_fpu"),
           checkPostgresLookupTable(gmos_south_stage_mode, "t_gmos_south_stage_mode"),
           checkPostgresLookupTable(gnirs_camera, "t_gnirs_camera"),
           checkPostgresLookupTable(gnirs_filter, "t_gnirs_filter"),

@@ -93,8 +93,6 @@ trait GmosCodecs {
   val gmos_north_grating: Codec[GmosNorthGrating] =
     enumerated(Type.varchar)
 
-  // Both sites offer the same two IFU apertures, so one lookup table backs both
-  // codecs; the Scala types stay per-site like every other GMOS enum.
   val gmos_north_ifu_fpu: Codec[GmosNorthIfuFpu] =
     enumerated(Type.varchar)
 

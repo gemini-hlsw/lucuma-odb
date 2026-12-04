@@ -278,3 +278,18 @@ class createObservation_GmosIfu extends OdbSuite:
           }
         }
       """.asRight)
+
+  test("the nod & shuffle IFU units are not accepted yet"):
+    val mode: String =
+      """
+        gmosSouthIfu: {
+          grating: B1200_G5321
+          fpu: NS_TWO_SLITS
+          centralWavelength: { nanometers: 500 }
+        }
+      """
+    for
+      pid    <- createProgramAs(pi)
+      tid    <- createTargetAs(pi, pid)
+      result <- create(pid, tid, mode).attempt
+    yield assert(result.left.exists(_.getMessage.contains("IFU-NS-2 is not supported yet")), result.toString)
