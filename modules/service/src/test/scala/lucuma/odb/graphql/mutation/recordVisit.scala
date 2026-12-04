@@ -8,6 +8,7 @@ import cats.data.NonEmptySet
 import cats.effect.IO
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.NonNegInt
+import eu.timepit.refined.types.numeric.PosInt
 import eu.timepit.refined.types.numeric.PosLong
 import io.circe.Json
 import io.circe.literal.*
@@ -37,20 +38,28 @@ import lucuma.core.enums.GnirsPrism
 import lucuma.core.enums.GnirsWellDepth
 import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.ObservingModeType
+import lucuma.core.enums.OffsetPurpose
+import lucuma.core.enums.StepGuideState
 import lucuma.core.enums.StepStage
+import lucuma.core.enums.UseElectronicOffsetting
+import lucuma.core.math.Angle
 import lucuma.core.math.BoundedInterval
+import lucuma.core.math.Offset
 import lucuma.core.math.Wavelength
 import lucuma.core.model.Observation
 import lucuma.core.model.ServiceUser
 import lucuma.core.model.User
 import lucuma.core.model.Visit
 import lucuma.core.model.sequence.StepConfig.Gcal
+import lucuma.core.model.sequence.TelescopeConfig
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gnirs.GnirsFpu
 import lucuma.core.util.CalculationState
 import lucuma.core.util.IdempotencyKey
 import lucuma.core.util.TimeSpan
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.StepExecutionState
+import lucuma.odb.sequence.gmos.InitialConfigs
 import lucuma.odb.service.Services
 import lucuma.odb.smartgcal.data.Flamingos2
 import lucuma.odb.smartgcal.data.Gmos
@@ -58,7 +67,10 @@ import lucuma.odb.smartgcal.data.Gnirs
 import lucuma.odb.smartgcal.data.Igrins2
 import lucuma.odb.smartgcal.data.SmartGcalValue
 import lucuma.odb.smartgcal.data.SmartGcalValue.LegacyInstrumentConfig
+import lucuma.odb.util.Codecs.observation_id
 import skunk.Session
+import skunk.codec.numeric.int8
+import skunk.implicits.*
 
 class recordVisit extends OdbSuite with query.GenerationTestSupport with ExecutionState:
 
@@ -258,6 +270,70 @@ class recordVisit extends OdbSuite with query.GenerationTestSupport with Executi
       }
       """.asRight
     )
+
+  private val nodAndShuffleCount: IO[Long] =
+    withSession(_.unique(sql"SELECT count(*) FROM t_gmos_nod_and_shuffle".query(int8)))
+
+  test("recordVisit - GMOS North nod & shuffle"):
+    val nodAndShuffle: GmosNodAndShuffle =
+      GmosNodAndShuffle(
+        TelescopeConfig(Offset.Zero, StepGuideState.Enabled, OffsetPurpose.Object),
+        TelescopeConfig(Offset(Offset.P.Zero, Offset.Q(Angle.fromMicroarcseconds(15_000_000L))), StepGuideState.Disabled, OffsetPurpose.Sky),
+        UseElectronicOffsetting.True,
+        PosInt.unsafeFrom(1392),
+        PosInt.unsafeFrom(10)
+      )
+
+    val expected: Json =
+      json"""
+        {
+          "stageMode": "FOLLOW_XY",
+          "nodAndShuffle": {
+            "telescopeConfigA": {
+              "offset": { "p": { "arcseconds": 0.000000 }, "q": { "arcseconds": 0.000000 } },
+              "guiding": "ENABLED",
+              "purpose": "OBJECT"
+            },
+            "telescopeConfigB": {
+              "offset": { "p": { "arcseconds": 0.000000 }, "q": { "arcseconds": 15.000000 } },
+              "guiding": "DISABLED",
+              "purpose": "SKY"
+            },
+            "useElectronicOffsetting": true,
+            "shuffleOffset": 1392,
+            "shuffleCycles": 10
+          }
+        }
+      """
+
+    val static: String =
+      """
+        stageMode
+        nodAndShuffle {
+          telescopeConfigA { offset { p { arcseconds } q { arcseconds } } guiding purpose }
+          telescopeConfigB { offset { p { arcseconds } q { arcseconds } } guiding purpose }
+          useElectronicOffsetting
+          shuffleOffset
+          shuffleCycles
+        }
+      """
+
+    for
+      pid <- createProgramAs(service)
+      tid <- createTargetWithProfileAs(service, pid)
+      oid <- createObservationAs(service, pid, ObservingModeType.GmosNorthLongSlit.some, tid)
+      _   <- withServices(service): services =>
+               services.transactionally:
+                 services.gmosSequenceService.insertGmosNorthStatic(oid, InitialConfigs.GmosNorthStatic.copy(nodAndShuffle = nodAndShuffle.some))
+      _   <- expect(
+               service,
+               s"""mutation { recordVisit(input: { observationId: "$oid" }) { visit { gmosNorth { $static } } } }""",
+               json"""{ "recordVisit": { "visit": { "gmosNorth": $expected } } }""".asRight
+             )
+      n0  <- nodAndShuffleCount
+      _   <- withSession(_.execute(sql"DELETE FROM t_gmos_north_static WHERE c_observation_id = $observation_id".command)(oid))
+      n1  <- nodAndShuffleCount
+    yield assertEquals((n0, n1), (1L, 0L))
 
   test("recordVisit - idempotencyKey"):
     val idm   = IdempotencyKey.FromString.getOption("7304956b-45ab-45b6-8db1-ae6f743b519c").get

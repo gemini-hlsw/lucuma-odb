@@ -4,9 +4,6 @@
 package lucuma.odb.graphql
 package mapping
 
-import grackle.syntax.*
-import io.circe.Json
-
 import table.GmosStaticTables
 
 trait GmosNorthStaticMapping[F[_]] extends GmosStaticTables[F]:
@@ -16,5 +13,5 @@ trait GmosNorthStaticMapping[F[_]] extends GmosStaticTables[F]:
       SqlField("detector",      GmosNorthStaticTable.Detector),
       SqlField("mosPreImaging", GmosNorthStaticTable.MosPreImaging),
       SqlField("stageMode",     GmosNorthStaticTable.StageMode),
-      CursorFieldJson("nodAndShuffle", _ => Json.Null.success, Nil)
+      SqlObject("nodAndShuffle", Join(GmosNorthStaticTable.NodAndShuffle, GmosNodAndShuffleTable.Id))
     )

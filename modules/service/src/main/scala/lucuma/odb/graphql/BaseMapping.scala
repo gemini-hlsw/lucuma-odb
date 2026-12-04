@@ -227,6 +227,7 @@ trait BaseMapping[F[_]]
   lazy val GmosCustomMaskType                      = schema.ref("GmosCustomMask")
   lazy val GmosCustomSlitWidthType                 = schema.ref("GmosCustomSlitWidth")
   lazy val GmosDtaxType                            = schema.ref("GmosDtax")
+  lazy val GmosNodAndShuffleType                   = schema.ref("GmosNodAndShuffle")
   lazy val GmosGratingOrderType                    = schema.ref("GmosGratingOrder")
   lazy val GmosIfuAcquisitionRoiType               = schema.ref("GmosIfuAcquisitionRoi")
   lazy val GmosLongSlitAcquisitionRoiType          = schema.ref("GmosLongSlitAcquisitionRoi")

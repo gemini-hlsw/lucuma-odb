@@ -252,6 +252,7 @@ object OdbMapping {
           with GmosLongSlitMapping[F]
           with GmosIfuMapping[F]
           with GmosMosMapping[F]
+          with GmosNodAndShuffleMapping[F]
           with GmosNorthStaticMapping[F]
           with GmosSouthStaticMapping[F]
           with GoaPropertiesMapping[F]
@@ -510,6 +511,7 @@ object OdbMapping {
                 GmosNorthImagingFilterMapping,
                 GmosNorthLongSlitAcquisitionMapping,
                 GmosNorthLongSlitMapping,
+                GmosNodAndShuffleMapping,
                 GmosNorthStaticMapping,
                 GmosSouthImagingFilterMapping,
                 GmosSouthLongSlitAcquisitionMapping,

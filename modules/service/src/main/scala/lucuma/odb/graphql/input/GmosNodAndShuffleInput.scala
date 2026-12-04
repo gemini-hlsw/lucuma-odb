@@ -5,6 +5,7 @@ package lucuma.odb.graphql
 package input
 
 import cats.syntax.parallel.*
+import lucuma.core.enums.UseElectronicOffsetting
 import lucuma.core.math.Offset
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
@@ -17,13 +18,13 @@ object GmosNodAndShuffleInput {
       case List(
         OffsetInput.Binding("posA", rPosA),
         OffsetInput.Binding("posB", rPosB),
-        GmosEOffsettingBinding("eOffset", rEOffset),
+        BooleanBinding("useElectronicOffsetting", rUseElectronicOffsetting),
         PosIntBinding("shuffleOffset", rShuffleOffset),
-        PosIntBinding("shuffleCycle", rShuffleCycles)
+        PosIntBinding("shuffleCycles", rShuffleCycles)
       ) =>
         // The input has only the offset of each nod position so far.
         def position(offset: Offset): TelescopeConfig =
           TelescopeConfig.offset.replace(offset)(TelescopeConfig.Default)
-        (rPosA.map(position), rPosB.map(position), rEOffset, rShuffleOffset, rShuffleCycles).parMapN(GmosNodAndShuffle(_, _, _, _, _))
+        (rPosA.map(position), rPosB.map(position), rUseElectronicOffsetting.map(UseElectronicOffsetting(_)), rShuffleOffset, rShuffleCycles).parMapN(GmosNodAndShuffle(_, _, _, _, _))
     }
 }

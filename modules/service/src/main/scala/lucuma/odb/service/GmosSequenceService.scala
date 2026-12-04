@@ -10,6 +10,7 @@ import cats.effect.Concurrent
 import cats.syntax.applicative.*
 import cats.syntax.eq.*
 import cats.syntax.flatMap.*
+import cats.syntax.foldable.*
 import cats.syntax.functor.*
 import cats.syntax.option.*
 import lucuma.core.enums.ImagingVariantType
@@ -18,6 +19,7 @@ import lucuma.core.enums.ObservingModeType
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.Step
 import lucuma.core.model.sequence.gmos.DynamicConfig
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gmos.StaticConfig
 import lucuma.odb.sequence.gmos.InitialConfigs
 import lucuma.odb.util.Codecs.*
@@ -92,6 +94,22 @@ object GmosSequenceService:
 
     new GmosSequenceService[F]:
 
+      // The nod & shuffle row is stored only when the static config is: an
+      // existing static config is left as it is.
+      private def insertStatic[A](
+        site:          String,
+        insert:        Query[(Observation.Id, A), Long],
+        observationId: Observation.Id,
+        static:        A,
+        nodAndShuffle: Option[GmosNodAndShuffle]
+      ): F[Option[Long]] =
+        session
+          .option(insert)(observationId, static)
+          .flatTap:
+            _.traverse_ : staticId =>
+              nodAndShuffle.traverse_ : ns =>
+                session.execute(Statements.insertNodAndShuffle(site))(ns, staticId)
+
       override def insertGmosNorthDynamic(
         stepId:  Step.Id,
         dynamic: DynamicConfig.GmosNorth
@@ -139,7 +157,7 @@ object GmosSequenceService:
         observationId: Observation.Id,
         static:        StaticConfig.GmosNorth
       )(using Transaction[F], Services.ServiceAccess): F[Option[Long]] =
-        session.option(Statements.InsertGmosNorthStatic)(observationId, static)
+        insertStatic("north", Statements.InsertGmosNorthStatic, observationId, static, static.nodAndShuffle)
 
       override def insertGmosSouthDynamic(
         stepId:  Step.Id,
@@ -188,7 +206,7 @@ object GmosSequenceService:
         observationId: Observation.Id,
         static:        StaticConfig.GmosSouth
       )(using Transaction[F], Services.ServiceAccess): F[Option[Long]] =
-        session.option(Statements.InsertGmosSouthStatic)(observationId, static)
+        insertStatic("south", Statements.InsertGmosSouthStatic, observationId, static, static.nodAndShuffle)
 
   object Statements:
 
@@ -254,12 +272,29 @@ object GmosSequenceService:
         "c_stage_mode"
       )
 
+    private val GmosNodAndShuffleColumns: List[String] =
+      List(
+        "c_a_offset_p",
+        "c_a_offset_q",
+        "c_a_guide_state",
+        "c_a_offset_purpose",
+        "c_b_offset_p",
+        "c_b_offset_q",
+        "c_b_guide_state",
+        "c_b_offset_purpose",
+        "c_use_electronic_offsetting",
+        "c_shuffle_offset",
+        "c_shuffle_cycles"
+      )
+
     def selectStatic[A](site: String, decoderA: Decoder[A]): Query[Observation.Id, A] =
       sql"""
         SELECT
-          #${encodeColumns(none, GmosStaticColumns)}
-        FROM t_gmos_#${site}_static
-        WHERE c_observation_id = $observation_id
+          #${encodeColumns("s".some, GmosStaticColumns)},
+          #${encodeColumns("n".some, GmosNodAndShuffleColumns)}
+        FROM t_gmos_#${site}_static s
+        LEFT JOIN t_gmos_nod_and_shuffle n ON n.c_gmos_nod_and_shuffle_id = s.c_nod_and_shuffle
+        WHERE s.c_observation_id = $observation_id
       """.query(decoderA)
 
     val SelectGmosNorthStatic: Query[Observation.Id, StaticConfig.GmosNorth] =
@@ -291,7 +326,22 @@ object GmosSequenceService:
       """.query(int8)
 
     val InsertGmosNorthStatic: Query[(Observation.Id, StaticConfig.GmosNorth), Long] =
-      insertStatic("north", gmos_north_static)
+      insertStatic("north", gmos_north_static_columns)
 
     val InsertGmosSouthStatic: Query[(Observation.Id, StaticConfig.GmosSouth), Long] =
-      insertStatic("south", gmos_south_static)
+      insertStatic("south", gmos_south_static_columns)
+
+    def insertNodAndShuffle(site: String): Command[(GmosNodAndShuffle, Long)] =
+      sql"""
+        WITH n AS (
+          INSERT INTO t_gmos_nod_and_shuffle (
+            #${encodeColumns(none, GmosNodAndShuffleColumns)}
+          ) VALUES (
+            $gmos_nod_and_shuffle
+          )
+          RETURNING c_gmos_nod_and_shuffle_id
+        )
+        UPDATE t_gmos_#${site}_static
+           SET c_nod_and_shuffle = (SELECT c_gmos_nod_and_shuffle_id FROM n)
+         WHERE c_static_id = $int8
+      """.command

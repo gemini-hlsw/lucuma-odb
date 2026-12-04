@@ -19,6 +19,7 @@ import lucuma.core.enums.Flamingos2ReadoutMode
 import lucuma.core.enums.Flamingos2Reads
 import lucuma.core.enums.Flamingos2WindowCover
 import lucuma.core.enums.MosPreImaging
+import lucuma.core.enums.UseElectronicOffsetting
 import lucuma.core.math.Wavelength
 import lucuma.core.model.Attachment
 import lucuma.core.model.Defined
@@ -37,13 +38,13 @@ trait Flamingos2Codec:
       for
         m <- c.downField("mosPreImaging").as[MosPreImaging]
         e <- c.downField("useElectronicOffsetting").as[Boolean]
-      yield Flamingos2StaticConfig(m, e)
+      yield Flamingos2StaticConfig(m, UseElectronicOffsetting(e))
 
   given Encoder[Flamingos2StaticConfig] =
     Encoder.instance[Flamingos2StaticConfig]: a =>
       Json.obj(
         "mosPreImaging"           -> a.mosPreImaging.asJson,
-        "useElectronicOffsetting" -> a.useElectronicOffsetting.asJson
+        "useElectronicOffsetting" -> a.useElectronicOffsetting.value.asJson
       )
 
   // This needs an explicit name because the default, given_Decoder_Custom
