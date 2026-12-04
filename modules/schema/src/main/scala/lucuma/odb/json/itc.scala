@@ -276,8 +276,10 @@ trait ItcCodec:
   // The GraphQL `Itc` union predates the acquisition/science split, so its output
   // JSON reassembles the two parts into the original fused shape.  There is no
   // corresponding Decoder: the composite is assembled from separate storage
-  // columns (see ItcService), never decoded from a single blob.  Imaging and
-  // GHOST encode straight from their science result (they have no acquisition).
+  // columns (see ItcService), never decoded from a single blob.  GMOS and
+  // Flamingos 2 imaging and GHOST encode straight from their science result (they
+  // have no acquisition).  GNIRS imaging has an acquisition sequence of its own, so
+  // its result is merged in as a nullable `acquisition`.
   // A spectroscopy science with an acquisition result is an `ItcSpectroscopy`
   // (acquisition merged in); one without is an `ItcScienceOnlySpectroscopy` (distinct
   // `itcType`).  A `Failed` acquisition is not represented here — the caller
@@ -303,6 +305,12 @@ trait ItcCodec:
               science.deepMerge(Json.obj("acquisition" -> times.asJson))
             case _                                  =>
               science.deepMerge(Json.obj("itcType" -> "SCIENCE_ONLY_SPECTROSCOPY".asJson))
+        case _: ItcScience.GnirsImaging =>
+          val acquisition: Json =
+            itc.acquisition match
+              case ItcAcquisition.Available(times, _) => times.asJson
+              case _                                  => Json.Null
+          science.deepMerge(Json.obj("acquisition" -> acquisition))
         case _                          =>
           science
 

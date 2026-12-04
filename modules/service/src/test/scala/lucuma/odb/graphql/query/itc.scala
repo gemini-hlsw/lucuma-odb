@@ -998,4 +998,52 @@ class itc extends OdbSuite with ObservingModeSetupOperations with MosMaskSupport
       _ <- expect(user = user, query = q(o), expected = expected.asRight)
     yield ()
 
+  test("GNIRS imaging: the acquisition ITC result is published"):
+    def q(oid: Observation.Id): String =
+      s"""
+        query {
+          observation(observationId: "$oid") {
+            itc {
+              itcType
+              ... on ItcGnirsImaging {
+                acquisition {
+                  selected {
+                    targetId
+                    frameCount
+                    signalToNoiseAt { total }
+                  }
+                }
+              }
+            }
+          }
+        }
+      """
+
+    // The fake imaging ITC reports no signal to noise, so only its presence and the
+    // target are checked here.
+    def expected(t: Target.Id): Json =
+      json"""
+        {
+          "observation": {
+            "itc": {
+              "itcType": "GNIRS_IMAGING",
+              "acquisition": {
+                "selected": {
+                  "targetId": $t,
+                  "frameCount": ${FakeItcResult.frameCount.value},
+                  "signalToNoiseAt": null
+                }
+              }
+            }
+          }
+        }
+      """
+
+    for
+      p <- createProgram
+      t <- createTargetWithProfileAs(user, p)
+      o <- createGnirsImagingObservationAs(user, p, t)
+      _ <- expect(user = user, query = q(o), expected = expected(t).asRight)
+    yield ()
+
 }
