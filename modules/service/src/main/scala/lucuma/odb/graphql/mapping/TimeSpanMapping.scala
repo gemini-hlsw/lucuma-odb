@@ -24,6 +24,7 @@ import lucuma.odb.graphql.table.ObservationView
 import lucuma.odb.graphql.table.ProgramView
 import lucuma.odb.graphql.table.ProposalView
 import lucuma.odb.graphql.table.ScorpioDynamicView
+import lucuma.odb.graphql.table.SemesterParametersView
 import lucuma.odb.graphql.table.StepRecordView
 import lucuma.odb.graphql.table.TacFeedbackTable
 import lucuma.odb.graphql.table.TimeChargeCorrectionTable
@@ -49,6 +50,7 @@ trait TimeSpanMapping[F[_]] extends AllocationTable[F]
                                with ProposalView[F]
                                with ObservationView[F]
                                with GroupView[F]
+                               with SemesterParametersView[F]
                                with StepRecordView[F]
                                with TacFeedbackTable[F]
                                with TimeChargeCorrectionTable[F]
@@ -63,6 +65,7 @@ trait TimeSpanMapping[F[_]] extends AllocationTable[F]
   lazy val TimeSpanMappings: List[TypeMapping] =
     List(
       timeSpanMappingAtPath(AllocationType / "duration",   AllocationTable.Duration)(AllocationTable.ProgramId, AllocationTable.Category, AllocationTable.ScienceBand),
+      timeSpanMappingAtPath(SemesterParametersType / "interruptOverhead", SemesterParametersView.InterruptOverhead)(SemesterParametersView.Semester),
       timeSpanMappingAtPath(ConditionsExpectationType / "timeframe", ChronConditionsEntryView.Intuition.Expectation.Timespan)(ChronConditionsEntryView.Intuition.Expectation.SyntheticId),
       timeSpanMappingAtPath(TacRecommendedTimeType / "time", TacRecommendedTimeTable.RecommendedTime)(TacRecommendedTimeTable.ProgramId, TacRecommendedTimeTable.Category, TacRecommendedTimeTable.ScienceBand),
       timeSpanMappingAtPath(ExchangeType / "totalRequestTime", ExchangeView.TotalRequestTime)(ExchangeView.TotalRequestTimeId),

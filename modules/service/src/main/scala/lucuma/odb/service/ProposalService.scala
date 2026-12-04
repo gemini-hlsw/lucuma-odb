@@ -26,10 +26,12 @@ import lucuma.core.enums.ProposalStatus
 import lucuma.core.enums.ProposalSubmissionError
 import lucuma.core.enums.ProposalSubmissionError.*
 import lucuma.core.enums.ScienceSubtype
+import lucuma.core.enums.Site
 import lucuma.core.enums.SubaruCallForProposalsType
 import lucuma.core.model.Access
 import lucuma.core.model.CallForProposals
 import lucuma.core.model.IntPercent
+import lucuma.core.model.Observation
 import lucuma.core.model.PartnerLink
 import lucuma.core.model.Program
 import lucuma.core.model.ProposalReference
@@ -53,6 +55,7 @@ import lucuma.odb.graphql.input.SetProposalStatusInput
 import lucuma.odb.graphql.input.UpdateProposalInput
 import lucuma.odb.logic.TimeEstimateCalculatorImplementation
 import lucuma.odb.sequence.util.CommitHash
+import lucuma.odb.syntax.instrument.*
 import lucuma.odb.syntax.scienceSubtype.*
 import lucuma.odb.util.Codecs.*
 import org.http4s.Uri
@@ -972,6 +975,39 @@ object ProposalService {
             case c         => OdbError.InvalidArgument(s"Could not delete proposal in ${input.programId}: $c".some).asFailure.pure[F]
           }
 
+      /**
+       * The most interrupts that `toos` can need in the given tree, one for each.
+       * A group that requires only some of its elements needs no more than the
+       * largest of them, as in the maximum time estimate.  The intervals of a group
+       * don't matter: a maximum of zero is treated as unset (see
+       * `GroupProgressEvaluator`), so it doesn't mean that its ToOs interrupt only
+       * once between them.
+       */
+      private def maxInterrupts(tree: GroupTree, toos: Set[Observation.Id]): Int =
+        tree match
+          case GroupTree.Leaf(oid) =>
+            if toos(oid) then 1 else 0
+          case p: GroupTree.Parent =>
+            val counts = p.children.map(maxInterrupts(_, toos))
+            p.minRequired.fold(counts.sum)(n => counts.sorted.takeRight(n.value.toInt).sum)
+
+      /**
+       * Records the most interrupts that an accepted program can need at each site,
+       * which is none if its ceiling rules out interrupting.  This is its default
+       * interrupt limit, as long as it has Band 1 time (see v_too_interrupt_limit).
+       * Each acceptance does this afresh, and none of them touches what staff have
+       * set.  A database trigger clears it when the proposal is no longer accepted.
+       */
+      private def recordAcceptedInterrupts(pid: Program.Id)(using Transaction[F]): F[Unit] =
+        for
+          toos  <- session.execute(Statements.InterruptingToos)(pid)
+          tree  <- groupService.selectGroups(pid)
+          count  = (s: Site) =>
+                     NonNegInt.unsafeFrom:
+                       maxInterrupts(tree, toos.collect { case (o, i) if i.site === s => o }.toSet)
+          _     <- session.execute(Statements.SetAcceptedInterrupts)(count(Site.GN), count(Site.GS), pid)
+        yield ()
+
       override def setProposalStatus(
         input: SetProposalStatusInput,
         commitHash: CommitHash,
@@ -1039,6 +1075,8 @@ object ProposalService {
                       // Acceptance gives the program its default ToO ceiling, unless
                       // staff have already set one.
                       _         <- ResultT.liftF(session.execute(Statements.DefaultTooActivationCeiling)(pid)).whenA(oldStatus =!= ProposalStatus.Accepted && newStatus === ProposalStatus.Accepted)
+                      // And its default interrupt limit, which depends on the ceiling.
+                      _         <- ResultT.liftF(recordAcceptedInterrupts(pid)).whenA(oldStatus =!= ProposalStatus.Accepted && newStatus === ProposalStatus.Accepted)
                     yield (info, newStatus)
                   // A failed `Result` is a value, not a raised error, so without this the status
                   // change would commit even when canonicalization failed, leaving the proposal
@@ -1491,6 +1529,31 @@ object ProposalService {
          WHERE x.c_program_id = p.c_program_id
            AND p.c_program_id = $program_id
            AND p.c_too_activation_ceiling IS NULL
+      """.command
+
+    // The program's interrupting ToOs, if its ceiling permits them.
+    val InterruptingToos: Query[Program.Id, (Observation.Id, Instrument)] =
+      sql"""
+        SELECT
+          o.c_observation_id,
+          o.c_instrument
+        FROM t_observation o
+        JOIN t_program p ON p.c_program_id = o.c_program_id
+        WHERE o.c_program_id = $program_id
+          AND o.c_existence = 'present'
+          AND o.c_workflow_user_state IS DISTINCT FROM 'inactive'
+          AND o.c_calibration_role IS NULL
+          AND o.c_instrument IS NOT NULL
+          AND o.c_too_activation = 'interrupting'
+          AND p.c_too_activation_ceiling = 'interrupting'
+      """.query(observation_id *: instrument)
+
+    val SetAcceptedInterrupts: Command[(NonNegInt, NonNegInt, Program.Id)] =
+      sql"""
+        UPDATE t_program
+           SET c_accepted_interrupts_gn = $int4_nonneg,
+               c_accepted_interrupts_gs = $int4_nonneg
+         WHERE c_program_id = $program_id
       """.command
 
     def updateProposalStatus(user: User, pid: Program.Id, status: ProposalStatus): AppliedFragment =

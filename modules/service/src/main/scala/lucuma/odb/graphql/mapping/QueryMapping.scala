@@ -111,6 +111,7 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       SqlObject("mosMasks"),
       SqlObject("programNotes"),
       SqlObject("programUsers"),
+      SqlObject("semesterParameters"),
       SqlObject("spectroscopyConfigOptions"),
       SqlObject("imagingConfigOptions"),
       SqlObject("target"),
@@ -146,6 +147,7 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       ProgramNotes,
       MosMasks,
       ProgramUsers,
+      SemesterParameters,
       SpectroscopyConfigOptions,
       Target,
       TargetGroup,
@@ -986,6 +988,14 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
           }
     }
   }
+
+  private lazy val SemesterParameters: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
+    case (QueryType, "semesterParameters", List(
+      SemesterBinding("semester", rSemester)
+    )) =>
+      Elab.transformChild: child =>
+        rSemester.map: semester =>
+          Unique(Filter(Predicates.semesterParameters.semester.eql(semester), child))
 
   private lazy val SpectroscopyConfigOptions: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] = {
     val WhereOptions = WhereSpectroscopyConfigOption.binding(Path.from(SpectroscopyConfigOptionType))
