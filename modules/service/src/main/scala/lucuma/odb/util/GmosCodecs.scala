@@ -215,31 +215,21 @@ trait GmosCodecs {
       gmos_south_stage_mode
     ).contramap(g => (g.detector, g.mosPreImaging, g.stageMode))
 
-  val gmos_north_static: Codec[StaticConfig.GmosNorth] =
+  val gmos_north_static: Decoder[StaticConfig.GmosNorth] =
     (
       gmos_north_detector    *:
       Codecs.mos_pre_imaging *:
       gmos_north_stage_mode  *:
       gmos_nod_and_shuffle.opt
-    ).imap { case (d, p, s, n) => StaticConfig.GmosNorth(s, d, p, n) } { g => (
-      g.detector,
-      g.mosPreImaging,
-      g.stageMode,
-      g.nodAndShuffle
-    )}
+    ).map((d, p, s, n) => StaticConfig.GmosNorth(s, d, p, n))
 
-  val gmos_south_static: Codec[StaticConfig.GmosSouth] =
+  val gmos_south_static: Decoder[StaticConfig.GmosSouth] =
     (
       gmos_south_detector    *:
       Codecs.mos_pre_imaging *:
       gmos_south_stage_mode  *:
       gmos_nod_and_shuffle.opt
-    ).imap { case (d, p, s, n) => StaticConfig.GmosSouth(s, d, p, n) } { g => (
-      g.detector,
-      g.mosPreImaging,
-      g.stageMode,
-      g.nodAndShuffle
-    )}
+    ).map((d, p, s, n) => StaticConfig.GmosSouth(s, d, p, n))
 
 }
 

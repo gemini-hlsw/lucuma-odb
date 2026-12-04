@@ -322,6 +322,7 @@ class recordVisit extends OdbSuite with query.GenerationTestSupport with Executi
       pid <- createProgramAs(service)
       tid <- createTargetWithProfileAs(service, pid)
       oid <- createObservationAs(service, pid, ObservingModeType.GmosNorthLongSlit.some, tid)
+      n   <- nodAndShuffleCount
       _   <- withServices(service): services =>
                services.transactionally:
                  services.gmosSequenceService.insertGmosNorthStatic(oid, InitialConfigs.GmosNorthStatic.copy(nodAndShuffle = nodAndShuffle.some))
@@ -333,7 +334,7 @@ class recordVisit extends OdbSuite with query.GenerationTestSupport with Executi
       n0  <- nodAndShuffleCount
       _   <- withSession(_.execute(sql"DELETE FROM t_gmos_north_static WHERE c_observation_id = $observation_id".command)(oid))
       n1  <- nodAndShuffleCount
-    yield assertEquals((n0, n1), (1L, 0L))
+    yield assertEquals((n0 - n, n1 - n), (1L, 0L))
 
   test("recordVisit - idempotencyKey"):
     val idm   = IdempotencyKey.FromString.getOption("7304956b-45ab-45b6-8db1-ae6f743b519c").get
