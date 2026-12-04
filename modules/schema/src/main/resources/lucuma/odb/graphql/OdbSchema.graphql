@@ -8533,56 +8533,6 @@ type Angle {
   dms: String!
 }
 
-type AsterismGroup {
-  program: Program!
-
-  """
-  Observations associated with the common value
-  """
-  observations(
-    """
-    Set to true to include deleted values
-    """
-    includeDeleted: Boolean! = false
-
-    """
-    Starts the result set at (or after if not existent) the given observation id. The id is unique.
-    """
-    OFFSET: ObservationId @deprecated(reason: "Use `OFFSET_AT` instead.")
-
-    "Starts the result set at the given observation id, or at the next one if it does not exist."
-    OFFSET_AT: ObservationId
-
-    "Starts the result set after the given observation id."
-    OFFSET_AFTER: ObservationId
-
-    """
-    Limits the result to at most this number of matches (but never more than 1000).
-    """
-    LIMIT: NonNegInt
-  ): ObservationSelectResult!
-
-  """
-  Commonly held value across the observations
-  """
-  asterism: [Target!]!
-}
-
-"""
-The matching asterismGroup results, limited to a maximum of 1000 entries.
-"""
-type AsterismGroupSelectResult {
-  """
-  Matching asterismGroups up to the return size limit of 1000
-  """
-  matches: [AsterismGroup!]!
-
-  """
-  `true` when there were additional matches that were not returned.
-  """
-  hasMore: Boolean!
-}
-
 """
 AttachmentId id formatted as `a-[1-9a-f][0-9a-f]*`
 """
@@ -9496,59 +9446,6 @@ type ConstraintSet {
   Either air mass range or elevation range
   """
   elevationRange: ElevationRange!
-}
-
-type ConstraintSetGroup {
-  """
-  Observations associated with the common value
-  """
-  observations(
-    """
-    Set to true to include deleted values
-    """
-    includeDeleted: Boolean! = false
-
-    """
-    Starts the result set at (or after if not existent) the given observation id. The id is unique.
-    """
-    OFFSET: ObservationId @deprecated(reason: "Use `OFFSET_AT` instead.")
-
-    "Starts the result set at the given observation id, or at the next one if it does not exist."
-    OFFSET_AT: ObservationId
-
-    "Starts the result set after the given observation id."
-    OFFSET_AFTER: ObservationId
-
-    """
-    Limits the result to at most this number of matches (but never more than 1000).
-    """
-    LIMIT: NonNegInt
-  ): ObservationSelectResult!
-
-  """
-  Commonly held value across the observations
-  """
-  constraintSet: ConstraintSet!
-
-  """
-  Link back to program.
-  """
-  program: Program!
-}
-
-"""
-The matching constraintSetGroup results, limited to a maximum of 1000 entries.
-"""
-type ConstraintSetGroupSelectResult {
-  """
-  Matching constraintSetGroups up to the return size limit of 1000
-  """
-  matches: [ConstraintSetGroup!]!
-
-  """
-  `true` when there were additional matches that were not returned.
-  """
-  hasMore: Boolean!
 }
 
 """
@@ -20678,38 +20575,6 @@ type Query {
   # ): [Target!]!
 
   """
-  Observations grouped by commonly held science asterisms. Identify the program
-  by specifying only one of programId, programReference, or proposalReference.
-  If more than one is provided, all must match.  If none are set, nothing will
-  match.
-  """
-  asterismGroup(
-    "Program ID"
-    programId: ProgramId
-
-    "Proposal Reference"
-    proposalReference: ProposalReferenceLabel
-
-    "Program reference"
-    programReference: ProgramReferenceLabel
-
-    """
-    Filters the selection of observations.
-    """
-    WHERE: WhereObservation
-
-    """
-    Limits the result to at most this number of matches (but never more than 1000).
-    """
-    LIMIT: NonNegInt
-
-    """
-    Set to true to include deleted values
-    """
-    includeDeleted: Boolean! = false
-  ): AsterismGroupSelectResult!
-
-  """
   Select a single Call for Proposals by id.
   """
   callForProposals(callForProposalsId: CallForProposalsId!): CallForProposals
@@ -20736,38 +20601,6 @@ type Query {
     "Set to true to include deleted values"
     includeDeleted: Boolean! = false
   ): CallsForProposalsSelectResult!
-
-  """
-  Observations grouped by commonly held constraints. Identify the program by
-  specifying only one of programId, programReference, or proposalReference.  If
-  more than one is provided, all must match.  If none are set, nothing will
-  match.
-  """
-  constraintSetGroup(
-    "Program ID"
-    programId: ProgramId
-
-    "Proposal Reference"
-    proposalReference: ProposalReferenceLabel
-
-    "Program reference"
-    programReference: ProgramReferenceLabel
-
-    """
-    Filters the selection of observations.
-    """
-    WHERE: WhereObservation
-
-    """
-    Limits the result to at most this number of matches (but never more than 1000).
-    """
-    LIMIT: NonNegInt
-
-    """
-    Set to true to include deleted values
-    """
-    includeDeleted: Boolean! = false
-  ): ConstraintSetGroupSelectResult!
 
   """
   Returns the dataset with the given id or reference, if any.  Identify the
@@ -20990,38 +20823,6 @@ type Query {
     """
     LIMIT: NonNegInt
   ): ConfigurationRequestSelectResult!
-
-  """
-  Observations grouped by commonly held observing modes. Identify the program by
-  specifying only one of programId, programReference, or proposalReference.  If
-  more than one is provided, all must match.  If none are set, nothing will
-  match.
-  """
-  observingModeGroup(
-    "Program ID"
-    programId: ProgramId
-
-    "Proposal Reference"
-    proposalReference: ProposalReferenceLabel
-
-    "Program reference"
-    programReference: ProgramReferenceLabel
-
-    """
-    Filters the selection of observations.
-    """
-    WHERE: WhereObservation
-
-    """
-    Limits the result to at most this number of matches (but never more than 1000).
-    """
-    LIMIT: NonNegInt
-
-    """
-    Set to true to include deleted values
-    """
-    includeDeleted: Boolean! = false
-  ): ObservingModeGroupSelectResult!
 
   """
   Returns the program with the given id or reference, if any. Identify the
@@ -21271,38 +21072,6 @@ type Query {
   ): Target
 
   """
-  Observations grouped by commonly held targets. Identify the program by
-  specifying only one of programId, programReference, or proposalReference. If
-  more than one is provided, all must match.  If none are set, nothing will
-  match.
-  """
-  targetGroup(
-    "Program ID"
-    programId: ProgramId
-
-    "Proposal Reference"
-    proposalReference: ProposalReferenceLabel
-
-    "Program Reference"
-    programReference: ProgramReferenceLabel
-
-    """
-    Filters the selection of observations.
-    """
-    WHERE: WhereObservation
-
-    """
-    Limits the result to at most this number of matches (but never more than 1000).
-    """
-    LIMIT: NonNegInt
-
-    """
-    Set to true to include deleted values
-    """
-    includeDeleted: Boolean! = false
-  ): TargetGroupSelectResult!
-
-  """
   Selects the first `LIMIT` matching targets based on the provided `WHERE` parameter, if any.
   """
   targets(
@@ -21494,59 +21263,6 @@ type ObservingMode {
 
   visitor: Visitor
 
-}
-
-type ObservingModeGroup {
-  """
-  Observations associated with the common value
-  """
-  observations(
-    """
-    Set to true to include deleted values
-    """
-    includeDeleted: Boolean! = false
-
-    """
-    Starts the result set at (or after if not existent) the given observation id. The id is unique.
-    """
-    OFFSET: ObservationId @deprecated(reason: "Use `OFFSET_AT` instead.")
-
-    "Starts the result set at the given observation id, or at the next one if it does not exist."
-    OFFSET_AT: ObservationId
-
-    "Starts the result set after the given observation id."
-    OFFSET_AFTER: ObservationId
-
-    """
-    Limits the result to at most this number of matches (but never more than 1000).
-    """
-    LIMIT: NonNegInt
-  ): ObservationSelectResult!
-
-  """
-  Commonly held value across the observations
-  """
-  observingMode: ObservingMode!
-
-  """
-  Link back to program.
-  """
-  program: Program!
-}
-
-"""
-The matching ObservingModeGroup results, limited to a maximum of 1000 entries.
-"""
-type ObservingModeGroupSelectResult {
-  """
-  Matching ObservingModeGroups up to the return size limit of 1000
-  """
-  matches: [ObservingModeGroup!]!
-
-  """
-  `true` when there were additional matches that were not returned.
-  """
-  hasMore: Boolean!
 }
 
 """
@@ -23901,59 +23617,6 @@ type TargetEnvironment {
   the observation does not observe behind Altair.
   """
   altair: Altair
-}
-
-type TargetGroup {
-  """
-  Observations associated with the common value
-  """
-  observations(
-    """
-    Set to true to include deleted values
-    """
-    includeDeleted: Boolean! = false
-
-    """
-    Starts the result set at (or after if not existent) the given observation id. The id is unique.
-    """
-    OFFSET: ObservationId @deprecated(reason: "Use `OFFSET_AT` instead.")
-
-    "Starts the result set at the given observation id, or at the next one if it does not exist."
-    OFFSET_AT: ObservationId
-
-    "Starts the result set after the given observation id."
-    OFFSET_AFTER: ObservationId
-
-    """
-    Limits the result to at most this number of matches (but never more than 1000).
-    """
-    LIMIT: NonNegInt
-  ): ObservationSelectResult!
-
-  """
-  Commonly held value across the observations
-  """
-  target: Target!
-
-  """
-  Link back to program.
-  """
-  program: Program!
-}
-
-"""
-The matching targetGroup results, limited to a maximum of 1000 entries.
-"""
-type TargetGroupSelectResult {
-  """
-  Matching targetGroups up to the return size limit of 1000
-  """
-  matches: [TargetGroup!]!
-
-  """
-  `true` when there were additional matches that were not returned.
-  """
-  hasMore: Boolean!
 }
 
 """

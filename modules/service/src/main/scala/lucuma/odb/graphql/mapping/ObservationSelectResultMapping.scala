@@ -6,23 +6,14 @@ package lucuma.odb.graphql.mapping
 import lucuma.odb.graphql.table.*
 
 trait ObservationSelectResultMapping[F[_]]
-  extends ConstraintSetGroupView[F]
-     with ObservationView[F]
+  extends ObservationView[F]
      with ProgramView[F]
-     with TargetView[F]
-     with AsterismTargetTable[F]
-     with AsterismGroupView[F]
-     with ObservingModeGroupView[F]
      with ResultMapping[F] {
 
   lazy val ObservationSelectResultMappings: List[TypeMapping] =
     List(
       topLevelSelectResultMappingAtPath(QueryType / "observations"),
       nestedSelectResultMappingAtPath(ProgramType / "observations", ProgramView.Id, Join(ProgramView.Id, ObservationView.ProgramId)),
-      nestedSelectResultMappingAtPath(ConstraintSetGroupType / "observations", ConstraintSetGroupView.ConstraintSetKey, Join(ConstraintSetGroupView.ConstraintSetKey, ObservationView.ConstraintSet.Key)),
-      nestedSelectResultMappingAtPath(ObservingModeGroupType / "observations", ObservingModeGroupView.ObservingModeKey, Join(ObservingModeGroupView.ObservingModeKey, ObservationView.ObservingMode.Key)),
-      nestedSelectResultMappingAtPath(TargetGroupType / "observations", TargetView.TargetId, Join(TargetView.TargetId, AsterismTargetTable.TargetId), Join(AsterismTargetTable.ObservationId, ObservationView.Id)),
-      nestedSelectResultMappingAtPath(AsterismGroupType / "observations", AsterismGroupView.AsterismGroup, Join(AsterismGroupView.AsterismGroup, ObservationView.AsterismGroup)),
     )
 
 }
