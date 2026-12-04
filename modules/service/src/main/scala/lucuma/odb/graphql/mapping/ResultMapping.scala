@@ -93,22 +93,21 @@ trait ResultMapping[F[_]] extends BaseMapping[F] {
     val bogus = col("<bogus root column>", int8)
   }
 
-  private def resultMapping(tpe: NamedType, collectionField: String, parentKeyColumn: ColumnRef, joins: Join*): ObjectMapping =
-    ObjectMapping(tpe)(
+  private def resultFields(collectionField: String, parentKeyColumn: ColumnRef, joins: Join*): List[FieldMapping] =
+    List(
       SqlObject(collectionField, joins*),
       CursorField("hasMore", ResultMapping.hasMore(collectionField)),
       SqlField("<key>", parentKeyColumn, key = (parentKeyColumn ne root.bogus), hidden = true)
     )
+
+  private def resultMapping(tpe: NamedType, collectionField: String, parentKeyColumn: ColumnRef, joins: Join*): ObjectMapping =
+    ObjectMapping(tpe)(resultFields(collectionField, parentKeyColumn, joins*)*)
 
   private def resultMappingAtPath(path: Path, collectionField: String, parentKeyColumn: ColumnRef, joins: Join*): ObjectMapping =
-    ObjectMapping(path)(
-      SqlObject(collectionField, joins*),
-      CursorField("hasMore", ResultMapping.hasMore(collectionField)),
-      SqlField("<key>", parentKeyColumn, key = (parentKeyColumn ne root.bogus), hidden = true)
-    )
+    ObjectMapping(path)(resultFields(collectionField, parentKeyColumn, joins*)*)
 
-  def topLevelSelectResultMapping(tpe: NamedType): ObjectMapping =
-    resultMapping(tpe, "matches", root.bogus)
+  def topLevelSelectResultMapping(tpe: NamedType, additionalFields: FieldMapping*): ObjectMapping =
+    ObjectMapping(tpe)((resultFields("matches", root.bogus) ++ additionalFields)*)
 
   def nestedSelectResultMapping(tpe: NamedType, parentKeyColumn: ColumnRef, joins: Join*): ObjectMapping =
     resultMapping(tpe, "matches", parentKeyColumn, joins*)

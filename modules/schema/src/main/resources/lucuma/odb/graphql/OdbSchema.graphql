@@ -21160,6 +21160,49 @@ type Query {
   ): TooTriggerChronicleEntrySelectResult!
 
   """
+  Night time at a site that isn't charged to any program: between visits, before
+  the first visit of a night, after the last one, and time in visits that was
+  discounted or spent on steps that aren't charged.  Only staff may ask.
+
+  Only time between nautical dusk and dawn counts, and only visits that can be
+  charged.  A daytime calibration taken at night, for example, is part of the gap
+  between the visits around it.
+
+  While a night is in progress, time is left out until it is known what it was.
+  For example, the time since the last visit is missing until either another
+  visit starts, which makes it a gap, or dawn arrives, which makes it the end of
+  the night.  Likewise, a visit without datasets isn't reported as `NO_DATA`
+  until a later visit starts or dawn arrives, since it may still produce some.
+
+  If the last visit is still going on at dawn, the end of the night and the
+  visit's unattributed time are reported as they stand then.  They may change, or
+  go away, until the visit is over.
+
+  Unattributed time comes from time accounting, which is updated in the
+  background, so it can lag a change in QA state by a few seconds.
+
+  Reporting starts at each site with the night of its first visit.
+  """
+  unchargedTimes(
+    site: Site!
+
+    "The first night, named by the local date on which it ends (see `ObservingNight`)."
+    firstNight: Date!
+
+    "The last night, which is included.  May not be before `firstNight`."
+    lastNight: Date!
+
+    "Filters the matches, and so the totals."
+    WHERE: WhereUnchargedTime
+
+    """
+    Limits the result to at most this number of matches (but never more than
+    1000).  Doesn't affect the totals.
+    """
+    LIMIT: NonNegInt
+  ): UnchargedTimeSelectResult!
+
+  """
   Selects the first `LIMIT` matching program users based on the provided `WHERE`
   parameter, if any.
   """
@@ -24244,6 +24287,152 @@ enum TooActivation {
   INTERRUPTING
 }
 
+"""
+Night time at a site that isn't charged to any program.
+"""
+interface UnchargedTime {
+  category: UnchargedTimeCategory!
+
+  "The night it belongs to."
+  night: ObservingNight!
+
+  "When it was.  Never overlaps any other uncharged time at the site."
+  interval: TimestampInterval!
+}
+
+"""
+Time between the end of one visit's charge and the start of the next visit.  A
+visit made with a visitor instrument is charged until the next one starts, so it
+is never followed by a gap.
+"""
+type UnchargedGap implements UnchargedTime {
+  category: UnchargedTimeCategory!
+
+  "The night it belongs to."
+  night: ObservingNight!
+
+  "When it was.  Never overlaps any other uncharged time at the site."
+  interval: TimestampInterval!
+
+  "The last event of the visit before the gap."
+  precedingEvent: ExecutionEvent!
+
+  "The first event of the visit after the gap."
+  followingEvent: ExecutionEvent!
+}
+
+"""
+Time between nautical dusk and the start of the first visit.
+"""
+type UnchargedStartOfNight implements UnchargedTime {
+  category: UnchargedTimeCategory!
+
+  "The night it belongs to."
+  night: ObservingNight!
+
+  "When it was.  Never overlaps any other uncharged time at the site."
+  interval: TimestampInterval!
+
+  "The first event of the first visit."
+  followingEvent: ExecutionEvent!
+}
+
+"""
+Time between the end of the last visit's charge and nautical dawn.
+"""
+type UnchargedEndOfNight implements UnchargedTime {
+  category: UnchargedTimeCategory!
+
+  "The night it belongs to."
+  night: ObservingNight!
+
+  "When it was.  Never overlaps any other uncharged time at the site."
+  interval: TimestampInterval!
+
+  "The last event of the last visit."
+  precedingEvent: ExecutionEvent!
+}
+
+"""
+Time in a visit that was discounted or spent on steps that aren't charged, or a
+whole night without visits.
+"""
+type UnattributedTime implements UnchargedTime {
+  category: UnchargedTimeCategory!
+
+  "The night it belongs to."
+  night: ObservingNight!
+
+  "When it was.  Never overlaps any other uncharged time at the site."
+  interval: TimestampInterval!
+
+  reason: UnattributedTimeReason!
+
+  "The visit, unless the reason is `NO_VISITS`."
+  visit: Visit
+}
+
+"""
+Why time is unattributed.
+"""
+enum UnattributedTimeReason {
+  "The visit produced no datasets."
+  NO_DATA
+
+  "Datasets in the visit failed QA."
+  FAILED_QA
+
+  """
+  Steps in the visit aren't charged, because their observe class is `DAY_CAL`.
+  """
+  NON_CHARGED
+
+  "There were no visits that night."
+  NO_VISITS
+}
+
+"""
+The kinds of night time that aren't charged to any program.
+"""
+enum UnchargedTimeCategory {
+  "Between visits."
+  GAP
+
+  "Before the first visit."
+  START_OF_NIGHT
+
+  "After the last visit."
+  END_OF_NIGHT
+
+  "In a visit but discounted or spent on steps that aren't charged, or in a night without visits."
+  UNATTRIBUTED
+}
+
+"""
+The matching uncharged time entries, up to `LIMIT` or the maximum of 1000, and
+the totals of every match.
+"""
+type UnchargedTimeSelectResult {
+  "Totals of everything that matches `WHERE`, including any matches beyond `LIMIT`."
+  totals: UnchargedTimeTotals!
+
+  "Matching uncharged time entries, in time order, up to `LIMIT` or the maximum of 1000."
+  matches: [UnchargedTime!]!
+
+  "`true` when there were additional matches that were not returned."
+  hasMore: Boolean!
+}
+
+"""
+The total of each category of uncharged time.
+"""
+type UnchargedTimeTotals {
+  gap: TimeSpan!
+  startOfNight: TimeSpan!
+  endOfNight: TimeSpan!
+  unattributed: TimeSpan!
+}
+
 input UnlinkUserInput {
   "The program user to unlink the user from."
   programUserId: ProgramUserId!
@@ -25328,6 +25517,24 @@ input WhereEqTooActivation {
   Matches if the property value is none of the supplied values.
   """
   NIN: [TooActivation!]
+}
+
+"""
+Filters on equality (or not) of the category and the supplied criteria.  All
+supplied criteria must match, but usually only one is selected.
+"""
+input WhereEqUnchargedTimeCategory {
+  "Matches if the category is exactly the supplied value."
+  EQ: UnchargedTimeCategory
+
+  "Matches if the category is not the supplied value."
+  NEQ: UnchargedTimeCategory
+
+  "Matches if the category is any of the supplied options."
+  IN: [UnchargedTimeCategory!]
+
+  "Matches if the category is none of the supplied values."
+  NIN: [UnchargedTimeCategory!]
 }
 
 """
@@ -26814,6 +27021,36 @@ input WhereOptionOrderPosShort {
 }
 
 """
+Filters on equality or order comparisons of a time span property.  All supplied
+criteria must match, but usually only one is selected.
+"""
+input WhereOrderTimeSpan {
+  "Matches if the time span is exactly the supplied value."
+  EQ: TimeSpanInput
+
+  "Matches if the time span is not the supplied value."
+  NEQ: TimeSpanInput
+
+  "Matches if the time span is any of the supplied options."
+  IN: [TimeSpanInput!]
+
+  "Matches if the time span is none of the supplied values."
+  NIN: [TimeSpanInput!]
+
+  "Matches if the time span is longer than (>) the supplied value."
+  GT: TimeSpanInput
+
+  "Matches if the time span is shorter than (<) the supplied value."
+  LT: TimeSpanInput
+
+  "Matches if the time span is longer than or equal to (>=) the supplied value."
+  GTE: TimeSpanInput
+
+  "Matches if the time span is shorter than or equal to (<=) the supplied value."
+  LTE: TimeSpanInput
+}
+
+"""
 Filters on equality or order comparisons of an optional time span property.  All
 supplied criteria must match, but usually only one is selected.
 """
@@ -28251,6 +28488,17 @@ input WhereTarget {
   Matches the calibration role.
   """
   calibrationRole: WhereOptionEqCalibrationRole
+}
+
+"""
+Uncharged time filter options.  All specified items must match.
+"""
+input WhereUnchargedTime {
+  "Matches the category."
+  category: WhereEqUnchargedTimeCategory
+
+  "Matches the length of the interval."
+  duration: WhereOrderTimeSpan
 }
 
 """
