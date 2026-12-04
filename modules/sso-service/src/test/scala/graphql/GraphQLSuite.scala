@@ -86,12 +86,12 @@ trait GraphQLSuite { this: SsoSuite & Fixture =>
             case Some(rr: RoleRequest) => 
               for
                 rid    <- db.use(_.canonicalizeRole(user1, rr))
-                tok2   <- sso.get(setRole(rid))(CookieReader[IO].getSessionToken)
+                tok2   <- sso.run(Request[IO](method = Method.POST, uri = setRole(rid))).use(CookieReader[IO].getSessionToken)
                 user2  <- db.use(_.getStandardUserFromToken(tok2))
               yield user2
             case Some(rid: StandardRole.Id) => 
               for
-                tok2   <- sso.get(setRole(rid))(CookieReader[IO].getSessionToken)
+                tok2   <- sso.run(Request[IO](method = Method.POST, uri = setRole(rid))).use(CookieReader[IO].getSessionToken)
                 user2  <- db.use(_.getStandardUserFromToken(tok2))
               yield user2
         result <- run(user2, query(user2), sso)
@@ -152,4 +152,3 @@ trait GraphQLSuite { this: SsoSuite & Fixture =>
   val AsBob: As = As(Bob).withOrcidId(BobOrcidId)
 
 }
-

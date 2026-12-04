@@ -7,11 +7,13 @@ import cats.effect.*
 import cats.syntax.all.*
 import lucuma.core.model.*
 import lucuma.sso.service.database.RoleRequest
+import org.http4s.Method
+import org.http4s.Request
 import org.http4s.headers.Location
 
 class SetRoleSuite extends SsoSuite with Fixture {
 
-  def setRole(rid: StandardRole.Id)  = 
+  def setRole(rid: StandardRole.Id) =
     (SsoRoot / "auth" / "v1" / "set-role").withQueryParam("role", rid.toString)
 
   test("Set role.") {
@@ -29,7 +31,7 @@ class SetRoleSuite extends SsoSuite with Fixture {
         rid    <- db.use(_.canonicalizeRole(user1, RoleRequest.Admin))
 
         // Switch the role
-        tok2   <- sso.get(setRole(rid))(CookieReader[IO].getSessionToken)
+        tok2   <- sso.run(Request[IO](method = Method.POST, uri = setRole(rid))).use(CookieReader[IO].getSessionToken)
         user2  <- db.use(_.getStandardUserFromToken(tok2))
 
         _ <- IO(user1.role.access === Access.Pi).assert
