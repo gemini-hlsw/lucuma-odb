@@ -4,6 +4,8 @@
 package lucuma.odb.graphql.input
 package arb
 
+import eu.timepit.refined.scalacheck.numeric.*
+import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.GmosAmpGain
 import lucuma.core.enums.GmosAmpReadMode
 import lucuma.core.enums.GmosLongSlitAcquisitionRoi
@@ -16,6 +18,7 @@ import lucuma.core.enums.GmosSouthFpu
 import lucuma.core.enums.GmosSouthGrating
 import lucuma.core.enums.GmosXBinning
 import lucuma.core.enums.GmosYBinning
+import lucuma.core.enums.UseElectronicOffsetting
 import lucuma.core.math.Wavelength
 import lucuma.core.math.WavelengthDither
 import lucuma.core.math.arb.ArbWavelength
@@ -23,7 +26,9 @@ import lucuma.core.math.arb.ArbWavelengthDither
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.SlitTelescopeConfigs
 import lucuma.core.model.arb.ArbExposureTimeMode
+import lucuma.core.model.sequence.TelescopeConfigSpec
 import lucuma.core.model.sequence.arb.ArbSlitTelescopeConfigs.given
+import lucuma.core.model.sequence.arb.ArbTelescopeConfigSpec.given
 import lucuma.core.util.arb.ArbEnumerated
 import lucuma.odb.data.Nullable
 import lucuma.odb.data.arb.ArbNullable
@@ -37,6 +42,16 @@ trait ArbGmosLongSlitInput:
   import ArbWavelength.given
   import ArbWavelengthDither.given
 
+  given Arbitrary[GmosNodAndShuffleConfigInput] =
+    Arbitrary:
+      for
+        a <- arbitrary[Option[TelescopeConfigSpec]]
+        b <- arbitrary[Option[TelescopeConfigSpec]]
+        e <- arbitrary[Option[Boolean]].map(_.map(UseElectronicOffsetting(_)))
+        o <- arbitrary[Option[PosInt]]
+        c <- arbitrary[Option[PosInt]]
+      yield GmosNodAndShuffleConfigInput(a, b, e, o, c)
+
   given Arbitrary[GmosLongSlitInput.Create.Common] =
     Arbitrary:
       for
@@ -49,6 +64,7 @@ trait ArbGmosLongSlitInput:
         r <- arbitrary[Option[GmosRoi]]
         d <- arbitrary[Option[List[WavelengthDither]]]
         s <- arbitrary[Option[SlitTelescopeConfigs]]
+        n <- arbitrary[Option[GmosNodAndShuffleConfigInput]]
       yield GmosLongSlitInput.Create.Common(
         w,
         c,
@@ -58,7 +74,8 @@ trait ArbGmosLongSlitInput:
         g,
         r,
         d,
-        s
+        s,
+        n
       )
 
   given Arbitrary[GmosLongSlitInput.NorthAcquisition] =

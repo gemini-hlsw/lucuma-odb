@@ -26,7 +26,7 @@ object ArbCalibrationConfigSubset:
       r <- arbitrary[GmosAmpReadMode]
       a <- arbitrary[GmosAmpGain]
       o <- arbitrary[GmosRoi]
-    yield GmosLongSlitInput.Create.Common(w, none, x.some, y.some, r.some, a.some, o.some, none, none)
+    yield GmosLongSlitInput.Create.Common(w, none, x.some, y.some, r.some, a.some, o.some, none, none, none)
 
   private val ifuCommon: Gen[GmosIfuInput.Create.Common] =
     for

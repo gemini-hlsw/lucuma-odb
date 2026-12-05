@@ -27,9 +27,12 @@ import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.odb.data.ExposureTimeModeRole
+import lucuma.odb.data.Nullable
 import lucuma.odb.format.telescopeConfigs.*
 import lucuma.odb.graphql.input.GmosLongSlitInput
+import lucuma.odb.graphql.input.GmosNodAndShuffleConfigInput
 import lucuma.odb.sequence.OffsetPurposeDefaults
+import lucuma.odb.sequence.gmos.InitialConfigs
 import lucuma.odb.sequence.gmos.longslit.AcquisitionConfig
 import lucuma.odb.sequence.gmos.longslit.Config.GmosNorth
 import lucuma.odb.sequence.gmos.longslit.Config.GmosSouth
@@ -198,6 +201,22 @@ object GmosLongSlitService {
           .insertOneWithDefaults(name, acq, sci, req, which)
           .map(_.void)
 
+      private def updateNorthNodAndShuffle(
+        input: Nullable[GmosNodAndShuffleConfigInput],
+        which: List[Observation.Id]
+      ): F[Unit] =
+        GmosNodAndShuffleConfigStatements
+          .update("t_gmos_north_long_slit", input, InitialConfigs.GmosNorthStatic.detector.shuffleOffset.value, which)
+          .traverse_(session.exec)
+
+      private def updateSouthNodAndShuffle(
+        input: Nullable[GmosNodAndShuffleConfigInput],
+        which: List[Observation.Id]
+      ): F[Unit] =
+        GmosNodAndShuffleConfigStatements
+          .update("t_gmos_south_long_slit", input, InitialConfigs.GmosSouthStatic.detector.shuffleOffset.value, which)
+          .traverse_(session.exec)
+
       override def insertNorth(
         input: GmosLongSlitInput.Create.North,
         req:   Option[ExposureTimeMode],
@@ -206,6 +225,7 @@ object GmosLongSlitService {
         (for
           _ <- ResultT(insertExposureTimeModes("GMOS North Long Slit", input.acquisition.flatMap(_.exposureTimeMode), input.common.exposureTimeMode, req, which))
           _ <- ResultT.liftF(which.traverse { oid => session.exec(Statements.insertGmosNorthLongSlit(oid, input)) }.void)
+          _ <- ResultT.liftF(updateNorthNodAndShuffle(Nullable.orAbsent(input.common.nodAndShuffle), which))
         yield ()).value
 
       override def insertSouth(
@@ -216,6 +236,7 @@ object GmosLongSlitService {
         (for
           _ <- ResultT(insertExposureTimeModes("GMOS South Long Slit", input.acquisition.flatMap(_.exposureTimeMode), input.common.exposureTimeMode, req, which))
           _ <- ResultT.liftF(which.traverse { oid => session.exec(Statements.insertGmosSouthLongSlit(oid, input)) }.void)
+          _ <- ResultT.liftF(updateSouthNodAndShuffle(Nullable.orAbsent(input.common.nodAndShuffle), which))
         yield ()).value
 
       override def deleteNorth(which: List[Observation.Id])(using Transaction[F]): F[Unit] =
@@ -246,6 +267,7 @@ object GmosLongSlitService {
         for
           _ <- updateExposureTimeModes(SET.acquisition.flatMap(_.exposureTimeMode), SET.common.exposureTimeMode, which)
           _ <- Statements.updateGmosNorthLongSlit(SET, which).fold(Applicative[F].unit)(session.exec)
+          _ <- updateNorthNodAndShuffle(SET.common.nodAndShuffle, which)
         yield ()
 
       override def updateSouth(
@@ -255,19 +277,22 @@ object GmosLongSlitService {
         for
           _ <- updateExposureTimeModes(SET.acquisition.flatMap(_.exposureTimeMode), SET.common.exposureTimeMode, which)
           _ <- Statements.updateGmosSouthLongSlit(SET, which).fold(Applicative[F].unit)(session.exec)
+          _ <- updateSouthNodAndShuffle(SET.common.nodAndShuffle, which)
         yield ()
 
       def cloneNorth(
         originalId: Observation.Id,
         newId: Observation.Id,
       ): F[Unit] =
-        session.exec(Statements.cloneGmosNorthLongSlit(originalId, newId))
+        session.exec(Statements.cloneGmosNorthLongSlit(originalId, newId)) *>
+          session.exec(GmosNodAndShuffleConfigStatements.clone(originalId, newId))
 
       def cloneSouth(
         originalId: Observation.Id,
         newId: Observation.Id,
       ): F[Unit] =
-        session.exec(Statements.cloneGmosSouthLongSlit(originalId, newId))
+        session.exec(Statements.cloneGmosSouthLongSlit(originalId, newId)) *>
+          session.exec(GmosNodAndShuffleConfigStatements.clone(originalId, newId))
 
     }
 
