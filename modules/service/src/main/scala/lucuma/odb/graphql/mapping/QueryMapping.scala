@@ -89,11 +89,9 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
 
   lazy val QueryMapping: ObjectMapping =
     ObjectMapping(QueryType)(
-      SqlObject("asterismGroup"),
       SqlObject("callForProposals"),
       SqlObject("callsForProposals"),
       SqlObject("configurationRequests"),
-      SqlObject("constraintSetGroup"),
       SqlObject("dataset"),
       SqlObject("datasets"),
       SqlObject("datasetChronicleEntries"),
@@ -104,7 +102,6 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       SqlObject("groups"),
       SqlObject("observation"),
       SqlObject("observations"),
-      SqlObject("observingModeGroup"),
       SqlObject("program"),
       SqlObject("programs"),
       SqlObject("programNote"),
@@ -114,7 +111,6 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       SqlObject("spectroscopyConfigOptions"),
       SqlObject("imagingConfigOptions"),
       SqlObject("target"),
-      SqlObject("targetGroup"),
       SqlObject("targets"),
       SqlObject("tooTrigger"),
       SqlObject("tooTriggers"),
@@ -123,11 +119,9 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
 
   lazy val QueryElaborator: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
     List(
-      AsterismGroup,
       CallForProposals,
       CallsForProposals,
       ConfigurationRequests,
-      ConstraintSetGroup,
       Dataset,
       Datasets,
       DatasetChronicleEntries,
@@ -139,7 +133,6 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       ImagingConfigOptions,
       Observation_,
       Observations,
-      ObservingModeGroup,
       Program_,
       Programs,
       ProgramNote,
@@ -148,7 +141,6 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       ProgramUsers,
       SpectroscopyConfigOptions,
       Target,
-      TargetGroup,
       Targets,
       TooTrigger_,
       TooTriggers,
@@ -236,41 +228,6 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
     }
 
   // Elaborators below
-
-  private lazy val AsterismGroup: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
-    val WhereObservationBinding = WhereObservation.binding(AsterismGroupType / "observations" / "matches", allowCone = false)
-    {
-      case (QueryType, "asterismGroup", List(
-        ProgramIdBinding.Option("programId", rPid),
-        ProposalReferenceBinding.Option("proposalReference", rProp),
-        ProgramReferenceBinding.Option("programReference", rProg),
-        WhereObservationBinding.Option("WHERE", rWHERE),
-        NonNegIntBinding.Option("LIMIT", rLIMIT),
-        BooleanBinding("includeDeleted", rIncludeDeleted)
-      )) =>
-        withUser:
-          Elab.transformChild { child =>
-            (programPredicate(rPid, rProp, rProg, Predicates.asterismGroup.program), rWHERE, rLIMIT, rIncludeDeleted).parFlatMapN { (program, WHERE, LIMIT, includeDeleted) =>
-              val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
-              ResultMapping.selectResult(child, limit) { q =>
-                FilterOrderByOffsetLimit(
-                  pred = Some(
-                    and(List(
-                      WHERE.getOrElse(True),
-                      program,
-                      Predicates.asterismGroup.program.existence.includeDeleted(includeDeleted),
-                      Predicates.asterismGroup.program.isVisibleTo(user),
-                    ))
-                  ),
-                  oss = None,
-                  offset = None,
-                  limit = Some(limit + 1), // Select one extra row here.
-                  child = q
-                )
-              }
-            }
-          }
-    }
 
   private lazy val CallForProposals: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
     {
@@ -430,44 +387,6 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
               }
             }
     }
-
-  private lazy val ConstraintSetGroup: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
-    val WhereObservationBinding = WhereObservation.binding(ConstraintSetGroupType / "observations" / "matches", allowCone = false)
-    {
-      case (QueryType, "constraintSetGroup", List(
-        ProgramIdBinding.Option("programId", rPid),
-        ProposalReferenceBinding.Option("proposalReference", rProp),
-        ProgramReferenceBinding.Option("programReference", rProg),
-        WhereObservationBinding.Option("WHERE", rWHERE),
-        NonNegIntBinding.Option("LIMIT", rLIMIT),
-        BooleanBinding("includeDeleted", rIncludeDeleted)
-      )) =>
-        withUser:
-          Elab.transformChild { child =>
-            (programPredicate(rPid, rProp, rProg, Predicates.constraintSetGroup.program), rWHERE, rLIMIT, rIncludeDeleted).parFlatMapN { (program, WHERE, LIMIT, includeDeleted) =>
-              val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
-              ResultMapping.selectResult(child, limit) { q =>
-                FilterOrderByOffsetLimit(
-                  pred = Some(
-                    and(List(
-                      WHERE.getOrElse(True),
-                      program,
-                      Predicates.constraintSetGroup.observations.matches.existence.includeDeleted(includeDeleted),
-                      Predicates.constraintSetGroup.observations.matches.program.existence.includeDeleted(includeDeleted),
-                      Predicates.constraintSetGroup.observations.matches.program.isVisibleTo(user),
-                    ))
-                  ),
-                  oss = Some(List(
-                    OrderSelection[String](ConstraintSetGroupType / "key")
-                  )),
-                  offset = None,
-                  limit = Some(limit + 1), // Select one extra row here.
-                  child = q
-                )
-              }
-            }
-          }
-      }
 
   private lazy val Events: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] = {
     val WhereExecutionEventBinding = WhereExecutionEvent.binding(Path.from(ExecutionEventType))
@@ -672,37 +591,6 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
               }
             }
           }
-    }
-
-  private lazy val ObservingModeGroup: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
-    val WhereObservationBinding = WhereObservation.binding(ObservingModeGroupType / "observations" / "matches", allowCone = false)
-    {
-      case (QueryType, "observingModeGroup", List(
-        ProgramIdBinding.Option("programId", rPid),
-        ProposalReferenceBinding.Option("proposalReference", rProp),
-        ProgramReferenceBinding.Option("programReference", rProg),
-        WhereObservationBinding.Option("WHERE", rWHERE),
-        NonNegIntBinding.Option("LIMIT", rLIMIT),
-        BooleanBinding("includeDeleted", rIncludeDeleted)
-      )) =>
-        withUser:
-          Elab.transformChild: child =>
-            (programPredicate(rPid, rProp, rProg, Predicates.observingModeGroup.program), rWHERE, rLIMIT, rIncludeDeleted).parFlatMapN: (program, WHERE, LIMIT, includeDeleted) =>
-              val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
-              ResultMapping.selectResult(child, limit): q =>
-                FilterOrderByOffsetLimit(
-                  pred = and(List(
-                    WHERE.getOrElse(True),
-                    program,
-                    Predicates.observingModeGroup.observations.matches.existence.includeDeleted(includeDeleted),
-                    Predicates.observingModeGroup.observations.matches.program.existence.includeDeleted(includeDeleted),
-                    Predicates.observingModeGroup.observations.matches.program.isVisibleTo(user),
-                  )).some,
-                  oss    = List(OrderSelection[String](ObservingModeGroupType / "key")).some,
-                  offset = none,
-                  limit  = (limit + 1).some, // Select one extra row here.
-                  child  = q
-                )
     }
 
   private def programPredicate(
@@ -1044,44 +932,6 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
             )
           }
         }
-
-  private lazy val TargetGroup: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] = {
-    val WhereObservationBinding = WhereObservation.binding(TargetGroupType / "observations" / "matches", allowCone = false)
-    {
-      case (QueryType, "targetGroup", List(
-        ProgramIdBinding.Option("programId", rPid),
-        ProposalReferenceBinding.Option("proposalReference", rProp),
-        ProgramReferenceBinding.Option("programReference", rProg),
-        WhereObservationBinding.Option("WHERE", rWHERE),
-        NonNegIntBinding.Option("LIMIT", rLIMIT),
-        BooleanBinding("includeDeleted", rIncludeDeleted)
-      )) =>
-        withUser:
-          Elab.transformChild { child =>
-            (programPredicate(rPid, rProp, rProg, Predicates.targetGroup.program), rWHERE, rLIMIT, rIncludeDeleted).parFlatMapN { (program, WHERE, LIMIT, includeDeleted) =>
-              val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
-              ResultMapping.selectResult(child, limit) { q =>
-                FilterOrderByOffsetLimit(
-                  pred = Some(
-                    and(List(
-                      WHERE.getOrElse(True),
-                      program,
-                      Predicates.targetGroup.target.existence.includeDeleted(includeDeleted),
-                      Predicates.targetGroup.program.isVisibleTo(user),
-                    ))
-                  ),
-                  oss = Some(List(
-                    OrderSelection[lucuma.core.model.Target.Id](TargetGroupType / "key")
-                  )),
-                  offset = None,
-                  limit = Some(limit + 1), // Select one extra row here.
-                  child = q
-                )
-              }
-            }
-          }
-    }
-  }
 
   private lazy val Targets: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] = {
     val WhereTargetBinding = WhereTarget.binding(Path.from(TargetType))

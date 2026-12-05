@@ -83,7 +83,7 @@ When adding a new observing mode, the migration must:
    - a `CHECK` constraint asserting the type equals the literal tag
    - a `FOREIGN KEY (c_observation_id, c_observing_mode_type) REFERENCES t_observation(...) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED`
 3. Create a view `v_{mode}` that selects from the table and adds computed `_default` columns.
-4. Update `v_observing_mode_group` (a `UNION ALL` view) to include the new mode.
+4. Create the `observing_mode_edit_trigger` on the mode table (`AFTER INSERT OR UPDATE OR DELETE ... EXECUTE FUNCTION ch_observation_edit_for_observing_mode()`), so an edit of the mode notifies `observationEdit` subscribers.
 5. Call `SELECT register_observing_mode('{mode_tag}', 't_{mode}');`.
 6. Update the `check_etm_consistent` PL/pgSQL function to handle the new mode tag.
 7. If the new mode needs a `c_configuration_request` column (for configuration grouping), `ALTER TABLE t_configuration_request ADD COLUMN ...`, then `DROP VIEW v_configuration_request` and recreate it adding a new `CASE WHEN` column for the mode. **Then rebuild the `t_configuration_request_unique` index to include the new columns** — see the invariant below; forgetting this makes every request for the new mode fail with a 500.
@@ -285,7 +285,7 @@ Pattern entries are *specs*: `TelescopeConfigSpec` / `TelescopeConfigAlongSlit` 
 All mode tables (`t_gmos_north_long_slit`, `t_flamingos_2_long_slit`, `t_igrins_2_long_slit`, `t_gnirs_long_slit`, …) share these conventions:
 
 - **`c_program_id NOT NULL`** — denormalized from `t_observation`. Always populated on INSERT via `SELECT c_program_id FROM t_observation WHERE c_observation_id = $id`. Never passed as input.
-- **`c_initial_*` columns** — snapshot of values at creation time; never updated. Used for mode grouping key and revert-to-initial semantics.
+- **`c_initial_*` columns** — snapshot of values at creation time; never updated. Used for revert-to-initial semantics.
 - **View computed columns** — suffixed `_default` for pure computed defaults (no COALESCE with explicit); suffixed `_effective` for `COALESCE(explicit, default)`.
 
 **View column type pitfall:** `CREATE OR REPLACE VIEW` cannot change a column's PostgreSQL type. If you need to change a computed column's type (e.g., from `character varying` via COALESCE-with-domain to `text` via bare CASE WHEN), you must `DROP VIEW` first. In migrations, always cast bare string literals to `::varchar` when replacing COALESCE expressions to keep the type stable.

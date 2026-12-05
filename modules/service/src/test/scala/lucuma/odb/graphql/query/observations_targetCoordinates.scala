@@ -373,10 +373,6 @@ class observations_targetCoordinates extends OdbSuite with ObservingModeSetupOpe
            )
     yield ()
 
-  // Cones are refused under the group queries until tested there.
-  test("cone is rejected by the group queries"):
-    expectConeRejected(s"query { asterismGroup(WHERE: { $NearCone }) { matches { program { id } } } }")
-
   // WhereObservation is embedded in the dataset and execution-event WHEREs
   test("cone reachable through the datasets and events WHEREs"):
     for

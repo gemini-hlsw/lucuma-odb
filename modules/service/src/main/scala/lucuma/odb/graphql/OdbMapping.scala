@@ -138,8 +138,6 @@ object OdbMapping {
           with AllocationMapping[F]
           with AngleMapping[F]
           with ArcMapping[F]
-          with AsterismGroupMapping[F]
-          with AsterismGroupSelectResultMapping[F]
           with AtomRecordMapping[F]
           with AtomRecordSelectResultMapping[F]
           with CalculatedExecutedStepsMapping[F]
@@ -177,8 +175,6 @@ object OdbMapping {
           with ConfigurationObservingModeMappings[F]
           with ConfigurationTargetMapping[F]
           with ConfigurationVisitorMappings[F]
-          with ConstraintSetGroupMapping[F]
-          with ConstraintSetGroupSelectResultMapping[F]
           with ConstraintSetMapping[F]
           with CoordinateLimitsMapping[F]
           with CoordinatesMapping[F]
@@ -275,8 +271,6 @@ object OdbMapping {
           with ObservationReferenceMapping[F]
           with ObservationSelectResultMapping[F]
           with ObservationTimeEstimateMapping[F]
-          with ObservingModeGroupMapping[F]
-          with ObservingModeGroupSelectResultMapping[F]
           with ObservingModeMapping[F]
           with OffsetMapping[F]
           with OpportunityMapping[F]
@@ -335,8 +329,6 @@ object OdbMapping {
           with TargetEditMapping[F]
           with TargetEnvironmentMapping[F]
           with TargetMapping[F]
-          with TargetGroupMapping[F]
-          with TargetGroupSelectResultMapping[F]
           with TargetSelectResultMapping[F]
           with TelescopeConfigMapping[F]
           with TimeChargeCorrectionMapping[F]
@@ -441,8 +433,6 @@ object OdbMapping {
                 AirMassRangeMapping,
                 AltairMapping,
                 AllocationMapping,
-                AsterismGroupMapping,
-                AsterismGroupSelectResultMapping,
                 AtomEventMapping,
                 AtomRecordMapping,
                 AttachmentMapping,
@@ -469,8 +459,6 @@ object OdbMapping {
                 TooTriggerSelectResultMapping,
                 TooTriggerChronicleEntryMapping,
                 TooTriggerChronicleEntrySelectResultMapping,
-                ConstraintSetGroupMapping,
-                ConstraintSetGroupSelectResultMapping,
                 ConstraintSetMapping,
                 CreateCallForProposalsResultMapping,
                 CreateGroupResultMapping,
@@ -557,8 +545,6 @@ object OdbMapping {
                 ObservationEditMapping,
                 ObservationMapping,
                 ObservationReferenceMapping,
-                ObservingModeGroupMapping,
-                ObservingModeGroupSelectResultMapping,
                 ObservingModeMapping,
                 OpportunityMapping,
                 ParallaxMapping,
@@ -639,8 +625,6 @@ object OdbMapping {
                 TacRecommendedTimeMapping,
                 TargetEditMapping,
                 TargetEnvironmentMapping,
-                TargetGroupMapping,
-                TargetGroupSelectResultMapping,
                 TargetMapping,
                 TargetSelectResultMapping,
                 TimeChargeCorrectionMapping,
@@ -753,10 +737,8 @@ object OdbMapping {
           override val selectElaborator: SelectElaborator =
             SelectElaborator(
               List(
-                AsterismGroupElaborator,
                 AtomRecordElaborator,
                 CallForProposalsElaborator,
-                ConstraintSetGroupElaborator,
                 DatasetElaborator,
                 DaytimeCalibrationElaborator,
                 EnumeratedOffsetElaborator,
@@ -780,7 +762,6 @@ object OdbMapping {
                 GroupElaborator,
                 MutationElaborator,
                 ObservationElaborator,
-                ObservingModeGroupElaborator,
                 ProgramElaborator,
                 ProposalElaborator,
                 ProgramUserElaborator,
@@ -793,7 +774,6 @@ object OdbMapping {
                 SubscriptionElaborator,
                 TacFeedbackElaborator,
                 TargetEnvironmentElaborator,
-                TargetGroupElaborator,
                 TimeChargeInvoiceElaborator,
                 QueryElaborator,
                 VisitElaborator
