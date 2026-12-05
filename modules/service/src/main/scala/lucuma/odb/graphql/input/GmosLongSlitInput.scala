@@ -49,7 +49,7 @@ import scala.util.Try
 object GmosLongSlitInput extends AcquisitionFilterCheck:
 
   private val AllowedFpuTypes: Set[GmosFpuType] =
-    Set(GmosFpuType.LongSlit, GmosFpuType.MOS)
+    Set(GmosFpuType.LongSlit, GmosFpuType.Ns, GmosFpuType.MOS)
 
   // Built-in MOS masks (e.g. the pinhole) are engineering masks, settable by staff only.
   def isStaffOnlyFpu(fpuType: GmosFpuType): Boolean =
@@ -147,7 +147,8 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
       explicitAmpGain:     Option[GmosAmpGain],
       explicitRoi:         Option[GmosRoi],
       explicitλDithers:         Option[List[WavelengthDither]],
-      explicitTelescopeConfigs: Option[SlitTelescopeConfigs]
+      explicitTelescopeConfigs: Option[SlitTelescopeConfigs],
+      nodAndShuffle:            Option[GmosNodAndShuffleConfigInput]
     ) derives Eq:
 
       // Formatted to store in a text column in the database with a regex constraint
@@ -192,6 +193,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
             exRoi,
             exWavelengthDithers,
             exOffsets,
+            nodAndShuffle,
             acquisition
           ) =>
             Result(North(
@@ -207,7 +209,8 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
                 exAmpGain.toOption,
                 exRoi.toOption,
                 exWavelengthDithers.toOption,
-                exOffsets.toOption
+                exOffsets.toOption,
+                nodAndShuffle.toOption
               ),
               acquisition
             ))
@@ -245,6 +248,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
             exRoi,
             exWavelengthDithers,
             exOffsets,
+            nodAndShuffle,
             acquisition
           ) =>
             Result(South(
@@ -260,7 +264,8 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
                 exAmpGain.toOption,
                 exRoi.toOption,
                 exWavelengthDithers.toOption,
-                exOffsets.toOption
+                exOffsets.toOption,
+                nodAndShuffle.toOption
               ),
               acquisition
             ))
@@ -279,7 +284,8 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
       explicitAmpGain:      Nullable[GmosAmpGain],
       explicitRoi:          Nullable[GmosRoi],
       explicitλDithers:         Nullable[List[WavelengthDither]],
-      explicitTelescopeConfigs: Nullable[SlitTelescopeConfigs]
+      explicitTelescopeConfigs: Nullable[SlitTelescopeConfigs],
+      nodAndShuffle:            Nullable[GmosNodAndShuffleConfigInput]
     ) derives Eq:
 
       def toCreate(site: Site): Result[Create.Common] =
@@ -293,7 +299,8 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
             explicitAmpGain.toOption,
             explicitRoi.toOption,
             explicitλDithers.toOption,
-            explicitTelescopeConfigs.toOption
+            explicitTelescopeConfigs.toOption,
+            nodAndShuffle.toOption
           )
 
       // Formatted to store in a text column in the database with a regex constraint
@@ -315,7 +322,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
 
     object Common:
       val AllUndefined: Common =
-        Common(None, None, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent)
+        Common(None, None, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent)
 
     final case class North(
       grating:     Option[GmosNorthGrating],
@@ -364,6 +371,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
             exRoi,
             exWavelengthDithers,
             exOffsets,
+            nodAndShuffle,
             acquisition
           ) =>
             Result(North(
@@ -379,7 +387,8 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
                 exAmpGain,
                 exRoi,
                 exWavelengthDithers,
-                exOffsets
+                exOffsets,
+                nodAndShuffle
               ),
               acquisition
             ))
@@ -434,6 +443,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
             exRoi,
             exWavelengthDithers,
             exOffsets,
+            nodAndShuffle,
             acquisition
           ) =>
             Result(South(
@@ -449,7 +459,8 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
                 exAmpGain,
                 exRoi,
                 exWavelengthDithers,
-                exOffsets
+                exOffsets,
+                nodAndShuffle
               ),
               acquisition
             ))
@@ -471,6 +482,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
     Nullable[GmosRoi],
     Nullable[List[WavelengthDither]],
     Nullable[SlitTelescopeConfigs],
+    Nullable[GmosNodAndShuffleConfigInput],
     Option[NorthAcquisition]
   )] =
     ObjectFieldsBinding.rmap:
@@ -487,6 +499,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
         GmosRoiBinding.Nullable("explicitRoi", rExplicitRoi),
         WavelengthDitherInput.Binding.List.Nullable("explicitWavelengthDithers", rWavelengthDithers),
         SlitTelescopeConfigsInput.Binding.Nullable("explicitTelescopeConfigs", rTelescopeConfigs),
+        GmosNodAndShuffleConfigInput.Binding.Nullable("nodAndShuffle", rNodAndShuffle),
         NorthAcquisition.Binding.Option("acquisition", rAcquisition)
       ) => (
         rGrating,
@@ -501,6 +514,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
         rExplicitRoi,
         rWavelengthDithers,
         rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate)),
+        rNodAndShuffle,
         rAcquisition
       ).parTupled
 
@@ -517,6 +531,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
     Nullable[GmosRoi],
     Nullable[List[WavelengthDither]],
     Nullable[SlitTelescopeConfigs],
+    Nullable[GmosNodAndShuffleConfigInput],
     Option[SouthAcquisition]
   )] =
     ObjectFieldsBinding.rmap:
@@ -533,6 +548,7 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
         GmosRoiBinding.Nullable("explicitRoi", rExplicitRoi),
         WavelengthDitherInput.Binding.List.Nullable("explicitWavelengthDithers", rWavelengthDithers),
         SlitTelescopeConfigsInput.Binding.Nullable("explicitTelescopeConfigs", rTelescopeConfigs),
+        GmosNodAndShuffleConfigInput.Binding.Nullable("nodAndShuffle", rNodAndShuffle),
         SouthAcquisition.Binding.Option("acquisition", rAcquisition)
       ) => (
         rGrating,
@@ -547,5 +563,6 @@ object GmosLongSlitInput extends AcquisitionFilterCheck:
         rExplicitRoi,
         rWavelengthDithers,
         rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate)),
+        rNodAndShuffle,
         rAcquisition
       ).parTupled
