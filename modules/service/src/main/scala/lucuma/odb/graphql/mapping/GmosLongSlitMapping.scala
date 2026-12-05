@@ -38,6 +38,7 @@ import scala.reflect.ClassTag
 
 trait GmosLongSlitMapping[F[_]]
   extends GmosLongSlitView[F]
+     with GmosNodAndShuffleConfigTable[F]
      with ExposureTimeModeMapping[F]
      with SlitTelescopeConfigsMapping[F]
      with OptionalFieldMapping[F]
@@ -211,6 +212,8 @@ trait GmosLongSlitMapping[F[_]]
       common.explicitTelescopeConfigs,
       common.defaultTelescopeConfigs,
 
+      SqlObject("nodAndShuffle", Join(GmosNorthLongSlitView.Common.ObservationId, GmosNodAndShuffleConfigTable.ObservationId)),
+
       // ---------------------
       // hidden view fields
       // ---------------------
@@ -347,6 +350,8 @@ trait GmosLongSlitMapping[F[_]]
       common.telescopeConfigs,
       common.explicitTelescopeConfigs,
       common.defaultTelescopeConfigs,
+
+      SqlObject("nodAndShuffle", Join(GmosSouthLongSlitView.Common.ObservationId, GmosNodAndShuffleConfigTable.ObservationId)),
 
       // ---------------------
       // hidden view fields

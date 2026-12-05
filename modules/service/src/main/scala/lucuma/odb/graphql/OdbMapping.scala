@@ -248,6 +248,7 @@ object OdbMapping {
           with GmosLongSlitMapping[F]
           with GmosIfuMapping[F]
           with GmosMosMapping[F]
+          with GmosNodAndShuffleConfigMapping[F]
           with GmosNodAndShuffleMapping[F]
           with GmosNorthStaticMapping[F]
           with GmosSouthStaticMapping[F]
@@ -496,6 +497,7 @@ object OdbMapping {
                 Flamingos2LongSlitMapping,
                 Flamingos2StaticMapping,
                 GhostStaticMapping,
+                GmosNodAndShuffleConfigMapping,
                 GmosNodAndShuffleMapping,
                 GmosNorthImagingFilterMapping,
                 GmosNorthLongSlitAcquisitionMapping,

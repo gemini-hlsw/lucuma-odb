@@ -2235,6 +2235,73 @@ type GmosNodAndShuffle {
 }
 
 """
+GMOS nod & shuffle as an option of an observing mode.  In each cycle the
+telescope nods between positions A and B while the detector shuffles the charge.
+"""
+type GmosNodAndShuffleConfig {
+  """
+  Nod position A: its offset, whether to guide there and its purpose, if
+  specified explicitly.
+  """
+  telescopeConfigA: TelescopeConfigSpec!
+
+  """
+  Nod position B, as for `telescopeConfigA`.
+  """
+  telescopeConfigB: TelescopeConfigSpec!
+
+  """
+  Whether to nod with electronic offsets (moving the guide point of the OIWFS)
+  rather than by moving its probe.
+  """
+  useElectronicOffsetting: Boolean!
+
+  """
+  Shuffle distance, in unbinned detector rows
+  """
+  shuffleOffset: PosInt!
+
+  """
+  Number of nod cycles in an exposure
+  """
+  shuffleCycles: PosInt!
+}
+
+"""
+Turns on, or edits, the nod & shuffle option of a GMOS observing mode.  A field
+that is left out keeps its value, or takes its default when the option was off.
+"""
+input GmosNodAndShuffleConfigInput {
+  """
+  Nod position A, which replaces the whole position.  Defaults to a guided
+  position on the target.  Unlike the mode's telescope configurations, a nod
+  position may be on the SKY.
+  """
+  telescopeConfigA: TelescopeConfigInput
+
+  """
+  Nod position B, as for `telescopeConfigA`.
+  """
+  telescopeConfigB: TelescopeConfigInput
+
+  """
+  Whether to nod with electronic offsets.  Defaults to false.
+  """
+  useElectronicOffsetting: Boolean
+
+  """
+  Shuffle distance, in unbinned detector rows.  Defaults to the detector's
+  shuffle distance.
+  """
+  shuffleOffset: PosInt
+
+  """
+  Number of nod cycles in an exposure.  Defaults to 1.
+  """
+  shuffleCycles: PosInt
+}
+
+"""
 Creation input parameters for GMOS nod and shuffle
 """
 input GmosNodAndShuffleInput {
@@ -2589,6 +2656,12 @@ input GmosNorthLongSlitInput {
   The explicitTelescopeConfigs field may be unset by assigning a null value, or ignored by skipping it altogether
   """
   explicitTelescopeConfigs: SlitTelescopeConfigsInput
+
+  """
+  The nod & shuffle option.  It is turned off by assigning a null value, or
+  ignored by skipping it altogether.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfigInput
 
   """
   Parameters that override acquisition defaults.
@@ -3083,6 +3156,12 @@ input GmosSouthLongSlitInput {
   The explicitTelescopeConfigs field may be unset by assigning a null value, or ignored by skipping it altogether
   """
   explicitTelescopeConfigs: SlitTelescopeConfigsInput
+
+  """
+  The nod & shuffle option.  It is turned off by assigning a null value, or
+  ignored by skipping it altogether.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfigInput
 
   """
   Parameters that override acquisition defaults.
@@ -14270,6 +14349,11 @@ type GmosNorthLongSlit {
   explicitTelescopeConfigs: SlitTelescopeConfigs
 
   """
+  The nod & shuffle option, null when the mode does not nod and shuffle.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfig
+
+  """
   Settings that apply to the acquisition sequence.
   """
   acquisition: GmosNorthLongSlitAcquisition!
@@ -15166,6 +15250,11 @@ type GmosSouthLongSlit {
   the default.
   """
   explicitTelescopeConfigs: SlitTelescopeConfigs
+
+  """
+  The nod & shuffle option, null when the mode does not nod and shuffle.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfig
 
   """
   Settings that apply to the acquisition sequence.
