@@ -45,6 +45,7 @@ trait OffsetMapping[F[_]] extends EnumeratedOffsetView[F]
 
   private lazy val CornerAPath:    Path = UniformTelescopeConfigGeneratorType / "cornerA"
   private lazy val CornerBPath:    Path = UniformTelescopeConfigGeneratorType / "cornerB"
+  private lazy val FixedGridPath:  Path = FixedGridTelescopeConfigGeneratorType / "center"
   private lazy val EnumeratedPath: Path = EnumeratedTelescopeConfigGeneratorType / "values" / "offset"
   private lazy val RandomPath:     Path = RandomTelescopeConfigGeneratorType / "center"
   private lazy val SpiralPath:     Path = SpiralTelescopeConfigGeneratorType / "center"
@@ -134,6 +135,10 @@ trait OffsetMapping[F[_]] extends EnumeratedOffsetView[F]
       offsetMappingAtPath(SpiralPath, TelescopeConfigGeneratorView.Spiral.ObservationId),
       offsetComponentMappingAtPath(SpiralPath / "p", TelescopeConfigGeneratorView.CenterOffsetP, TelescopeConfigGeneratorView.Spiral.ObservationId),
       offsetComponentMappingAtPath(SpiralPath / "q", TelescopeConfigGeneratorView.CenterOffsetQ, TelescopeConfigGeneratorView.Spiral.ObservationId),
+
+      offsetMappingAtPath(FixedGridPath, TelescopeConfigGeneratorView.FixedGrid.ObservationId),
+      offsetComponentMappingAtPath(FixedGridPath / "p", TelescopeConfigGeneratorView.CenterOffsetP, TelescopeConfigGeneratorView.FixedGrid.ObservationId),
+      offsetComponentMappingAtPath(FixedGridPath / "q", TelescopeConfigGeneratorView.CenterOffsetQ, TelescopeConfigGeneratorView.FixedGrid.ObservationId),
 
       offsetMappingAtPath(StepRecordPath, StepRecordView.Id),
       offsetComponentMappingAtPath(StepRecordPath / "p", StepRecordView.OffsetP, StepRecordView.Id),

@@ -221,6 +221,7 @@ trait LeafMappings[F[_]] extends BaseMapping[F]:
       LeafMapping[SubaruInstrument](SubaruInstrumentType),
       LeafMapping[SubaruCallForProposalsType](SubaruCallForProposalsTypeType),
       LeafMapping[TelescopeConfigGeneratorType](TelescopeConfigGeneratorTypeType),
+      LeafMapping[FixedGridShape](FixedGridShapeType),
       LeafMapping[Partner](PartnerType),
       LeafMapping[PartnerLinkType](PartnerLinkTypeType),
       LeafMapping[PosAngleConstraintMode](PosAngleConstraintModeType),

@@ -7,6 +7,7 @@ import cats.data.NonEmptyList
 import cats.effect.IO
 import cats.syntax.foldable.*
 import eu.timepit.refined.types.numeric.NonNegInt
+import lucuma.core.enums.FixedGridShape
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.StepGuideState
 import lucuma.core.geom.OffsetGenerator
@@ -14,6 +15,7 @@ import lucuma.core.math.Angle
 import lucuma.core.math.Offset
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
+import lucuma.odb.sequence.syntax.hash.*
 import munit.CatsEffectSuite
 import munit.ScalaCheckEffectSuite
 import org.scalacheck.Arbitrary
@@ -94,6 +96,33 @@ class TelescopeConfigGeneratorSuite extends CatsEffectSuite with ScalaCheckEffec
       gen.generate( 8) -> expected8,
       gen.generate(18) -> expected18
     )
+
+  test("fixed grid"):
+    val gen = TelescopeConfigGenerator.FixedGrid(
+      OffsetGenerator.FixedGrid(FixedGridShape.TwoByTwo, Angle.fromMicroarcseconds(2_000_000), Angle.fromMicroarcseconds(2_000_000), offset(10, 0), includeCenter = true)
+    )
+
+    val all = List(
+      telescopeConfig(10, 0),
+      telescopeConfig(11, 1),
+      telescopeConfig( 9, 1),
+      telescopeConfig( 9, -1),
+      telescopeConfig(11, -1)
+    )
+
+    assertIO(gen.generate(7), all ++ all.take(2))
+
+  test("fixed grid hash depends on every parameter"):
+    val og = OffsetGenerator.FixedGrid(FixedGridShape.ThreeByThree, Angle.fromMicroarcseconds(1), Angle.fromMicroarcseconds(1))
+    val hashes = List(
+      og,
+      og.copy(shape = FixedGridShape.TwoByTwo),
+      og.copy(stepP = Angle.fromMicroarcseconds(2)),
+      og.copy(stepQ = Angle.fromMicroarcseconds(2)),
+      og.copy(center = offset(1, 0)),
+      og.copy(includeCenter = true)
+    ).map(g => (TelescopeConfigGenerator.FixedGrid(g): TelescopeConfigGenerator).md5.toList)
+    assertEquals(hashes.distinct.size, hashes.size)
 
   given Arbitrary[NonNegInt] =
     Arbitrary:

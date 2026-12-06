@@ -20,6 +20,7 @@ import lucuma.core.model.ServiceUser
 import lucuma.core.model.StandardUser
 import lucuma.core.model.Target
 import lucuma.core.model.User
+import lucuma.odb.data.OdbError
 
 class createObservation_GmosImaging extends OdbSuite:
 
@@ -1098,6 +1099,182 @@ class createObservation_GmosImaging extends OdbSuite:
     yield s0 =!= s1
 
     assertIOBoolean(seedsDiffer)
+
+  def fixedGridImagingInput(
+    pid:        Program.Id,
+    tid:        Target.Id,
+    offsets:    String,
+    skyOffsets: String
+  ): String =
+    s"""
+      {
+        programId: ${pid.asJson}
+        SET: {
+          targetEnvironment: {
+            asterism: [${tid.asJson}]
+          }
+          scienceRequirements: {
+            exposureTimeMode: {
+              signalToNoise: {
+                value: 10.0
+                at: { nanometers: 500.0 }
+              }
+            }
+            imaging: {
+              minimumFov: { arcseconds: 100 }
+              narrowFilters: false
+              broadFilters: false
+              combinedFilters: true
+            }
+          }
+          observingMode: {
+            gmosSouthImaging: {
+              variant: {
+                grouped: {
+                  offsets: { fixedGrid: $offsets }
+                  skyOffsets: { fixedGrid: $skyOffsets }
+                }
+              }
+              filters: [
+                { filter: G_PRIME },
+                { filter: R_PRIME }
+              ]
+            }
+          }
+        }
+      }
+    """
+
+  val fixedGridSelection: String =
+    """
+      observingMode {
+        gmosSouthImaging {
+          variant {
+            grouped {
+              offsets {
+                generatorType
+                fixedGrid {
+                  shape
+                  stepP { arcseconds }
+                  stepQ { arcseconds }
+                  center {
+                    p { arcseconds }
+                    q { arcseconds }
+                  }
+                  includeCenter
+                }
+              }
+              skyOffsets {
+                generatorType
+                fixedGrid {
+                  shape
+                  stepP { arcseconds }
+                  stepQ { arcseconds }
+                  center {
+                    p { arcseconds }
+                    q { arcseconds }
+                  }
+                  includeCenter
+                }
+              }
+            }
+          }
+        }
+      }
+    """
+
+  def fixedGridResult(offsets: Json, skyOffsets: Json): Json =
+    json"""
+      {
+        "observingMode": {
+          "gmosSouthImaging": {
+            "variant": {
+              "grouped": {
+                "offsets": {
+                  "generatorType": "FIXED_GRID",
+                  "fixedGrid": $offsets
+                },
+                "skyOffsets": {
+                  "generatorType": "FIXED_GRID",
+                  "fixedGrid": $skyOffsets
+                }
+              }
+            }
+          }
+        }
+      }
+    """
+
+  test("can create with fixed grid object and sky generators"):
+    createProgramAs(pi).flatMap: pid =>
+      createTargetAs(pi, pid).flatMap: tid =>
+        expect(pi, s"""
+          mutation {
+            createObservation(input: ${fixedGridImagingInput(
+              pid,
+              tid,
+              "{ shape: THREE_BY_THREE, stepP: { arcseconds: 15.0 }, stepQ: { arcseconds: 10.0 } }",
+              "{ shape: TWO_BY_TWO, stepP: { arcseconds: 30.0 }, stepQ: { arcseconds: 30.0 }, center: { p: { arcseconds: 270.0 }, q: { arcseconds: 270.0 } }, includeCenter: true }"
+            )}) {
+              observation { $fixedGridSelection }
+            }
+          }
+        """, json"""
+          {
+            "createObservation": {
+              "observation": ${fixedGridResult(
+                json"""
+                  {
+                    "shape": "THREE_BY_THREE",
+                    "stepP": { "arcseconds": 15 },
+                    "stepQ": { "arcseconds": 10 },
+                    "center": {
+                      "p": { "arcseconds": 0 },
+                      "q": { "arcseconds": 0 }
+                    },
+                    "includeCenter": false
+                  }
+                """,
+                json"""
+                  {
+                    "shape": "TWO_BY_TWO",
+                    "stepP": { "arcseconds": 30 },
+                    "stepQ": { "arcseconds": 30 },
+                    "center": {
+                      "p": { "arcseconds": 270 },
+                      "q": { "arcseconds": 270 }
+                    },
+                    "includeCenter": true
+                  }
+                """
+              )}
+            }
+          }
+        """.asRight
+      )
+
+  test("cannot create a fixed grid with a zero or negative step"):
+    createProgramAs(pi).flatMap: pid =>
+      createTargetAs(pi, pid).flatMap: tid =>
+        expectOdbError(
+          user  = pi,
+          query = s"""
+            mutation {
+              createObservation(input: ${fixedGridImagingInput(
+                pid,
+                tid,
+                "{ shape: TWO_BY_TWO, stepP: { arcseconds: 0.0 }, stepQ: { arcseconds: -1.0 } }",
+                "{ shape: TWO_BY_TWO, stepP: { arcseconds: 1.0 }, stepQ: { arcseconds: 1.0 } }"
+              )}) {
+                observation { id }
+              }
+            }
+          """,
+          expected = {
+            case OdbError.InvalidArgument(Some(msg)) =>
+              assert(msg.contains("'fixedGrid' stepP must be positive.") || msg.contains("'fixedGrid' stepQ must be positive."), msg)
+          }
+        )
 
   test("can create pre-imaging"):
     createProgramAs(pi).flatMap: pid =>
