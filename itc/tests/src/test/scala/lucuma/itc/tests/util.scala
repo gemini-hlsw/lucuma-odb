@@ -8,8 +8,8 @@ import fs2.io.file.Files
 import fs2.io.file.Path
 import lucuma.common.config.Environment
 import lucuma.core.model.Attachment
-import lucuma.graphql.routes.GraphQLService
-import lucuma.graphql.routes.Routes
+import lucuma.graphql.routes.Authenticator
+import lucuma.graphql.routes.GraphQLRoutes
 import lucuma.itc.cache.RedisEffectfulCache
 import lucuma.itc.input.customSed.CustomSed
 import lucuma.itc.input.customSed.CustomSedDatResolver
@@ -68,8 +68,8 @@ def routesForWsb(
   for
     cache  <- RedisEffectfulCache[IO](new NoOpRedis[IO, Array[Byte], Array[Byte]]())
     itcMap <- ItcMapping[IO](cache, itc, testConfig)
-    svc    <- GraphQLService.unvalidated(itcMap)
-  yield (wsb: WebSocketBuilder2[IO]) => Routes.forOpenService(svc, wsb)
+    gql    <- GraphQLRoutes.unvalidated(itcMap, Authenticator.open)
+  yield gql.routes
 
 def routes(itc: Itc[IO])(using Logger[IO], Tracer[IO]): IO[HttpRoutes[IO]] =
   for

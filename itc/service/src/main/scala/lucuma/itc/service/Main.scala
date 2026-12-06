@@ -18,8 +18,8 @@ import dev.profunktor.redis4cats.log4cats.*
 import fs2.compression.Compression
 import fs2.io.net.Network
 import lucuma.common.middleware.HstsMiddleware
-import lucuma.graphql.routes.GraphQLService
-import lucuma.graphql.routes.Routes
+import lucuma.graphql.routes.Authenticator
+import lucuma.graphql.routes.GraphQLRoutes
 import lucuma.graphql.routes.RoutesConfig
 import lucuma.itc.cache.BinaryEffectfulCache
 import lucuma.itc.cache.NoOpBinaryCache
@@ -175,7 +175,9 @@ object Main extends IOApp with ItcCacheOrRemote {
       customSedResolver          <- CustomSedOdbAttachmentResolver[F](cfg.odbBaseUrl, cfg.odbServiceToken)
       given CustomSed.Resolver[F] = CustomSedCachedResolver(customSedResolver, cache, CustomSedTTL)
       mapping                    <- Resource.eval(ItcMapping[F](cache, itc, cfg))
-      service                    <- Resource.eval(GraphQLService[F](mapping))
+      graphQL                    <- Resource.eval(
+                                      GraphQLRoutes[F](mapping, Authenticator.open, RoutesConfig(graphQLPath = "itc"))
+                                    )
       instrumentation            <- Resource.eval(HttpInstrumentation.server[F]())
     yield wsb =>
       instrumentation:
@@ -183,7 +185,7 @@ object Main extends IOApp with ItcCacheOrRemote {
           GZip:
             corsPolicy:
               cacheMiddleware:
-                Routes.forOpenService(service, wsb, RoutesConfig(graphQLPath = "itc"))
+                graphQL.routes(wsb)
         HstsMiddleware
           .hsts[F](cfg.environment)
           .apply:

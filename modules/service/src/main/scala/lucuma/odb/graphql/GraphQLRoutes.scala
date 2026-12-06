@@ -21,8 +21,9 @@ import lucuma.catalog.clients.GaiaClient
 import lucuma.catalog.goa.GoaClient
 import lucuma.common.middleware.UserContext
 import lucuma.core.model.User
-import lucuma.graphql.routes.GraphQLService
-import lucuma.graphql.routes.Routes as LucumaGraphQLRoutes
+import lucuma.graphql.routes.AuthCache
+import lucuma.graphql.routes.AuthCacheConfig
+import lucuma.graphql.routes.GraphQLRoutes as LucumaGraphQLRoutes
 import lucuma.graphql.routes.RoutesConfig
 import lucuma.horizons.HorizonsClient
 import lucuma.itc.client.ItcClient
@@ -56,7 +57,7 @@ import scala.concurrent.duration.*
 object GraphQLRoutes {
 
   /**
-   * Construct a source of `HttpRoutes`. One `GraphQLService` serves every request; the user of a
+   * Construct a source of `HttpRoutes`. One mapping serves every request; the user of a
    * request reaches the mapping through the `Env` that the authenticator supplies, and the
    * authenticator caches its results for `ttl`.
    */
@@ -172,12 +173,14 @@ object GraphQLRoutes {
           u => Services.asSuperUser(userSvc.canonicalizeUser(u).retryOnInvalidCursorName) *> info"${label(u)}: Authenticated."
         )
 
+      val config =
+        RoutesConfig(graphQLPath = "odb", slowQueryAfter = OdbMapping.slowQueryThreshold.some)
+
       for {
         _       <- validateOnce
-        service <- Resource.eval(GraphQLService.unvalidated[F](odbMapping, OdbMapping.slowQueryThreshold.some))
-        auth    <- Resource.eval(authenticator.cached(ttl))
-      } yield wsb =>
-        LucumaGraphQLRoutes.forService[F](service, auth, wsb, RoutesConfig(graphQLPath = "odb"))
+        cached  <- AuthCache.cached(authenticator, AuthCacheConfig(ttl))(_.authorization)
+        graphQL <- Resource.eval(LucumaGraphQLRoutes.unvalidated[F](odbMapping, cached, config))
+      } yield graphQL.routes
 
     }
 

@@ -16,8 +16,9 @@ import fs2.io.net.*
 import grackle.skunk.SkunkMonitor
 import lucuma.common.config.Environment
 import lucuma.common.middleware.HstsMiddleware
+import lucuma.common.middleware.UserContext
 import lucuma.core.model.User
-import lucuma.graphql.routes.GraphQLService
+import lucuma.graphql.routes.GraphQLRoutes
 import lucuma.odb.StartupChecks.runChecks
 import lucuma.otel.OtelServices
 import lucuma.otel.OtelServices.given
@@ -84,12 +85,11 @@ object ResourceMain extends IOApp.Simple {
       )
       .map(_.map(_.user))
 
-  def routes[F[_]: {Async, Files, Tracer}](
-    graphQLService:         GraphQLService[F],
-    ssoClient:              SsoClient[F, User]
+  def routes[F[_]: {Async, Files}](
+    graphQL:         GraphQLRoutes[F]
   )(wsb: WebSocketBuilder2[F]): HttpRoutes[F] = Router[F](
     "/"         -> new StaticRoutes().service,
-    "/resource" -> new GraphQlRoutes().service(wsb, graphQLService, ssoClient)
+    "/resource" -> graphQL.routes(wsb)
   )
 
   def routesResource[
@@ -104,9 +104,11 @@ object ResourceMain extends IOApp.Simple {
     for
       pool       <- databasePool(databaseConfig)
       schema     <- GraphQlRoutes.loadSchema[F].toResource
-      service    <-
-        GraphQLService[F](ResourceMapping(pool, SkunkMonitor.noopMonitor[F])(schema)).toResource
-      r           = routes(service, ssoClient)
+      graphQL    <- GraphQLRoutes[F](
+                      ResourceMapping(pool, SkunkMonitor.noopMonitor[F])(schema),
+                      UserContext.authenticator(ssoClient)
+                    ).toResource
+      r           = routes(graphQL)
       middleware  = ServerMiddleware(environment, domain, ssoClient)
       instrument <- ServerMiddleware.instrumentation[F].toResource
     yield wsb =>
