@@ -177,7 +177,7 @@ class gmosLongSlitNodAndShuffle extends OdbSuite:
                        observingMode: {
                          gmosNorthLongSlit: {
                            grating: B1200_G5301
-                           fpu: NS1
+                           fpu: NS_LONG_SLIT_0_50
                            centralWavelength: { nanometers: 500 }
                            exposureTimeMode: { timeAndCount: { time: { seconds: 60 }, count: 2, at: { nanometers: 500 } } }
                            nodAndShuffle: { shuffleCycles: 5 }
@@ -192,7 +192,7 @@ class gmosLongSlitNodAndShuffle extends OdbSuite:
              )
       ls   = js.hcursor.downFields("createObservation", "observation", "observingMode", North)
     yield
-      assertEquals(ls.downField("fpu").require[String], "NS1")
+      assertEquals(ls.downField("fpu").require[String], "NS_LONG_SLIT_0_50")
       assertEquals(ls.downField("nodAndShuffle").require[Json], expected(OnTarget, OnTarget, false, 1392, 5))
 
   test("removed when the observation leaves the mode"):

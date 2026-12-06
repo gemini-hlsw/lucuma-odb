@@ -35,14 +35,14 @@ object GmosNorthFpuParam:
 case class GmosSouthFpuParam(fpu: GmosFpuMask[GmosSouthFpu]):
   /**
    * See [[GmosNorthFpuParam.ifuSky]]. Only the South pairs nod & shuffle with the IFU: the North
-   * has N&S slits (`Ns0`-`Ns5`) but no IFU_N focal plane units at all, which is also where
+   * has N&S slits (`NsLongSlit_*`) but no IFU_N focal plane units at all, which is also where
    * `FPUnitNorth.isNS` and `FPUnitSouth.isNS` diverge.
    */
   def ifuSky: Option[GmosIfuSky] =
     fpu.builtinFpu.collect:
       case GmosSouthFpu.Ifu2Slits                                                    => GmosIfuSky.TwoSlit
       case GmosSouthFpu.IfuBlue | GmosSouthFpu.IfuRed                                => GmosIfuSky.OneSlit
-      case GmosSouthFpu.IfuNS2Slits | GmosSouthFpu.IfuNSBlue | GmosSouthFpu.IfuNSRed =>
+      case GmosSouthFpu.NsIfu2Slits | GmosSouthFpu.NsIfuBlue | GmosSouthFpu.NsIfuRed =>
         GmosIfuSky.NodAndShuffle
 
   def isIfu: Boolean =
