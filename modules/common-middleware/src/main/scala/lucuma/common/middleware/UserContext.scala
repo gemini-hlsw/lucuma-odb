@@ -42,7 +42,7 @@ object UserContext:
     onUser:  A => F[Unit],
     context: A => RequestContext
   ): Authenticator[F] =
-    Authenticator:
+    Authenticator.authorization:
       case None    => Auth.Anonymous.pure[F]
       case Some(a) =>
         EitherT(client.get(a))

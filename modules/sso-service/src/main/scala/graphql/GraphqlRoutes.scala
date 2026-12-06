@@ -10,13 +10,10 @@ import lucuma.common.middleware.UserAttributes.given
 import lucuma.common.middleware.UserContext
 import lucuma.core.model.User
 import lucuma.graphql.routes.Authenticator
-import lucuma.graphql.routes.GraphQLService
+import lucuma.graphql.routes.GraphQLRoutes as LucumaGraphQLRoutes
 import lucuma.graphql.routes.RequestContext
-import lucuma.graphql.routes.Routes as LucumaGraphQLRoutes
 import lucuma.sso.client.SsoClient
 import lucuma.sso.service.graphql.mapping.SsoMapping
-import org.http4s.*
-import org.http4s.server.websocket.WebSocketBuilder2
 import org.typelevel.log4cats.Logger
 import org.typelevel.otel4s.Attributes
 import org.typelevel.otel4s.metrics.Meter
@@ -25,22 +22,16 @@ import skunk.Session
 
 object GraphQLRoutes:
 
-  /** The GraphQL service of SSO, which serves every request. */
-  def service[F[_]: Async: Tracer: Meter: Logger](
+  /** The GraphQL routes of SSO. One mapping serves every request. */
+  def apply[F[_]: Async: Tracer: Meter: Logger](
     pool:        Resource[F, Session[F]],
-    revocations: ApiKeyRevocationHub[F]
-  ): Resource[F, GraphQLService[F]] =
+    revocations: ApiKeyRevocationHub[F],
+    client:      SsoClient[F, LocalSsoClient.Authenticated]
+  ): Resource[F, LucumaGraphQLRoutes[F]] =
     for {
-      schema   <- Resource.eval(SsoMapping.loadSchema[F])
-      service  <- Resource.eval(GraphQLService[F](SsoMapping(revocations, pool, SkunkMonitor.noopMonitor[F], schema)))
-    } yield service
-
-  def apply[F[_]: Async: Tracer: Logger](
-    client:  SsoClient[F, LocalSsoClient.Authenticated],
-    service: GraphQLService[F],
-    wsb:     WebSocketBuilder2[F],
-  ): HttpRoutes[F] =
-    LucumaGraphQLRoutes.forService[F](service, authenticator(client), wsb)
+      schema  <- Resource.eval(SsoMapping.loadSchema[F])
+      graphQL <- Resource.eval(LucumaGraphQLRoutes[F](SsoMapping(revocations, pool, SkunkMonitor.noopMonitor[F], schema), authenticator(client)))
+    } yield graphQL
 
   /** The shared authenticator, with the env also recording whether an API key authenticated the request. */
   def authenticator[F[_]: Async](client: SsoClient[F, LocalSsoClient.Authenticated]): Authenticator[F] =

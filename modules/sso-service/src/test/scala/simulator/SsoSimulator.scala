@@ -148,7 +148,7 @@ trait SsoSimulator extends TestContainerForAll { self: Suite =>
         dbPool   = pool.map(Database.fromSession(_))
         svcUser <- dbPool.evalMap(_.getSsoServiceUser)
         hub     <- ApiKeyRevocationHub(pool)
-        service <- GraphQLRoutes.service(pool, hub)
+        graphQL <- GraphQLRoutes(pool, hub, LocalSsoClient(config.ssoJwtReader, dbPool))
       } yield (dbPool, sim, Routes[F](
           dbPool    = dbPool,
           orcid     = OrcidService(OrcidConfig.orcidHost(Environment.Production), "unused", "unused", sim.client),
@@ -159,11 +159,7 @@ trait SsoSimulator extends TestContainerForAll { self: Suite =>
           cookies   = CookieService[F]("gemini.edu", true),
           cookieDomain = "gemini.edu",
           environment = Environment.Production,
-        ) <+> GraphQLRoutes(
-          LocalSsoClient(config.ssoJwtReader, dbPool),
-          service,
-          null // !!!
-        ), config.ssoJwtReader, config.ssoJwtWriter)
+        ) <+> graphQL.httpRoutes, config.ssoJwtReader, config.ssoJwtWriter)
 
     /**
      * An SSO server backed by a simulated ORCID server. The `F[Client[F]]` makes a new client with

@@ -202,7 +202,8 @@ object FMain extends AnsiColor {
       dbPool       = pool.map(Database.fromSession(_))
       serviceUser <- Resource.eval(dbPool.use(_.getSsoServiceUser))
       revocations <- ApiKeyRevocationHub(pool)
-      service     <- GraphQLRoutes.service(pool, revocations)
+      localClient  = LocalSsoClient(config.ssoJwtReader, dbPool)
+      graphQL     <- GraphQLRoutes(pool, revocations, localClient)
       middleware   = ServerMiddleware[F](config)
       instrument  <- Resource.eval(ServerMiddleware.instrumentation[F])
       health      <- Resource.eval(HealthRoutes[F](
@@ -210,7 +211,6 @@ object FMain extends AnsiColor {
                        healthChecks(singleSession(config.database), httpClient, config.orcid)
                      ))
     } yield wsb => instrument(ServerMiddleware.transportSecurity[F](config.environment).apply((health <+> middleware {
-      val localClient = LocalSsoClient(config.ssoJwtReader, dbPool)
       val odb = OdbClient[F](httpClient, config.ssoJwtWriter, config.odbRootUri, serviceUser)
       Routes[F](
         dbPool    = dbPool,
@@ -223,7 +223,7 @@ object FMain extends AnsiColor {
         cookieDomain = config.cookieDomain,
         environment = config.environment,
       ) <+>
-      GraphQLRoutes(localClient, service, wsb)
+      graphQL.routes(wsb)
     }).orNotFound))
 
   /** Postgres is required to serve; ORCID only blocks new logins. The session is untraced and not pooled. */
