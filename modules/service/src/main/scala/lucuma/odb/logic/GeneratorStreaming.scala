@@ -43,6 +43,8 @@ import lucuma.odb.sequence.ObservingMode
 import lucuma.odb.sequence.ObservingMode.Syntax.*
 import lucuma.odb.sequence.data.StreamingExecutionConfig
 import lucuma.odb.sequence.daytimecal.Config as DaytimeConfig
+import lucuma.odb.sequence.gmos.InitialConfigs as GmosInitialConfigs
+import lucuma.odb.sequence.gmos.longslit.LongSlit as GmosLongSlit
 import lucuma.odb.sequence.util.CommitHash
 import lucuma.odb.sequence.util.SequenceIds
 import lucuma.odb.service.Services
@@ -635,7 +637,7 @@ object GeneratorStreaming:
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosNorthStatic, GmosNorthDynamic]]] =
         selectOrGenerate(
           context,
-          lucuma.odb.sequence.gmos.InitialConfigs.GmosNorthStatic,
+          context.params.observingMode.asGmosNorthLongSlit.fold(GmosInitialConfigs.GmosNorthStatic)(GmosLongSlit.gmosNorthStatic(_, context.params.calibrationRole)),
           sequenceService.selectGmosNorthSequence(context.oid, _, _),
           generateGmosNorthLongSlit(context)
         )
@@ -731,7 +733,7 @@ object GeneratorStreaming:
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosSouthStatic, GmosSouthDynamic]]] =
         selectOrGenerate(
           context,
-          lucuma.odb.sequence.gmos.InitialConfigs.GmosSouthStatic,
+          context.params.observingMode.asGmosSouthLongSlit.fold(GmosInitialConfigs.GmosSouthStatic)(GmosLongSlit.gmosSouthStatic(_, context.params.calibrationRole)),
           sequenceService.selectGmosSouthSequence(context.oid, _, _),
           generateGmosSouthLongSlit(context)
         )

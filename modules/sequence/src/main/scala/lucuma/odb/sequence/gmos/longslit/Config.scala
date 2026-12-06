@@ -23,6 +23,7 @@ import lucuma.core.math.WavelengthDither
 import lucuma.core.math.units.Pixels
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.GmosFpuMask
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.util.Enumerated
 import lucuma.odb.sequence.gmos.spectroscopy
 import lucuma.odb.sequence.gmos.spectroscopy.Config.Common
@@ -71,6 +72,17 @@ sealed trait Config[G: Enumerated, L: Enumerated, U: Enumerated] extends spectro
     out.write(HashBytes.purposeHashBytes(telescopeConfigs.toList))
     out.write(acquisition.hashBytes)
 
+    // Only when on, so that a config without it keeps its hash.
+    nodAndShuffle.foreach: ns =>
+      List(ns.posA, ns.posB).foreach: tc =>
+        out.writeLong(tc.offset.p.toAngle.toMicroarcseconds)
+        out.writeLong(tc.offset.q.toAngle.toMicroarcseconds)
+        out.writeChars(tc.guiding.tag)
+        out.writeChars(tc.purpose.tag)
+      out.writeBoolean(ns.useElectronicOffsetting.value)
+      out.writeInt(ns.shuffleOffset.value)
+      out.writeInt(ns.shuffleCycles.value)
+
     out.close()
     bao.toByteArray
 
@@ -82,7 +94,8 @@ object Config:
     fpu:              GmosNorthFpu,
     common:           Common,
     telescopeConfigs: NonEmptyList[TelescopeConfig],
-    acquisition:      AcquisitionConfig.GmosNorth
+    acquisition:      AcquisitionConfig.GmosNorth,
+    override val nodAndShuffle: Option[GmosNodAndShuffle]
   ) extends Config[GmosNorthGrating, GmosNorthFilter, GmosNorthFpu]:
 
     override def coverage: WavelengthDelta =
@@ -107,7 +120,8 @@ object Config:
           a.fpu,
           a.common,
           a.telescopeConfigs,
-          a.acquisition
+          a.acquisition,
+          a.nodAndShuffle
         )
 
   final case class GmosSouth(
@@ -116,7 +130,8 @@ object Config:
     fpu:              GmosSouthFpu,
     common:           Common,
     telescopeConfigs: NonEmptyList[TelescopeConfig],
-    acquisition:      AcquisitionConfig.GmosSouth
+    acquisition:      AcquisitionConfig.GmosSouth,
+    override val nodAndShuffle: Option[GmosNodAndShuffle]
   ) extends Config[GmosSouthGrating, GmosSouthFilter, GmosSouthFpu]:
 
     override def coverage: WavelengthDelta =
@@ -141,7 +156,8 @@ object Config:
           a.fpu,
           a.common,
           a.telescopeConfigs,
-          a.acquisition
+          a.acquisition,
+          a.nodAndShuffle
         )
 
   val IfuSlitWidth: Angle =

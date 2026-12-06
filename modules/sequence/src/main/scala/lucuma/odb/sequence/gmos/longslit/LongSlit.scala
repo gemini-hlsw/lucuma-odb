@@ -30,6 +30,14 @@ object LongSlit:
       s <- EitherT(science)
     yield StreamingExecutionConfig.fromGenerators(static, a, s)).value
 
+  /** The static config of a sequence, whether generated or already stored. */
+  def gmosNorthStatic(config: Config.GmosNorth, calRole: Option[CalibrationRole]): StaticConfig.GmosNorth =
+    InitialConfigs.GmosNorthStatic.copy(nodAndShuffle = spectroscopy.Science.nodAndShuffle(config, calRole))
+
+  /** As for `gmosNorthStatic`. */
+  def gmosSouthStatic(config: Config.GmosSouth, calRole: Option[CalibrationRole]): StaticConfig.GmosSouth =
+    InitialConfigs.GmosSouthStatic.copy(nodAndShuffle = spectroscopy.Science.nodAndShuffle(config, calRole))
+
   def gmosNorth[F[_]: Monad](
     observationId:  Observation.Id,
     estimator:      StepTimeEstimateCalculator[StaticConfig.GmosNorth, DynamicConfig.GmosNorth],
@@ -40,7 +48,7 @@ object LongSlit:
     scienceItc:     Either[OdbError, IntegrationTime],
     calRole:        Option[CalibrationRole]
   ): F[Either[OdbError, StreamingExecutionConfig[Pure, StaticConfig.GmosNorth, DynamicConfig.GmosNorth]]] =
-    val static = InitialConfigs.GmosNorthStatic
+    val static = gmosNorthStatic(config, calRole)
     instantiate(
       static,
       Acquisition.gmosNorth(observationId, estimator, static, namespace, config, acquisitionItc, calRole),
@@ -57,7 +65,7 @@ object LongSlit:
     scienceItc:     Either[OdbError, IntegrationTime],
     calRole:        Option[CalibrationRole]
   ): F[Either[OdbError, StreamingExecutionConfig[Pure, StaticConfig.GmosSouth, DynamicConfig.GmosSouth]]] =
-    val static = InitialConfigs.GmosSouthStatic
+    val static = gmosSouthStatic(config, calRole)
     instantiate(
       static,
       Acquisition.gmosSouth(observationId, estimator, static, namespace, config, acquisitionItc, calRole),
