@@ -112,7 +112,8 @@ class GoaQueryPolicySuite extends FunSuite:
         explicitFilter   = none,
         defaultRoi       = GmosLongSlitAcquisitionRoi.Ccd2,
         explicitRoi      = none
-      )
+      ),
+      nodAndShuffle = none
     )
 
   private val flamingos2Mos: Flamingos2Mos =

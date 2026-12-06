@@ -86,7 +86,8 @@ class MosLongSlitSequencesSuite extends FunSuite:
         none,
         GmosLongSlitAcquisitionRoi.Ccd2,
         none
-      )
+      ),
+      none
     )
 
   private val mosConfig: mos.Config.GmosNorth =
