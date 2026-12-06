@@ -23,6 +23,9 @@ class LeafPredicates[A](path: Path) {
   def gtEql(a: A)(using Order[A]): Predicate =
     GtEql(path, Const(a))
 
+  def ltEql(a: A)(using Order[A]): Predicate =
+    LtEql(path, Const(a))
+
   def in(as: List[A])(using Eq[A]): Predicate =
     In(path, as)
 

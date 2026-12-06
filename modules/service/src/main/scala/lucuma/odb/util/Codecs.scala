@@ -84,6 +84,8 @@ import lucuma.odb.data.TimeCharge.DiscountDiscriminator
 import lucuma.odb.data.TimingWindowEndTypeEnum
 import lucuma.odb.data.TooTrigger
 import lucuma.odb.data.TooTriggerStatus
+import lucuma.odb.data.UnattributedTimeReason
+import lucuma.odb.data.UnchargedTimeCategory
 import lucuma.odb.data.UserType
 import lucuma.odb.json.all.query.given
 import lucuma.odb.sequence.data.VisitOrigin
@@ -884,6 +886,12 @@ trait Codecs extends CoreCodecs {
 
   val consider_for_band_3: Codec[ConsiderForBand3] =
     enumerated(Type("e_consider_for_band_3"))
+
+  val unattributed_time_reason: Codec[UnattributedTimeReason] =
+    enumerated[UnattributedTimeReason](Type.varchar)
+
+  val uncharged_time_category: Codec[UnchargedTimeCategory] =
+    enumerated[UnchargedTimeCategory](Type.varchar)
 
   val user_id: Codec[User.Id] =
     gid[User.Id]

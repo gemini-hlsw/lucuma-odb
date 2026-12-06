@@ -65,6 +65,8 @@ import lucuma.odb.data.SummaryStyle
 import lucuma.odb.data.Tag
 import lucuma.odb.data.TooTrigger
 import lucuma.odb.data.TooTriggerStatus
+import lucuma.odb.data.UnattributedTimeReason
+import lucuma.odb.data.UnchargedTimeCategory
 import lucuma.odb.data.UserType
 import lucuma.odb.json.maskDefinition.given
 import lucuma.odb.json.semester.given
@@ -272,6 +274,8 @@ trait LeafMappings[F[_]] extends BaseMapping[F]:
       LeafMapping[SummaryStyle](ProposalSummaryStyleType),
       LeafMapping[TooTriggerStatus](TooTriggerStatusType),
       LeafMapping[Long](TransactionIdType),
+      LeafMapping[UnattributedTimeReason](UnattributedTimeReasonType),
+      LeafMapping[UnchargedTimeCategory](UnchargedTimeCategoryType),
       LeafMapping[User.Id](UserIdType),
       LeafMapping[String](UserInvitationKeyType),
       LeafMapping[UserInvitation.Id](UserInvitationIdType),
