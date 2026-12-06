@@ -136,9 +136,10 @@ object GmosSequenceService:
             case _                                   =>
               none
 
-        session
-          .option(Statements.selectStaticParams("north"))(observationId)
-          .map(_.flatMap(toStatic(_, _)))
+        for
+          params <- session.option(Statements.selectStaticParams("north"))(observationId)
+          ns     <- session.option(GmosNodAndShuffleConfigStatements.SelectForSequence)(observationId)
+        yield params.flatMap(toStatic(_, _)).map(StaticConfig.GmosNorth.nodAndShuffle.replace(ns))
 
       override def selectGmosNorthStaticOrDefault(
         observationId: Observation.Id
@@ -185,9 +186,10 @@ object GmosSequenceService:
             case _                                   =>
               none
 
-        session
-          .option(Statements.selectStaticParams("south"))(observationId)
-          .map(_.flatMap(toStatic(_, _)))
+        for
+          params <- session.option(Statements.selectStaticParams("south"))(observationId)
+          ns     <- session.option(GmosNodAndShuffleConfigStatements.SelectForSequence)(observationId)
+        yield params.flatMap(toStatic(_, _)).map(StaticConfig.GmosSouth.nodAndShuffle.replace(ns))
 
       override def selectGmosSouthStaticOrDefault(
         observationId: Observation.Id

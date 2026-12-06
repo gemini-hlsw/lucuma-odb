@@ -59,7 +59,8 @@ class CalibrationMatchersSuite extends ScalaCheckSuite:
         explicitFilter = none,
         defaultRoi     = GmosLongSlitAcquisitionRoi.Ccd2,
         explicitRoi    = none
-      )
+      ),
+      nodAndShuffle = none
     )
 
   test("Specphoto doesn't consider ROI"):

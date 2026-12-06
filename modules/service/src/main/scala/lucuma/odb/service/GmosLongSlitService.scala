@@ -156,7 +156,8 @@ object GmosLongSlitService {
          gmos_north_fpu         *:
          common                 *:
          telescope_configs      *:
-         north_acquisition
+         north_acquisition      *:
+         GmosNodAndShuffleConfigStatements.nod_and_shuffle.opt
         ).to[GmosNorth]
 
       val south: Decoder[GmosSouth] =
@@ -165,7 +166,8 @@ object GmosLongSlitService {
          gmos_south_fpu         *:
          common                 *:
          telescope_configs      *:
-         south_acquisition
+         south_acquisition      *:
+         GmosNodAndShuffleConfigStatements.nod_and_shuffle.opt
         ).to[GmosSouth]
 
       private def select[A](
@@ -332,9 +334,12 @@ object GmosLongSlitService {
           ls.c_acquisition_filter_default,
           ls.c_acquisition_filter,
           ls.c_acquisition_roi_default,
-          ls.c_acquisition_roi
+          ls.c_acquisition_roi,
+          #${GmosNodAndShuffleConfigStatements.selectColumns("ns")}
         FROM
           #$table ls
+        LEFT JOIN t_gmos_nod_and_shuffle_config ns
+           ON ns.c_observation_id = ls.c_observation_id
         LEFT JOIN t_exposure_time_mode acq
            ON acq.c_observation_id = ls.c_observation_id
           AND acq.c_role = 'acquisition'
