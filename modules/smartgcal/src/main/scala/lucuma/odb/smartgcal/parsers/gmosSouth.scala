@@ -51,11 +51,11 @@ trait GmosSouthParsers extends GmosCommonParsers {
 
   val fpu: Parser[NonEmptyList[Option[GmosSouthFpu]]] =
     manyOfOption("None",
-      "N and S 0.50 arcsec"  -> GmosSouthFpu.Ns1,
-      "N and S 0.75 arcsec"  -> GmosSouthFpu.Ns2,
-      "N and S 1.00 arcsec"  -> GmosSouthFpu.Ns3,
-      "N and S 1.50 arcsec"  -> GmosSouthFpu.Ns4,
-      "N and S 2.00 arcsec"  -> GmosSouthFpu.Ns5,
+      "N and S 0.50 arcsec"  -> GmosSouthFpu.NsLongSlit_0_50,
+      "N and S 0.75 arcsec"  -> GmosSouthFpu.NsLongSlit_0_75,
+      "N and S 1.00 arcsec"  -> GmosSouthFpu.NsLongSlit_1_00,
+      "N and S 1.50 arcsec"  -> GmosSouthFpu.NsLongSlit_1_50,
+      "N and S 2.00 arcsec"  -> GmosSouthFpu.NsLongSlit_2_00,
       "Longslit 0.25 arcsec" -> GmosSouthFpu.LongSlit_0_25,
       "Longslit 0.50 arcsec" -> GmosSouthFpu.LongSlit_0_50,
       "Longslit 0.75 arcsec" -> GmosSouthFpu.LongSlit_0_75,
@@ -66,9 +66,9 @@ trait GmosSouthParsers extends GmosCommonParsers {
       "IFU 2 Slits"          -> GmosSouthFpu.Ifu2Slits,
       "IFU Left Slit (blue)" -> GmosSouthFpu.IfuBlue,
       "IFU Right Slit (red)" -> GmosSouthFpu.IfuRed,
-      "IFU N and S 2 Slits"          -> GmosSouthFpu.IfuNS2Slits,
-      "IFU N and S Left Slit (blue)" -> GmosSouthFpu.IfuNSBlue,
-      "IFU N and S Right Slit (red)" -> GmosSouthFpu.IfuNSRed
+      "IFU N and S 2 Slits"          -> GmosSouthFpu.NsIfu2Slits,
+      "IFU N and S Left Slit (blue)" -> GmosSouthFpu.NsIfuBlue,
+      "IFU N and S Right Slit (red)" -> GmosSouthFpu.NsIfuRed
     ).withContext("GMOS South FPU")
 
   val grating: Parser[Availability[NonEmptyList[Option[GmosSouthGrating]]]] =
