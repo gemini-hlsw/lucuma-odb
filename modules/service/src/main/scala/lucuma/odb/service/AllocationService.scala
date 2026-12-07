@@ -174,16 +174,19 @@ object AllocationService {
           AND c_science_band NOT IN (${science_band.values.list(validBands.size)})
       """.query(observation_id).contramap { (pid, nel) => (pid, nel.toList) }
 
-    // Sets all the observations with NULL science bands to the given value.
+    // Sets all the observations with NULL science bands to the given value,
+    // except interrupting ToOs when it isn't Band 1: they may only be in Band 1
+    // (V1455), so they keep no band, which BandValidator reports.
     val SetScienceBandWhereNull: Query[(Program.Id, ScienceBand), Observation.Id] =
       sql"""
         UPDATE t_observation
         SET c_science_band = $science_band
         WHERE c_program_id = $program_id
         AND c_science_band IS NULL
+        AND (c_too_activation <> 'interrupting' OR $science_band = 'band1')
         RETURNING c_observation_id
       """.query(observation_id)
-         .contramap { (s, p) => (p, s) }
+         .contramap { (pid, band) => (band, pid, band) }
   }
 
 }
