@@ -653,6 +653,10 @@ object ObservationValidationInfo {
             AltairConfiguration(m, fieldLens, cassRotator.getOrElse(CassRotator.Following), ndFilter.getOrElse(AltairNdFilter.Out))
           ObservationValidationInfo(pid, tpe, oid, cs, wl, mode, None, (ra, dec).mapN(Coordinates.apply), cal, isUserDefinedTelluric, state, ds, ps, too, sched, ceil, permitted, cfp, sci, Nil, state2, ovcs, explicitGuideProbe = egp, altair = altair, instrument = inst, posAngleConstraint = pac, maskPositionAngle = maskPa, mosMaskMissing = maskMissing, suspended = susp, associatedSuspended = susp2)
 
+    // The obscalc invalidation triggers on t_allocation (V1456) fire only when an
+    // allocation with time appears or disappears, and the one on t_program when
+    // the proposal status enters or leaves 'submitted' with time allocated.  If you read anything else, extend them in a
+    // new migration.
     def ProgramAllocations[A <: NonEmptyList[Program.Id]](enc: Encoder[A]): Query[A, (Program.Id, ScienceBand)] =
       sql"""
         SELECT DISTINCT

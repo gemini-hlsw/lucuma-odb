@@ -22,6 +22,7 @@ import lucuma.core.model.ProposalReference
 import lucuma.core.model.Semester
 import lucuma.core.model.User
 import lucuma.core.syntax.timespan.*
+import lucuma.core.util.CalculationState
 import lucuma.core.util.TimeSpan
 import lucuma.odb.data.Nullable
 import lucuma.odb.graphql.input.AllocationInput
@@ -458,5 +459,70 @@ class setAllocations extends OdbSuite with query.ObservingModeSetupOperations {
         ]
       """.some
     )
+
+  // The workflow is cached with the obscalc result and depends on the bands with
+  // time allocated, so changing them recalculates every observation in the
+  // program, including those whose own row the change doesn't write.
+
+  private val band1And2: List[AllocationInput] =
+    List(
+      AllocationInput(TimeAccountingCategory.US, ScienceBand.Band1, 1.hourTimeSpan),
+      AllocationInput(TimeAccountingCategory.CA, ScienceBand.Band2, 4.hourTimeSpan)
+    )
+
+  // An observation in Band 1 in a program with time in Bands 1 and 2, whose
+  // obscalc result is then marked up to date.
+  private def band1ObservationCalculated: IO[(Program.Id, Observation.Id)] =
+    for
+      pid <- createProgramAs(pi)
+      oid <- createObservationAs(pi, pid)
+      _   <- setAllocationsAs(staff, pid, band1And2)
+      _   <- setScienceBandAs(pi, oid, ScienceBand.Band1.some)
+      _   <- setProgramObscalcState(pid, CalculationState.Ready)
+    yield (pid, oid)
+
+  test("allocating time in two bands recalculates an observation without a band"):
+    for
+      pid <- createProgramAs(pi)
+      oid <- createObservationAs(pi, pid)
+      _   <- setProgramObscalcState(pid, CalculationState.Ready)
+      _   <- setAllocationsAs(staff, pid, band1And2)
+      b   <- getBand(pi, oid)
+      s   <- obscalcRow(oid).map(_._1)
+    yield
+      assertEquals(b, none)
+      assertEquals(s, CalculationState.Pending)
+
+  test("removing a band's time recalculates observations in other bands"):
+    for
+      (pid, oid) <- band1ObservationCalculated
+      _          <- setAllocationsAs(staff, pid, band1And2.take(1))
+      s          <- obscalcRow(oid).map(_._1)
+    yield assertEquals(s, CalculationState.Pending)
+
+  test("saving the same allocations again recalculates nothing"):
+    for
+      (pid, oid) <- band1ObservationCalculated
+      _          <- setAllocationsAs(staff, pid, band1And2)
+      s          <- obscalcRow(oid).map(_._1)
+    yield assertEquals(s, CalculationState.Ready)
+
+  test("changing only the time allocated recalculates nothing"):
+    for
+      (pid, oid) <- band1ObservationCalculated
+      _          <- setAllocationsAs(staff, pid, band1And2.map(_.copy(duration = 2.hourTimeSpan)))
+      s          <- obscalcRow(oid).map(_._1)
+    yield assertEquals(s, CalculationState.Ready)
+
+  // Allocations don't count while the proposal is submitted.  Without time
+  // allocated, submitting recalculates nothing (configurationRequestObscalcInvalidation).
+  test("submitting a proposal with time allocated recalculates the program"):
+    for
+      (pid, oid) <- band1ObservationCalculated
+      _          <- addProposal(pi, pid)
+      _          <- setProgramObscalcState(pid, CalculationState.Ready)
+      _          <- setProposalSubmittedDirectly(pid)
+      s          <- obscalcRow(oid).map(_._1)
+    yield assertEquals(s, CalculationState.Pending)
 
 }
