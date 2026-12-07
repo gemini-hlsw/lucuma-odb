@@ -87,9 +87,9 @@ object DetectorEstimator {
         datasetEstimate(ghost.blue.value, _.blue)
     }
 
-    // Under nod & shuffle a science or dark step takes every cycle and its
-    // overhead.  Its other steps (acquisition, flats, arcs) are taken as usual.
-    // See also `PendingExposureRules`, which draws the same line.
+    // Under nod & shuffle a science step takes every cycle and its overhead.
+    // Its other steps (acquisition, flats, arcs) are taken as usual.  See also
+    // `PendingExposureRules`, which draws the same line.
     private def gmosExposure[D](
       step:          ProtoStep[D],
       exposure:      TimeSpan,
@@ -97,8 +97,7 @@ object DetectorEstimator {
     ): TimeSpan =
       val isScience: Boolean        = step.stepConfig === StepConfig.Science
       val isAcquisition: Boolean    = step.observeClass === ObserveClass.Acquisition
-      val isNodAndShuffled: Boolean = (isScience && !isAcquisition) || step.stepConfig === StepConfig.Dark
-      nodAndShuffle.filter(_ => isNodAndShuffled).fold(exposure)(_.elapsedTime(exposure))
+      nodAndShuffle.filter(_ => isScience && !isAcquisition).fold(exposure)(_.elapsedTime(exposure))
 
     extension (step: ProtoStep[DynamicConfig.GmosNorth]) {
       def readoutKey(detector: GmosNorthDetector): GmosReadoutTime.Key =

@@ -22917,7 +22917,8 @@ Time estimate for taking an individual dataset.
 """
 type DatasetEstimate {
   """
-  The exposure time itself
+  The exposure time itself.  For a GMOS nod & shuffle science step, the time
+  the whole step takes: every cycle at both nod positions and its overhead.
   """
   exposure: TimeSpan!
 

@@ -574,9 +574,13 @@ object Science:
 
         // If a step is longer than the science period, there will never be
         // time enough to do any science steps.
+        val tooLong: String =
+          nodAndShuffle(config, calRole).fold(s"Exposure times over ${SciencePeriod.toMinutes} minutes are not supported."): _ =>
+            s"Nod & shuffle steps over ${SciencePeriod.toMinutes} minutes, cycles and their overheads included, are not supported."
+
         val configAndStepTimeʹ = configAndStepTime.filterOrElse(
           _._2.durationμs.value <= SciencePeriod.toMicroseconds,
-          sequenceUnavailable(s"Exposure times over ${SciencePeriod.toMinutes} minutes are not supported.")
+          sequenceUnavailable(tooLong)
         )
 
         // Compute the generator

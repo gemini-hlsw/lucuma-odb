@@ -635,12 +635,15 @@ object GeneratorStreaming:
       override def selectOrGenerateGmosNorthLongSlit(
         context: GeneratorContext
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosNorthStatic, GmosNorthDynamic]]] =
-        selectOrGenerate(
-          context,
-          context.params.observingMode.asGmosNorthLongSlit.fold(GmosInitialConfigs.GmosNorthStatic)(GmosLongSlit.gmosNorthStatic(_, context.params.calibrationRole)),
-          sequenceService.selectGmosNorthSequence(context.oid, _, _),
-          generateGmosNorthLongSlit(context)
-        )
+        // Stored sequences run with the static config stored with them, which
+        // an edit of the nod & shuffle option since then has not changed.
+        gmosSequenceService.selectGmosNorthStatic(context.oid).flatMap: stored =>
+          selectOrGenerate(
+            context,
+            stored.getOrElse(context.params.observingMode.asGmosNorthLongSlit.fold(GmosInitialConfigs.GmosNorthStatic)(GmosLongSlit.gmosNorthStatic(_, context.params.calibrationRole))),
+            sequenceService.selectGmosNorthSequence(context.oid, _, _),
+            generateGmosNorthLongSlit(context)
+          )
 
       override def generateGmosNorthLongSlit(
         context: GeneratorContext
@@ -731,12 +734,15 @@ object GeneratorStreaming:
       override def selectOrGenerateGmosSouthLongSlit(
         context: GeneratorContext
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosSouthStatic, GmosSouthDynamic]]] =
-        selectOrGenerate(
-          context,
-          context.params.observingMode.asGmosSouthLongSlit.fold(GmosInitialConfigs.GmosSouthStatic)(GmosLongSlit.gmosSouthStatic(_, context.params.calibrationRole)),
-          sequenceService.selectGmosSouthSequence(context.oid, _, _),
-          generateGmosSouthLongSlit(context)
-        )
+        // Stored sequences run with the static config stored with them, which
+        // an edit of the nod & shuffle option since then has not changed.
+        gmosSequenceService.selectGmosSouthStatic(context.oid).flatMap: stored =>
+          selectOrGenerate(
+            context,
+            stored.getOrElse(context.params.observingMode.asGmosSouthLongSlit.fold(GmosInitialConfigs.GmosSouthStatic)(GmosLongSlit.gmosSouthStatic(_, context.params.calibrationRole))),
+            sequenceService.selectGmosSouthSequence(context.oid, _, _),
+            generateGmosSouthLongSlit(context)
+          )
 
       override def generateGmosSouthLongSlit(
         context: GeneratorContext

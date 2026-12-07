@@ -190,3 +190,17 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
       o <- createObservation("{ shuffleCycles: 5 }")
       j <- query(serviceUser, s"""mutation { recordVisit(input: { observationId: "$o" }) { visit { gmosNorth { nodAndShuffle { shuffleCycles } } } } }""")
     yield assertEquals(j.hcursor.downFields("recordVisit", "visit", "gmosNorth", "nodAndShuffle", "shuffleCycles").require[Int], 5)
+
+  test("a stored sequence keeps the static config it was stored with"):
+    for
+      o <- createObservation("null")
+      _ <- recordVisitAs(serviceUser, o)
+      _ <- query(pi, s"""mutation { updateObservations(input: { WHERE: { id: { EQ: "$o" } }, SET: { observingMode: { gmosNorthLongSlit: { nodAndShuffle: { shuffleCycles: 5 } } } } }) { observations { id } } }""")
+      c <- executionConfig(o)
+    yield assertEquals(c.hcursor.downFields("static", "nodAndShuffle").require[Json], Json.Null)
+
+  test("a step too long for the science period says so"):
+    for
+      o <- createObservation("{ shuffleCycles: 100 }")
+      r <- query(pi, s"""query { executionConfig(observationId: "$o") { gmosNorth { science { nextAtom { description } } } } }""").attempt
+    yield assert(r.left.toOption.exists(_.getMessage.contains("Nod & shuffle steps over")), r.toString)
