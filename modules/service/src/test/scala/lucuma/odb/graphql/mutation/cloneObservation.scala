@@ -1306,7 +1306,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
           },
           "uniform": null,
           "random": null,
-          "spiral": null
+          "spiral": null,
+          "fixedGrid": null
         }
       """,
       s"""
@@ -1336,7 +1337,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
             }
           },
           "random": null,
-          "spiral": null
+          "spiral": null,
+          "fixedGrid": null
         }
       """,
       s"""
@@ -1360,7 +1362,39 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
               "q": { "arcseconds": 20 }
             }
           },
-          "spiral": null
+          "spiral": null,
+          "fixedGrid": null
+        }
+      """,
+      s"""
+        {
+          fixedGrid: {
+            shape: THREE_BY_THREE
+            stepP: { arcseconds: 3.0 }
+            stepQ: { arcseconds: 4.0 }
+            center: {
+              p: { arcseconds: 24.0 }
+              q: { arcseconds: 25.0 }
+            }
+            includeCenter: true
+          }
+        }
+      """ -> json"""
+        {
+          "enumerated": null,
+          "uniform": null,
+          "random": null,
+          "spiral": null,
+          "fixedGrid": {
+            "shape": "THREE_BY_THREE",
+            "stepP": { "arcseconds": 3 },
+            "stepQ": { "arcseconds": 4 },
+            "center": {
+              "p": { "arcseconds": 24 },
+              "q": { "arcseconds": 25 }
+            },
+            "includeCenter": true
+          }
         }
       """,
       s"""
@@ -1384,7 +1418,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
               "p": { "arcseconds": 22 },
               "q": { "arcseconds": 23 }
             }
-          }
+          },
+          "fixedGrid": null
         }
       """
     )
@@ -1484,6 +1519,16 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                       q { arcseconds }
                                     }
                                   }
+                                  fixedGrid {
+                                    shape
+                                    stepP { arcseconds }
+                                    stepQ { arcseconds }
+                                    center {
+                                      p { arcseconds }
+                                      q { arcseconds }
+                                    }
+                                    includeCenter
+                                  }
                                 }
                                 skyOffsets {
                                   enumerated {
@@ -1518,6 +1563,16 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                       p { arcseconds }
                                       q { arcseconds }
                                     }
+                                  }
+                                  fixedGrid {
+                                    shape
+                                    stepP { arcseconds }
+                                    stepQ { arcseconds }
+                                    center {
+                                      p { arcseconds }
+                                      q { arcseconds }
+                                    }
+                                    includeCenter
                                   }
                                 }
                               }

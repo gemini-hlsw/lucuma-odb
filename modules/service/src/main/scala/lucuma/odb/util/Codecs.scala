@@ -507,6 +507,9 @@ trait Codecs extends CoreCodecs {
   val telescope_config_generator_type: Codec[TelescopeConfigGeneratorType] =
     enumerated(Type("e_offset_generator_type"))
 
+  val fixed_grid_shape: Codec[FixedGridShape] =
+    enumerated(Type("e_fixed_grid_shape"))
+
   val configuration_request_id: Codec[ConfigurationRequest.Id] =
     gid[ConfigurationRequest.Id]
 

@@ -10,6 +10,7 @@ import cats.syntax.either.*
 import cats.syntax.flatMap.*
 import cats.syntax.foldable.*
 import cats.syntax.functor.*
+import lucuma.core.enums.FixedGridShape
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.StepGuideState
@@ -23,6 +24,7 @@ import lucuma.core.model.sequence.TelescopeConfigSpec
 import lucuma.odb.graphql.input.TelescopeConfigGeneratorInput
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.util.Codecs.angle_µas
+import lucuma.odb.util.Codecs.fixed_grid_shape
 import lucuma.odb.util.Codecs.guide_state
 import lucuma.odb.util.Codecs.imaging_variant
 import lucuma.odb.util.Codecs.observation_id
@@ -31,6 +33,7 @@ import lucuma.odb.util.Codecs.offset_purpose
 import lucuma.odb.util.Codecs.telescope_config
 import lucuma.odb.util.Codecs.telescope_config_generator_type
 import skunk.*
+import skunk.codec.boolean.bool
 import skunk.codec.numeric.int4
 import skunk.codec.numeric.int8
 import skunk.implicits.*
@@ -175,28 +178,47 @@ object TelescopeConfigGeneratorService:
         offset                *:  // center
         offset                *:  // cornerA
         offset                *:  // cornerB
-        int8                      // seed
-      ).imap[Either[Unit, TelescopeConfigGenerator]] { (genType, z, c, a, b, s) =>
+        int8                  *:  // seed
+        fixed_grid_shape      *:
+        angle_µas             *:  // stepP
+        angle_µas             *:  // stepQ
+        bool                      // includeCenter
+      ).imap[Either[Unit, TelescopeConfigGenerator]] { (genType, z, c, a, b, s, sh, sp, sq, ic) =>
           genType match
             case TelescopeConfigGeneratorType.NoGenerator => TelescopeConfigGenerator.NoGenerator.asRight
             case TelescopeConfigGeneratorType.Enumerated  => ().asLeft
             case TelescopeConfigGeneratorType.Random      => TelescopeConfigGenerator.Random(OffsetGenerator.Random(z, c), s).asRight
             case TelescopeConfigGeneratorType.Spiral      => TelescopeConfigGenerator.Spiral(OffsetGenerator.Spiral(z, c), s).asRight
             case TelescopeConfigGeneratorType.Uniform     => TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(a, b)).asRight
+            case TelescopeConfigGeneratorType.FixedGrid   => TelescopeConfigGenerator.FixedGrid(OffsetGenerator.FixedGrid(sh, sp, sq, c, ic)).asRight
       } {
-        case Right(TelescopeConfigGenerator.NoGenerator)                               =>
-          (TelescopeConfigGeneratorType.NoGenerator, Angle.Angle0, Offset.Zero, Offset.Zero, Offset.Zero, 0L)
-        case Right(TelescopeConfigGenerator.Random(OffsetGenerator.Random(z, c), s))   =>
-          (TelescopeConfigGeneratorType.Random,      z,            c,           Offset.Zero, Offset.Zero,  s)
-        case Right(TelescopeConfigGenerator.Spiral(OffsetGenerator.Spiral(z, c), s))   =>
-          (TelescopeConfigGeneratorType.Spiral,      z,            c,           Offset.Zero, Offset.Zero,  s)
-        case Right(TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(a, b)))    =>
-          (TelescopeConfigGeneratorType.Uniform,     Angle.Angle0, Offset.Zero, a,           b,           0L)
-        case Left(())                                                                  =>
-          (TelescopeConfigGeneratorType.Enumerated,  Angle.Angle0, Offset.Zero, Offset.Zero, Offset.Zero, 0L)
-        case Right(TelescopeConfigGenerator.Enumerated(os))                            =>
-          (TelescopeConfigGeneratorType.Enumerated,  Angle.Angle0, Offset.Zero, Offset.Zero, Offset.Zero, 0L)
+        case Right(TelescopeConfigGenerator.NoGenerator)                                             =>
+          row(TelescopeConfigGeneratorType.NoGenerator)
+        case Right(TelescopeConfigGenerator.Random(OffsetGenerator.Random(z, c), s))                 =>
+          row(TelescopeConfigGeneratorType.Random, size = z, center = c, seed = s)
+        case Right(TelescopeConfigGenerator.Spiral(OffsetGenerator.Spiral(z, c), s))                 =>
+          row(TelescopeConfigGeneratorType.Spiral, size = z, center = c, seed = s)
+        case Right(TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(a, b)))                  =>
+          row(TelescopeConfigGeneratorType.Uniform, cornerA = a, cornerB = b)
+        case Right(TelescopeConfigGenerator.FixedGrid(OffsetGenerator.FixedGrid(sh, sp, sq, c, ic))) =>
+          row(TelescopeConfigGeneratorType.FixedGrid, center = c, shape = sh, stepP = sp, stepQ = sq, includeCenter = ic)
+        case Left(()) | Right(TelescopeConfigGenerator.Enumerated(_))                                =>
+          row(TelescopeConfigGeneratorType.Enumerated)
       }
+
+    private def row(
+      generatorType: TelescopeConfigGeneratorType,
+      size:          Angle          = Angle.Angle0,
+      center:        Offset         = Offset.Zero,
+      cornerA:       Offset         = Offset.Zero,
+      cornerB:       Offset         = Offset.Zero,
+      seed:          Long           = 0L,
+      shape:         FixedGridShape = FixedGridShape.ThreeByThree,
+      stepP:         Angle          = Angle.Angle0,
+      stepQ:         Angle          = Angle.Angle0,
+      includeCenter: Boolean        = false
+    ): (TelescopeConfigGeneratorType, Angle, Offset, Offset, Offset, Long, FixedGridShape, Angle, Angle, Boolean) =
+      (generatorType, size, center, cornerA, cornerB, seed, shape, stepP, stepQ, includeCenter)
 
     def select(
       oids: NonEmptyList[Observation.Id],
@@ -213,7 +235,11 @@ object TelescopeConfigGeneratorService:
           c_uniform_corner_a_q,
           c_uniform_corner_b_p,
           c_uniform_corner_b_q,
-          c_seed
+          c_seed,
+          c_fixed_grid_shape,
+          c_fixed_grid_step_p,
+          c_fixed_grid_step_q,
+          c_fixed_grid_include_center
         FROM t_offset_generator
         WHERE
       """ |+| observationIdIn(oids) |+| sql" AND c_role = $offset_purpose"(role)
@@ -252,6 +278,10 @@ object TelescopeConfigGeneratorService:
             $angle_µas,
             $angle_µas,
             $angle_µas,
+            $fixed_grid_shape,
+            $angle_µas,
+            $angle_µas,
+            $bool,
           """(
             oid,
             role,
@@ -262,7 +292,11 @@ object TelescopeConfigGeneratorService:
             ogi._cornerB.q.toAngle,
             ogi._size,
             ogi._center.p.toAngle,
-            ogi._center.q.toAngle
+            ogi._center.q.toAngle,
+            ogi._shape,
+            ogi._stepP,
+            ogi._stepQ,
+            ogi._includeCenter
           ) |+| ogi._seed.fold(void"DEFAULT")(s => sql"$int8"(s)) |+| void")"
 
       void"""
@@ -277,6 +311,10 @@ object TelescopeConfigGeneratorService:
           c_size,
           c_center_offset_p,
           c_center_offset_q,
+          c_fixed_grid_shape,
+          c_fixed_grid_step_p,
+          c_fixed_grid_step_q,
+          c_fixed_grid_include_center,
           c_seed
         ) VALUES
       """ |+| values.intercalate(void", ")
@@ -292,14 +330,18 @@ object TelescopeConfigGeneratorService:
       sql"""
         UPDATE t_offset_generator og
         SET
-          c_type               = $telescope_config_generator_type,
-          c_uniform_corner_a_p = $angle_µas,
-          c_uniform_corner_a_q = $angle_µas,
-          c_uniform_corner_b_p = $angle_µas,
-          c_uniform_corner_b_q = $angle_µas,
-          c_size               = $angle_µas,
-          c_center_offset_p    = $angle_µas,
-          c_center_offset_q    = $angle_µas
+          c_type                      = $telescope_config_generator_type,
+          c_uniform_corner_a_p        = $angle_µas,
+          c_uniform_corner_a_q        = $angle_µas,
+          c_uniform_corner_b_p        = $angle_µas,
+          c_uniform_corner_b_q        = $angle_µas,
+          c_size                      = $angle_µas,
+          c_center_offset_p           = $angle_µas,
+          c_center_offset_q           = $angle_µas,
+          c_fixed_grid_shape          = $fixed_grid_shape,
+          c_fixed_grid_step_p         = $angle_µas,
+          c_fixed_grid_step_q         = $angle_µas,
+          c_fixed_grid_include_center = $bool
         WHERE og.c_role = $offset_purpose
           AND og.c_observation_id IN ${observation_id.list(which.length).values}
           AND EXISTS (
@@ -317,6 +359,10 @@ object TelescopeConfigGeneratorService:
         input._size,
         input._center.p.toAngle,
         input._center.q.toAngle,
+        input._shape,
+        input._stepP,
+        input._stepQ,
+        input._includeCenter,
         role,
         which.toList,
         newVariant
@@ -382,7 +428,11 @@ object TelescopeConfigGeneratorService:
           c_uniform_corner_b_q,
           c_size,
           c_center_offset_p,
-          c_center_offset_q
+          c_center_offset_q,
+          c_fixed_grid_shape,
+          c_fixed_grid_step_p,
+          c_fixed_grid_step_q,
+          c_fixed_grid_include_center
         )
         SELECT
           $observation_id,
@@ -394,7 +444,11 @@ object TelescopeConfigGeneratorService:
           c_uniform_corner_b_q,
           c_size,
           c_center_offset_p,
-          c_center_offset_q
+          c_center_offset_q,
+          c_fixed_grid_shape,
+          c_fixed_grid_step_p,
+          c_fixed_grid_step_q,
+          c_fixed_grid_include_center
         FROM t_offset_generator
         WHERE c_observation_id = $observation_id
       """.command

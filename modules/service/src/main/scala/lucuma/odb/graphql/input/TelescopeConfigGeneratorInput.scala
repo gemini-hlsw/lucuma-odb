@@ -7,7 +7,9 @@ package input
 import cats.data.NonEmptyList
 import cats.syntax.option.*
 import cats.syntax.parallel.*
+import grackle.Result
 import grackle.syntax.*
+import lucuma.core.enums.FixedGridShape
 import lucuma.core.enums.TelescopeConfigGeneratorType
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
@@ -18,11 +20,15 @@ import lucuma.odb.graphql.binding.*
 
 sealed trait TelescopeConfigGeneratorInput:
   def generatorType: TelescopeConfigGeneratorType
-  def _center:        Offset       = Offset.Zero
-  def _size:          Angle        = Angle.Angle0
-  def _cornerA:       Offset       = Offset.Zero
-  def _cornerB:       Offset       = Offset.Zero
-  def _seed:          Option[Long] = None
+  def _center:        Offset         = Offset.Zero
+  def _size:          Angle          = Angle.Angle0
+  def _cornerA:       Offset         = Offset.Zero
+  def _cornerB:       Offset         = Offset.Zero
+  def _seed:          Option[Long]   = None
+  def _shape:         FixedGridShape = FixedGridShape.ThreeByThree
+  def _stepP:         Angle          = Angle.Angle0
+  def _stepQ:         Angle          = Angle.Angle0
+  def _includeCenter: Boolean        = false
 
 object TelescopeConfigGeneratorInput:
 
@@ -114,10 +120,46 @@ object TelescopeConfigGeneratorInput:
       ) => (rCornerA, rCornerB).parMapN: (a, b) =>
         UniformInput(a, b)
 
+  case class FixedGridInput(
+    shape:         FixedGridShape,
+    stepP:         Angle,
+    stepQ:         Angle,
+    center:        Option[Offset],
+    includeCenter: Option[Boolean]
+  ) extends TelescopeConfigGeneratorInput:
+    override def generatorType: TelescopeConfigGeneratorType =
+      TelescopeConfigGeneratorType.FixedGrid
+
+    override def _shape: FixedGridShape  = shape
+    override def _stepP: Angle           = stepP
+    override def _stepQ: Angle           = stepQ
+    override def _center: Offset         = center.getOrElse(Offset.Zero)
+    override def _includeCenter: Boolean = includeCenter.getOrElse(false)
+
+  private val FixedGridShapeBinding: Matcher[FixedGridShape] =
+    enumeratedBinding[FixedGridShape]
+
+  private def positiveStep(name: String, r: Result[Angle]): Result[Angle] =
+    r.flatMap: a =>
+      if Angle.signedMicroarcseconds.get(a) > 0 then a.success
+      else Result.failure(s"'fixedGrid' $name must be positive.")
+
+  private val FixedGridBinding: Matcher[TelescopeConfigGeneratorInput] =
+    ObjectFieldsBinding.rmap:
+      case List(
+        FixedGridShapeBinding("shape", rShape),
+        AngleInput.Binding("stepP", rStepP),
+        AngleInput.Binding("stepQ", rStepQ),
+        OffsetInput.Binding.Option("center", rCenter),
+        BooleanBinding.Option("includeCenter", rIncludeCenter)
+      ) => (rShape, positiveStep("stepP", rStepP), positiveStep("stepQ", rStepQ), rCenter, rIncludeCenter).parMapN:
+        FixedGridInput.apply
+
   val Binding: Matcher[TelescopeConfigGeneratorInput] =
     OneOfOrDefaultBinding(NoGeneratorInput)(
       "enumerated" -> EnumeratedBinding,
       "random"     -> RandomBinding,
       "spiral"     -> SpiralBinding,
-      "uniform"    -> UniformBinding
+      "uniform"    -> UniformBinding,
+      "fixedGrid"  -> FixedGridBinding
     )

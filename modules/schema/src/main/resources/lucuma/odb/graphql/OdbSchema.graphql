@@ -4874,18 +4874,20 @@ type TelescopeConfigGenerator {
   random:     RandomTelescopeConfigGenerator
   spiral:     SpiralTelescopeConfigGenerator
   uniform:    UniformTelescopeConfigGenerator
+  fixedGrid:  FixedGridTelescopeConfigGenerator
 }
 
 """
 An offset generator is specified by defining one of the `enumerated`, `random`,
-`spiral` or `uniform` options.  If none are defined, the generator type will be
-`NONE`.
+`spiral`, `uniform` or `fixedGrid` options.  If none are defined, the generator
+type will be `NONE`.
 """
 input TelescopeConfigGeneratorInput {
   enumerated: EnumeratedTelescopeConfigGeneratorInput
   random:     RandomTelescopeConfigGeneratorInput
   spiral:     SpiralTelescopeConfigGeneratorInput
   uniform:    UniformTelescopeConfigGeneratorInput
+  fixedGrid:  FixedGridTelescopeConfigGeneratorInput
 }
 
 enum TelescopeConfigGeneratorType {
@@ -4893,7 +4895,8 @@ enum TelescopeConfigGeneratorType {
   ENUMERATED,
   RANDOM,
   SPIRAL,
-  UNIFORM
+  UNIFORM,
+  FIXED_GRID
 }
 
 """
@@ -4993,6 +4996,42 @@ The number of points is determined by integration time calculator results.
 input UniformTelescopeConfigGeneratorInput {
   cornerA: OffsetInput!
   cornerB: OffsetInput!
+}
+
+enum FixedGridShape {
+  TWO_BY_TWO
+  THREE_BY_THREE
+}
+
+"""
+A fixed 2×2 or 3×3 grid of offsets spaced by `stepP` and `stepQ` around
+`center`.  The center comes first when `includeCenter` is set, then the outer
+ring clockwise from the largest p and q corner.  If the integration time
+calculator prescribes more steps than grid positions the pattern repeats; if
+fewer, it is truncated.
+"""
+type FixedGridTelescopeConfigGenerator {
+  shape: FixedGridShape!
+  stepP: Angle!
+  stepQ: Angle!
+  center: Offset!
+  includeCenter: Boolean!
+}
+
+input FixedGridTelescopeConfigGeneratorInput {
+  shape: FixedGridShape!
+
+  "Grid spacing in p.  Must be positive."
+  stepP: AngleInput!
+
+  "Grid spacing in q.  Must be positive."
+  stepQ: AngleInput!
+
+  "Center of the grid.  Defaults to (0, 0)."
+  center: OffsetInput
+
+  "Whether the center is observed first.  Defaults to false."
+  includeCenter: Boolean
 }
 
 """
