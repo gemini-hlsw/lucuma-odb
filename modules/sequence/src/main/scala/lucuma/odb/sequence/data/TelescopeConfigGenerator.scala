@@ -43,6 +43,7 @@ sealed trait TelescopeConfigGenerator:
       case Random(_, _)  => TelescopeConfigGeneratorType.Random
       case Spiral(_, _)  => TelescopeConfigGeneratorType.Spiral
       case Uniform(_)    => TelescopeConfigGeneratorType.Uniform
+      case FixedGrid(_)  => TelescopeConfigGeneratorType.FixedGrid
 
   /**
    * Generates `count` positions, all with the given `purpose`: whether a
@@ -80,6 +81,10 @@ sealed trait TelescopeConfigGenerator:
             og.generate[F](posN)
 
         case Uniform(og)     =>
+          withSeededRandom(0L):
+            og.generate[F](posN)
+
+        case FixedGrid(og)   =>
           withSeededRandom(0L):
             og.generate[F](posN)
 
@@ -170,6 +175,29 @@ object TelescopeConfigGenerator:
   val uniform: Prism[TelescopeConfigGenerator, Uniform] =
     GenPrism[TelescopeConfigGenerator, Uniform]
 
+  case class FixedGrid(
+    offsetGenerator: OffsetGenerator.FixedGrid
+  ) extends TelescopeConfigGenerator derives Eq
+
+  object FixedGrid:
+
+    given HashBytes[FixedGrid] with
+      def hashBytes(g: FixedGrid): Array[Byte] =
+        Array.concat(
+          g.offsetGenerator.getClass.getName.hashBytes,
+          g.offsetGenerator.shape.tag.hashBytes,
+          g.offsetGenerator.stepP.hashBytes,
+          g.offsetGenerator.stepQ.hashBytes,
+          g.offsetGenerator.center.hashBytes,
+          g.offsetGenerator.includeCenter.hashBytes
+        )
+
+    val offsetGenerator: Lens[FixedGrid, OffsetGenerator.FixedGrid] =
+      GenLens[FixedGrid](_.offsetGenerator)
+
+  val fixedGrid: Prism[TelescopeConfigGenerator, FixedGrid] =
+    GenPrism[TelescopeConfigGenerator, FixedGrid]
+
   val uniformOffsetGenerator: Optional[TelescopeConfigGenerator, OffsetGenerator.Uniform] = uniform.andThen(Uniform.offsetGenerator)
   val cornerA: Optional[TelescopeConfigGenerator, Offset] = uniformOffsetGenerator.andThen(OffsetGenerator.Uniform.cornerA)
   val cornerB: Optional[TelescopeConfigGenerator, Offset] = uniformOffsetGenerator.andThen(OffsetGenerator.Uniform.cornerB)
@@ -189,10 +217,12 @@ object TelescopeConfigGenerator:
     Optional[TelescopeConfigGenerator, Offset] {
       case Random(OffsetGenerator.Random(_, c), _) => c.some
       case Spiral(OffsetGenerator.Spiral(_, c), _) => c.some
+      case FixedGrid(g)                            => g.center.some
       case _                                       => none
     } { c => {
       case Random(OffsetGenerator.Random(z, _), s) => Random(OffsetGenerator.Random(z, c), s)
       case Spiral(OffsetGenerator.Spiral(z, _), s) => Spiral(OffsetGenerator.Spiral(z, c), s)
+      case FixedGrid(g)                            => FixedGrid(g.copy(center = c))
       case tcg                                     => tcg
     }}
 
@@ -215,6 +245,7 @@ object TelescopeConfigGenerator:
         case r @ Random(_, _)  => r.hashBytes
         case s @ Spiral(_, _)  => s.hashBytes
         case u @ Uniform(_)    => u.hashBytes
+        case f @ FixedGrid(_)  => f.hashBytes
 
   given Eq[TelescopeConfigGenerator] with
     def eqv(x: TelescopeConfigGenerator, y: TelescopeConfigGenerator): Boolean =
@@ -224,4 +255,5 @@ object TelescopeConfigGenerator:
         case (a @ Random(_, _),  b @ Random(_, _))  => a === b
         case (a @ Spiral(_, _),  b @ Spiral(_, _))  => a === b
         case (a @ Uniform(_),    b @ Uniform(_))    => a === b
+        case (a @ FixedGrid(_),  b @ FixedGrid(_))  => a === b
         case _                                      => false

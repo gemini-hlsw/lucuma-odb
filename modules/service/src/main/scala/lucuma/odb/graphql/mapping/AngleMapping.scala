@@ -141,6 +141,8 @@ trait AngleMapping[F[_]] extends ObservationView[F]
       angleMappingAtPath(ImagingScienceRequirementsType / "minimumFov", Imaging.MinimumFovAngle.Value, Imaging.MinimumFovAngle.SyntheticId),
       angleMappingAtPath(RandomTelescopeConfigGeneratorType / "size", TelescopeConfigGeneratorView.Size, TelescopeConfigGeneratorView.Random.ObservationId),
       angleMappingAtPath(SpiralTelescopeConfigGeneratorType / "size", TelescopeConfigGeneratorView.Size, TelescopeConfigGeneratorView.Spiral.ObservationId),
+      angleMappingAtPath(FixedGridTelescopeConfigGeneratorType / "stepP", TelescopeConfigGeneratorView.FixedGrid.StepP, TelescopeConfigGeneratorView.FixedGrid.ObservationId),
+      angleMappingAtPath(FixedGridTelescopeConfigGeneratorType / "stepQ", TelescopeConfigGeneratorView.FixedGrid.StepQ, TelescopeConfigGeneratorView.FixedGrid.ObservationId),
       angleMappingAtPath(VisitorType / "agsDiameter", VisitorTable.AgsDiameter, VisitorTable.ObservationId),
       angleMappingAtPath(VisitorType / "scienceFovDiameter", VisitorTable.ScienceFovDiameter, VisitorTable.ObservationId),
       angleMappingAtPath(ConfigurationRequestType / "configuration" / "observingMode" / "visitor" / "radius", ConfigurationRequestView.Visitor.Radius, ConfigurationRequestView.Visitor.Id),

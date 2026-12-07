@@ -45,6 +45,10 @@ trait ArbTelescopeConfigGenerator extends ArbOffsetGenerator:
         g <- genUniformOffsetGenerator
       yield TelescopeConfigGenerator.Uniform(g)
 
+  given Arbitrary[TelescopeConfigGenerator.FixedGrid] =
+    Arbitrary:
+      genFixedGridOffsetGenerator.map(TelescopeConfigGenerator.FixedGrid(_))
+
   given Arbitrary[TelescopeConfigGenerator] =
     Arbitrary:
       Gen.oneOf(
@@ -52,7 +56,8 @@ trait ArbTelescopeConfigGenerator extends ArbOffsetGenerator:
         arbitrary[TelescopeConfigGenerator.Enumerated],
         arbitrary[TelescopeConfigGenerator.Random],
         arbitrary[TelescopeConfigGenerator.Spiral],
-        arbitrary[TelescopeConfigGenerator.Uniform]
+        arbitrary[TelescopeConfigGenerator.Uniform],
+        arbitrary[TelescopeConfigGenerator.FixedGrid]
       )
 
 object ArbTelescopeConfigGenerator extends ArbTelescopeConfigGenerator

@@ -5,9 +5,11 @@ package lucuma.odb.graphql
 package table
 
 import lucuma.odb.util.Codecs.angle_µas
+import lucuma.odb.util.Codecs.fixed_grid_shape
 import lucuma.odb.util.Codecs.observation_id
 import lucuma.odb.util.Codecs.offset_purpose
 import lucuma.odb.util.Codecs.telescope_config_generator_type
+import skunk.codec.boolean.bool
 import skunk.codec.numeric.int8
 
 trait TelescopeConfigGeneratorView[F[_]] extends BaseMapping[F]:
@@ -36,6 +38,14 @@ trait TelescopeConfigGeneratorView[F[_]] extends BaseMapping[F]:
     object Uniform:
       val ObservationId: ColumnRef = col("c_uniform_observation_id", observation_id.embedded)
       val Role: ColumnRef          = col("c_uniform_role", offset_purpose.embedded)
+
+    object FixedGrid:
+      val ObservationId: ColumnRef = col("c_fixed_grid_observation_id", observation_id.embedded)
+      val Role: ColumnRef          = col("c_fixed_grid_role", offset_purpose.embedded)
+      val Shape: ColumnRef         = col("c_fixed_grid_shape", fixed_grid_shape)
+      val StepP: ColumnRef         = col("c_fixed_grid_step_p", angle_µas)
+      val StepQ: ColumnRef         = col("c_fixed_grid_step_q", angle_µas)
+      val IncludeCenter: ColumnRef = col("c_fixed_grid_include_center", bool)
 
     val TelescopeConfigGeneratorType: ColumnRef = col("c_type", telescope_config_generator_type)
 

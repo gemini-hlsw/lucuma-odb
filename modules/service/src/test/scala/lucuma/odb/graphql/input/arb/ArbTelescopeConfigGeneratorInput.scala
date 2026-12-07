@@ -6,12 +6,14 @@ package arb
 
 
 import cats.data.NonEmptyList
+import lucuma.core.enums.FixedGridShape
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
 import lucuma.core.math.arb.ArbAngle
 import lucuma.core.math.arb.ArbOffset
 import lucuma.core.model.sequence.TelescopeConfigSpec
 import lucuma.core.model.sequence.arb.ArbTelescopeConfigSpec
+import lucuma.core.util.arb.ArbEnumerated.given
 import org.scalacheck.*
 import org.scalacheck.Arbitrary.arbitrary
 
@@ -56,6 +58,17 @@ trait ArbTelescopeConfigGeneratorInput:
         b <- arbitrary[Offset]
       yield TelescopeConfigGeneratorInput.UniformInput(a, b)
 
+  given Arbitrary[TelescopeConfigGeneratorInput.FixedGridInput] =
+    Arbitrary:
+      val step = Gen.choose(1L, 60_000_000L).map(Angle.signedMicroarcseconds.reverseGet)
+      for
+        sh <- arbitrary[FixedGridShape]
+        sp <- step
+        sq <- step
+        c  <- arbitrary[Option[Offset]]
+        ic <- arbitrary[Option[Boolean]]
+      yield TelescopeConfigGeneratorInput.FixedGridInput(sh, sp, sq, c, ic)
+
   given Arbitrary[TelescopeConfigGeneratorInput] =
     Arbitrary:
       Gen.oneOf(
@@ -63,7 +76,8 @@ trait ArbTelescopeConfigGeneratorInput:
         arbitrary[TelescopeConfigGeneratorInput.EnumeratedInput],
         arbitrary[TelescopeConfigGeneratorInput.RandomInput],
         arbitrary[TelescopeConfigGeneratorInput.SpiralInput],
-        arbitrary[TelescopeConfigGeneratorInput.UniformInput]
+        arbitrary[TelescopeConfigGeneratorInput.UniformInput],
+        arbitrary[TelescopeConfigGeneratorInput.FixedGridInput]
       )
 
 object ArbTelescopeConfigGeneratorInput extends ArbTelescopeConfigGeneratorInput
