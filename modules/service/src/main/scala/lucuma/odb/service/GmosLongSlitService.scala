@@ -7,6 +7,7 @@ import cats.Applicative
 import cats.data.NonEmptyList
 import cats.effect.Concurrent
 import cats.syntax.all.*
+import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import grackle.ResultT
 import lucuma.core.enums.GmosAmpGain
@@ -201,21 +202,22 @@ object GmosLongSlitService {
           .insertOneWithDefaults(name, acq, sci, req, which)
           .map(_.void)
 
-      private def updateNorthNodAndShuffle(
+      private def updateNodAndShuffle(
+        modeTable:            String,
+        defaultShuffleOffset: PosInt
+      )(
         input: Nullable[GmosNodAndShuffleConfigInput],
         which: List[Observation.Id]
       ): F[Unit] =
         GmosNodAndShuffleConfigStatements
-          .update("t_gmos_north_long_slit", input, InitialConfigs.GmosNorthStatic.detector.shuffleOffset.value, which)
+          .update(modeTable, input, defaultShuffleOffset, which)
           .traverse_(session.exec)
 
-      private def updateSouthNodAndShuffle(
-        input: Nullable[GmosNodAndShuffleConfigInput],
-        which: List[Observation.Id]
-      ): F[Unit] =
-        GmosNodAndShuffleConfigStatements
-          .update("t_gmos_south_long_slit", input, InitialConfigs.GmosSouthStatic.detector.shuffleOffset.value, which)
-          .traverse_(session.exec)
+      private val updateNorthNodAndShuffle: (Nullable[GmosNodAndShuffleConfigInput], List[Observation.Id]) => F[Unit] =
+        updateNodAndShuffle("t_gmos_north_long_slit", InitialConfigs.GmosNorthStatic.detector.shuffleOffset.value)
+
+      private val updateSouthNodAndShuffle: (Nullable[GmosNodAndShuffleConfigInput], List[Observation.Id]) => F[Unit] =
+        updateNodAndShuffle("t_gmos_south_long_slit", InitialConfigs.GmosSouthStatic.detector.shuffleOffset.value)
 
       override def insertNorth(
         input: GmosLongSlitInput.Create.North,

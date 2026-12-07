@@ -27,12 +27,6 @@ final case class GmosNodAndShuffleConfigInput(
 
 object GmosNodAndShuffleConfigInput:
 
-  val DefaultUseElectronicOffsetting: UseElectronicOffsetting =
-    UseElectronicOffsetting.False
-
-  val DefaultShuffleCycles: PosInt =
-    PosInt.unsafeFrom(1)
-
   val Binding: Matcher[GmosNodAndShuffleConfigInput] =
     ObjectFieldsBinding.rmap:
       case List(
