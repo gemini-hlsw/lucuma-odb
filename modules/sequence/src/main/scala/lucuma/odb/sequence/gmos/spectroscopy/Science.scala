@@ -49,6 +49,7 @@ import lucuma.core.model.sequence.StepViolation
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.DynamicConfig.GmosNorth
 import lucuma.core.model.sequence.gmos.DynamicConfig.GmosSouth
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gmos.StaticConfig
 import lucuma.core.optics.syntax.lens.*
 import lucuma.core.optics.syntax.optional.*
@@ -114,6 +115,53 @@ object Science:
 
     def minusCalValidityPeriod: Timestamp =
       t -| CalValidityPeriod
+
+  /**
+   * The nod & shuffle a science sequence is generated with.  Only the science
+   * observation nods and shuffles: its calibrations are taken without it.
+   */
+  def nodAndShuffle[G, L, U](
+    config:  Config[G, L, U],
+    calRole: Option[CalibrationRole]
+  ): Option[GmosNodAndShuffle] =
+    config.nodAndShuffle.filter(_ => calRole.isEmpty)
+
+  /**
+   * The times of a science step.
+   *
+   * @param exposureμs what the step's detector config carries.  With nod &
+   *                   shuffle that is the exposure at each nod position of
+   *                   each cycle
+   * @param durationμs how long the step takes from start to end, used to
+   *                   fill the science period
+   */
+  final case class StepTime(
+    exposureμs: PosLong,
+    durationμs: PosLong
+  )
+
+  object StepTime:
+
+    def plain(μs: PosLong): StepTime =
+      StepTime(μs, μs)
+
+    /**
+     * Divides the time on the object that a step must deliver among the nod
+     * positions and cycles.  As elsewhere (see `calculateCycleCount`) only a
+     * position on the object counts, so a step with a sky position lasts
+     * twice as long.
+     */
+    def nodAndShuffle(ns: GmosNodAndShuffle, onObjectμs: PosLong): Either[String, StepTime] =
+      val onObject: Int = List(ns.posA, ns.posB).count(_.purpose === OffsetPurpose.Object)
+      for
+        _ <- Either.cond(onObject > 0, (), "At least one nod position must be on the object.")
+        e <- PosLong
+               .from(onObjectμs.value / (onObject.toLong * ns.shuffleCycles.value))
+               .leftMap(_ => "The exposure time is too short to divide among the nod & shuffle cycles.")
+        d <- PosLong
+               .from(ns.elapsedTime(TimeSpan.unsafeFromMicroseconds(e.value)).toMicroseconds)
+               .leftMap(_ => "The nod & shuffle step is too long.")
+      yield StepTime(e, d)
 
   // Lens from the step to its telescope offset.
   private def protoStepOffset[D]: Lens[ProtoStep[D], Offset] =
@@ -278,8 +326,8 @@ object Science:
        * @param expander  smart gcal expander for GMOS (north or south as
        *                  appropriate)
        * @param config    observation configuration
-       * @param expTimeμs integration time for science datasets as prescribed
-       *                  by ITC
+       * @param stepTime  exposure time of a science step and how long it
+       *                  takes
        * @param frameCount total frame (step) count prescribed by the ITC
        * @param calRole   calibration role, which determines whether arcs and/or
        *                  flats are needed
@@ -288,7 +336,7 @@ object Science:
         static:     S,
         expander:   SmartGcalExpander[F, S, D],
         config:     Config[G, L, U],
-        expTimeμs:  PosLong,
+        stepTime:   StepTime,
         frameCount: PosInt,
         calRole:    Option[CalibrationRole]
       ): F[(List[StepViolation], NonEmptyList[StepDefinition[D]])] =
@@ -297,7 +345,7 @@ object Science:
         val isTwilight   = calRole.contains(CalibrationRole.Twilight)
         val includeFlats = !isTwilight
         val includeArcs  = calRole.isEmpty
-        val goals        = Goal.compute(config.wavelengthDithers, config.telescopeConfigs.toList, expTimeμs, frameCount)
+        val goals        = Goal.compute(config.wavelengthDithers, config.telescopeConfigs.toList, stepTime.durationμs, frameCount)
         val gcalClass    = calRole.gcalClass
         val sciClass     = calRole.sciClass
         val sciGuiding   = calRole.sciGuiding
@@ -306,7 +354,7 @@ object Science:
           val (smartArc, smartFlat, science) =
             eval:
               for
-                _ <- setup(config, TimeSpan.unsafeFromMicroseconds(expTimeμs.value))
+                _ <- setup(config, TimeSpan.unsafeFromMicroseconds(stepTime.exposureμs.value))
                 _ <- optics.wavelength := λ.offset(g.Δλ).getOrElse(λ)
                 a <- arcStep(TelescopeConfig(Offset.Zero, StepGuideState.Disabled, OffsetPurpose.Object), gcalClass)
                 f <- flatStep(TelescopeConfig(Offset.Zero, StepGuideState.Disabled, OffsetPurpose.Object), gcalClass)
@@ -508,22 +556,42 @@ object Science:
           case Some(c)                                  =>
             sequenceUnavailable(s"$modeName ${c.tag} not implemented").asLeft
 
-        // If exposure time is longer than the science period, there will never be
+        // With nod & shuffle one step holds every cycle at a single telescope
+        // position: the nod positions are in the static config.
+        val configAndStepTime: Either[OdbError, (Config[G, L, U], StepTime, PosInt)] =
+          configAndTime.flatMap:
+            case (configʹ, (μs, n)) =>
+              nodAndShuffle(config, calRole) match
+                case None     =>
+                  (configʹ, StepTime.plain(μs), n).asRight
+                case Some(ns) =>
+                  StepTime
+                    .nodAndShuffle(ns, μs)
+                    .bimap(
+                      sequenceUnavailable,
+                      (configʹ.withTelescopeConfigs(NonEmptyList.one(TelescopeConfig.Default)), _, n)
+                    )
+
+        // If a step is longer than the science period, there will never be
         // time enough to do any science steps.
-        val configAndTimeʹ = configAndTime.filterOrElse(
-          _._2._1.value <= SciencePeriod.toMicroseconds,
-          sequenceUnavailable(s"Exposure times over ${SciencePeriod.toMinutes} minutes are not supported.")
+        val tooLong: String =
+          nodAndShuffle(config, calRole).fold(s"Exposure times over ${SciencePeriod.toMinutes} minutes are not supported."): _ =>
+            s"Nod & shuffle steps over ${SciencePeriod.toMinutes} minutes, cycles and their overheads included, are not supported."
+
+        val configAndStepTimeʹ = configAndStepTime.filterOrElse(
+          _._2.durationμs.value <= SciencePeriod.toMicroseconds,
+          sequenceUnavailable(tooLong)
         )
 
         // Compute the generator
         val result = for
-          (configʹ, (μs, n)) <- EitherT.fromEither[F](configAndTimeʹ)
-          (missing, defs)    <- EitherT.liftF(stepDef.compute(static, expander, configʹ, μs, n, calRole))
+          (configʹ, stepTime, n) <- EitherT.fromEither[F](configAndStepTimeʹ)
+          (missing, defs)        <- EitherT.liftF(stepDef.compute(static, expander, configʹ, stepTime, n, calRole))
         yield ScienceGenerator(
           estimator,
           static,
           AtomBuilder.instantiate(estimator, static, namespace, SequenceType.Science),
-          μs,
+          stepTime.durationμs,
           defs.map(Dither.init).toNev
         ).reporting(missing)
 

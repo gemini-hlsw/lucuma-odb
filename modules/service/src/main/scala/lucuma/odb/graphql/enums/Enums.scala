@@ -74,8 +74,6 @@ final class Enums(
     case GmosNorthLongslitSetup     extends TimeEstimate("gmos_north_longslit_setup")
     case GmosNorthMosMaxVisit       extends TimeEstimate("gmos_north_mos_max_visit")
     case GmosNorthMosSetup          extends TimeEstimate("gmos_north_mos_setup")
-    case GmosNorthNod               extends TimeEstimate("gmos_north_nod")
-    case GmosNorthNodEOffset        extends TimeEstimate("gmos_north_nod_e_offset")
     case GmosNorthReacquisition     extends TimeEstimate("gmos_north_reacquisition")
     case GmosNorthWrite             extends TimeEstimate("gmos_north_write")
 
@@ -88,8 +86,6 @@ final class Enums(
     case GmosSouthLongslitSetup     extends TimeEstimate("gmos_south_longslit_setup")
     case GmosSouthMosMaxVisit       extends TimeEstimate("gmos_south_mos_max_visit")
     case GmosSouthMosSetup          extends TimeEstimate("gmos_south_mos_setup")
-    case GmosSouthNod               extends TimeEstimate("gmos_south_nod")
-    case GmosSouthNodEOffset        extends TimeEstimate("gmos_south_nod_e_offset")
     case GmosSouthReacquisition     extends TimeEstimate("gmos_south_reacquisition")
     case GmosSouthWrite             extends TimeEstimate("gmos_south_write")
 

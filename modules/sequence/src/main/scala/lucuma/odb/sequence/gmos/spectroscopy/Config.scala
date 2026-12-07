@@ -18,6 +18,7 @@ import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gmos.GmosFpuMask
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gmos.longslit.*
 
 /**
@@ -111,6 +112,10 @@ trait Config[G, L, U] extends Product with Serializable:
    * the modes differ in how they store it, not in what the generator reads.
    */
   def telescopeConfigs: NonEmptyList[TelescopeConfig]
+
+  /** Nod & shuffle, where the mode offers it and it is on. */
+  def nodAndShuffle: Option[GmosNodAndShuffle] =
+    None
 
   def ccdMode: GmosCcdMode =
     GmosCcdMode(

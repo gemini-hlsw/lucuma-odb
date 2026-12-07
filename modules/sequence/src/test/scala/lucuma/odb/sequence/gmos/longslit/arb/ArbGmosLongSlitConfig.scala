@@ -28,6 +28,8 @@ import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.SlitTelescopeConfigs
 import lucuma.core.model.arb.ArbExposureTimeMode
 import lucuma.core.model.sequence.arb.ArbSlitTelescopeConfigs.given
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
+import lucuma.core.model.sequence.gmos.arb.ArbGmosNodAndShuffle.given
 import lucuma.core.util.arb.ArbEnumerated
 import org.scalacheck.*
 import org.scalacheck.Arbitrary.arbitrary
@@ -96,7 +98,8 @@ object ArbGmosLongSlitConfig:
         c <- arbitrary[spectroscopy.Config.Common]
         a <- arbitrary[AcquisitionConfig.GmosNorth]
         t <- arbitrary[SlitTelescopeConfigs].map(_.telescopeConfigs(OffsetPurposeDefaults.AlwaysObject))
-      yield Config.GmosNorth(g, f, u, c, t, a)
+        n <- arbitrary[Option[GmosNodAndShuffle]]
+      yield Config.GmosNorth(g, f, u, c, t, a, n)
 
   given Arbitrary[Config.GmosSouth] =
     Arbitrary:
@@ -107,4 +110,5 @@ object ArbGmosLongSlitConfig:
         c <- arbitrary[spectroscopy.Config.Common]
         a <- arbitrary[AcquisitionConfig.GmosSouth]
         t <- arbitrary[SlitTelescopeConfigs].map(_.telescopeConfigs(OffsetPurposeDefaults.AlwaysObject))
-      yield Config.GmosSouth(g, f, u, c, t, a)
+        n <- arbitrary[Option[GmosNodAndShuffle]]
+      yield Config.GmosSouth(g, f, u, c, t, a, n)

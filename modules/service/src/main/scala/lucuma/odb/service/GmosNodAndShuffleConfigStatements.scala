@@ -7,9 +7,12 @@ import cats.data.NonEmptyList
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.model.Observation
+import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.TelescopeConfigSpec
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.odb.data.Nullable
 import lucuma.odb.graphql.input.GmosNodAndShuffleConfigInput
+import lucuma.odb.sequence.OffsetPurposeDefaults
 import lucuma.odb.util.Codecs.*
 import skunk.*
 import skunk.implicits.*
@@ -99,6 +102,33 @@ object GmosNodAndShuffleConfigStatements:
         none,
         upsert(modeTable, _, defaultShuffleOffset, oids).some
       )
+
+  // GMOS has no modeled science aperture, so a position without an explicit
+  // purpose is on the object, as for the mode's other positions.
+  private val nod_position: Decoder[TelescopeConfig] =
+    (offset *: guide_state *: offset_purpose.opt).map: (o, g, p) =>
+      TelescopeConfigSpec(o, g, p).toTelescopeConfig(OffsetPurposeDefaults.AlwaysObject)
+
+  /** The option as a sequence uses it, read from `selectColumns`. */
+  val nod_and_shuffle: Decoder[GmosNodAndShuffle] =
+    (nod_position *: nod_position *: use_electronic_offsetting *: int4_pos *: int4_pos).to[GmosNodAndShuffle]
+
+  /** The columns `nod_and_shuffle` reads, from the table under `alias`. */
+  def selectColumns(alias: String): String =
+    Columns.map(c => s"$alias.$c").intercalate(", ")
+
+  /**
+   * The option an observation's sequence runs with.  None for a calibration,
+   * which is taken without it (see `spectroscopy.Science.nodAndShuffle`).
+   */
+  val SelectForSequence: Query[Observation.Id, GmosNodAndShuffle] =
+    sql"""
+      SELECT #${selectColumns("ns")}
+        FROM t_gmos_nod_and_shuffle_config ns
+        JOIN t_observation o ON o.c_observation_id = ns.c_observation_id
+       WHERE ns.c_observation_id = $observation_id
+         AND o.c_calibration_role IS NULL
+    """.query(nod_and_shuffle)
 
   def clone(originalId: Observation.Id, newId: Observation.Id): AppliedFragment =
     sql"""

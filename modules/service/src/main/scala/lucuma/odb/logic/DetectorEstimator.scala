@@ -4,19 +4,23 @@
 package lucuma.odb.logic
 
 import cats.syntax.either.*
+import cats.syntax.eq.*
 import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.Flamingos2ReadMode
 import lucuma.core.enums.GmosNorthDetector
 import lucuma.core.enums.GmosSouthDetector
+import lucuma.core.enums.ObserveClass
 import lucuma.core.model.sequence.DatasetEstimate
 import lucuma.core.model.sequence.DetectorEstimate
+import lucuma.core.model.sequence.StepConfig
 import lucuma.core.model.sequence.flamingos2.Flamingos2DynamicConfig
 import lucuma.core.model.sequence.flamingos2.Flamingos2StaticConfig
 import lucuma.core.model.sequence.ghost.GhostDetector
 import lucuma.core.model.sequence.ghost.GhostDynamicConfig
 import lucuma.core.model.sequence.ghost.GhostStaticConfig
 import lucuma.core.model.sequence.gmos.DynamicConfig
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gmos.StaticConfig
 import lucuma.core.model.sequence.gnirs.GnirsDynamicConfig
 import lucuma.core.model.sequence.gnirs.GnirsStaticConfig
@@ -83,26 +87,38 @@ object DetectorEstimator {
         datasetEstimate(ghost.blue.value, _.blue)
     }
 
-    extension (gn: DynamicConfig.GmosNorth) {
-      def readoutKey(detector: GmosNorthDetector): GmosReadoutTime.Key =
-        GmosReadoutTime.Key(detector.asLeft, gn.readout, gn.roi)
+    // Under nod & shuffle a science step takes every cycle and its overhead.
+    // Its other steps (acquisition, flats, arcs) are taken as usual.  See also
+    // `PendingExposureRules`, which draws the same line.
+    private def gmosExposure[D](
+      step:          ProtoStep[D],
+      exposure:      TimeSpan,
+      nodAndShuffle: Option[GmosNodAndShuffle]
+    ): TimeSpan =
+      val isScience: Boolean        = step.stepConfig === StepConfig.Science
+      val isAcquisition: Boolean    = step.observeClass === ObserveClass.Acquisition
+      nodAndShuffle.filter(_ => isScience && !isAcquisition).fold(exposure)(_.elapsedTime(exposure))
 
-      def datasetEstimate(detector: GmosNorthDetector): DatasetEstimate =
+    extension (step: ProtoStep[DynamicConfig.GmosNorth]) {
+      def readoutKey(detector: GmosNorthDetector): GmosReadoutTime.Key =
+        GmosReadoutTime.Key(detector.asLeft, step.value.readout, step.value.roi)
+
+      def datasetEstimate(static: StaticConfig.GmosNorth): DatasetEstimate =
         DatasetEstimate(
-          gn.exposure,
-          ctx.gmosReadout(readoutKey(detector)),
+          gmosExposure(step, step.value.exposure, static.nodAndShuffle),
+          ctx.gmosReadout(readoutKey(static.detector)),
           ctx.enums.TimeEstimate.GmosNorthWrite.time
         )
     }
 
-    extension (gs: DynamicConfig.GmosSouth) {
+    extension (step: ProtoStep[DynamicConfig.GmosSouth]) {
       def readoutKey(detector: GmosSouthDetector): GmosReadoutTime.Key =
-        GmosReadoutTime.Key(detector.asRight, gs.readout, gs.roi)
+        GmosReadoutTime.Key(detector.asRight, step.value.readout, step.value.roi)
 
-      def datasetEstimate(detector: GmosSouthDetector): DatasetEstimate =
+      def datasetEstimate(static: StaticConfig.GmosSouth): DatasetEstimate =
         DatasetEstimate(
-          gs.exposure,
-          ctx.gmosReadout(readoutKey(detector)),
+          gmosExposure(step, step.value.exposure, static.nodAndShuffle),
+          ctx.gmosReadout(readoutKey(static.detector)),
           ctx.enums.TimeEstimate.GmosSouthWrite.time
         )
     }
@@ -173,7 +189,7 @@ object DetectorEstimator {
         DetectorEstimate(
           "GMOS North",
           s"GMOS North ${static.detector.shortName} Detector Array",
-          step.value.datasetEstimate(static.detector),
+          step.datasetEstimate(static),
           1.refined
         )
       )
@@ -183,7 +199,7 @@ object DetectorEstimator {
         DetectorEstimate(
           "GMOS South",
           s"GMOS South ${static.detector.shortName} Detector Array",
-          step.value.datasetEstimate(static.detector),
+          step.datasetEstimate(static),
           1.refined
         )
       )
