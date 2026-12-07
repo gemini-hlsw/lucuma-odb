@@ -21,6 +21,7 @@ import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.ScienceBand
 import lucuma.core.enums.TacPartnerDecision
 import lucuma.core.enums.TimeAccountingCategory
+import lucuma.core.enums.TooActivation
 import lucuma.core.model.CallForProposals
 import lucuma.core.model.CloudExtinction
 import lucuma.core.model.Observation
@@ -763,6 +764,62 @@ class observation_workflow
       _   <- runObscalcUpdateAs(serviceUser, pid, oid)
       _   <- setReady(oid, json"""{ "setObservationWorkflowState": { "state": "READY" } }""".asRight)
     yield ()
+
+  def setTooActivation(oid: Observation.Id, activation: TooActivation): IO[Unit] =
+    query(
+      pi,
+      s"""
+        mutation {
+          updateObservations(input: {
+            SET: { schedulingConstraints: { tooActivation: ${activation.tag.toScreamingSnakeCase} } }
+            WHERE: { id: { EQ: "$oid" } }
+          }) { observations { id } }
+        }
+      """
+    ).void
+
+  // An interrupting ToO can only be in Band 1, so with no Band 1 time it is left
+  // without a band and can't be made Ready.
+  test("an interrupting ToO in a program without Band 1 time is Undefined"):
+    val setup: IO[Observation.Id] =
+      for
+        pid <- createProgramAs(pi)
+        tid <- createTargetWithProfileAs(pi, pid)
+        oid <- createGmosSouthLongSlitObservationAs(pi, pid, List(tid))
+        _   <- setTooActivation(oid, TooActivation.Interrupting)
+        _   <- setAllocationsAs(staff, pid, List(AllocationInput(TimeAccountingCategory.CA, ScienceBand.Band2, 4.hourTimeSpan)))
+        _   <- computeItcResultAs(pi, oid)
+        _   <- runObscalcUpdateAs(serviceUser, pid, oid)
+      yield oid
+
+    setup.flatMap: oid =>
+      expect(
+        pi,
+        workflowQuery(oid),
+        expected = workflowQueryResult(
+          CalculatedValue(
+            CalculationState.Ready,
+            ObservationWorkflow(
+              ObservationWorkflowState.Undefined,
+              List(ObservationWorkflowState.Inactive),
+              List(ObservationValidation.configuration(BandValidator.interruptingWithoutBand1))
+            )
+          )
+        ).asRight
+      )
+
+  test("an interrupting ToO needs no band in a program without allocations"):
+    for
+      pid <- createProgramAs(pi)
+      tid <- createTargetWithProfileAs(pi, pid)
+      oid <- createGmosSouthLongSlitObservationAs(pi, pid, List(tid))
+      _   <- computeItcResultAs(pi, oid)
+      _   <- setTooActivation(oid, TooActivation.Interrupting)
+      _   <- runObscalcUpdateAs(serviceUser, pid, oid)
+      w   <- query(pi, workflowQuery(oid)).map(_.noSpaces)
+    yield
+      assert(!w.contains(BandValidator.interruptingWithoutBand1), w)
+      assert(!w.contains(BandValidator.missingScienceBand), w)
 
   test("recommended times raise no band error until acceptance assigns the band"):
     def workflowJson(pid: Program.Id, oid: Observation.Id): IO[String] =
