@@ -13,6 +13,7 @@ import cats.syntax.flatMap.*
 import cats.syntax.foldable.*
 import cats.syntax.functor.*
 import cats.syntax.option.*
+import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.MosPreImaging
 import lucuma.core.enums.ObservingModeType
@@ -22,6 +23,7 @@ import lucuma.core.model.sequence.gmos.DynamicConfig
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gmos.StaticConfig
 import lucuma.odb.sequence.gmos.InitialConfigs
+import lucuma.odb.sequence.gmos.longslit.LongSlit
 import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.GmosCodecs.*
 import skunk.*
@@ -141,10 +143,20 @@ object GmosSequenceService:
             case _                                   =>
               none
 
+        // The option's defaults depend on the rest of the mode's configuration.
+        // Long slit values always resolve; a mode whose values may not has no
+        // default static config until they do.
+        def nodAndShuffle(role: Option[CalibrationRole]): F[Option[GmosNodAndShuffle]] =
+          gmosLongSlitService.selectNorth(List(observationId)).map:
+            _.get(observationId)
+             .flatMap(LongSlit.gmosNorthStatic(_, role).toOption)
+             .flatMap(_.nodAndShuffle)
+
         for
           params <- session.option(Statements.selectStaticParams("north"))(observationId)
-          ns     <- session.option(GmosNodAndShuffleConfigStatements.SelectForSequence)(observationId)
-        yield params.flatMap(toStatic(_, _, ns))
+          ns     <- params.fold(none[GmosNodAndShuffle].pure[F]): (mode, _, role) =>
+                      if mode === ObservingModeType.GmosNorthLongSlit then nodAndShuffle(role) else none[GmosNodAndShuffle].pure[F]
+        yield params.flatMap((mode, variant, _) => toStatic(mode, variant, ns))
 
       override def selectGmosNorthStaticOrDefault(
         observationId: Observation.Id
@@ -196,10 +208,20 @@ object GmosSequenceService:
             case _                                   =>
               none
 
+        // The option's defaults depend on the rest of the mode's configuration.
+        // Long slit values always resolve; a mode whose values may not has no
+        // default static config until they do.
+        def nodAndShuffle(role: Option[CalibrationRole]): F[Option[GmosNodAndShuffle]] =
+          gmosLongSlitService.selectSouth(List(observationId)).map:
+            _.get(observationId)
+             .flatMap(LongSlit.gmosSouthStatic(_, role).toOption)
+             .flatMap(_.nodAndShuffle)
+
         for
           params <- session.option(Statements.selectStaticParams("south"))(observationId)
-          ns     <- session.option(GmosNodAndShuffleConfigStatements.SelectForSequence)(observationId)
-        yield params.flatMap(toStatic(_, _, ns))
+          ns     <- params.fold(none[GmosNodAndShuffle].pure[F]): (mode, _, role) =>
+                      if mode === ObservingModeType.GmosSouthLongSlit then nodAndShuffle(role) else none[GmosNodAndShuffle].pure[F]
+        yield params.flatMap((mode, variant, _) => toStatic(mode, variant, ns))
 
       override def selectGmosSouthStaticOrDefault(
         observationId: Observation.Id
@@ -315,15 +337,16 @@ object GmosSequenceService:
     val SelectGmosSouthStatic: Query[Observation.Id, StaticConfig.GmosSouth] =
       selectStatic("south", gmos_south_static)
 
-    def selectStaticParams(site: String): Query[Observation.Id, (ObservingModeType, Option[ImagingVariantType])] =
+    def selectStaticParams(site: String): Query[Observation.Id, (ObservingModeType, Option[ImagingVariantType], Option[CalibrationRole])] =
       sql"""
         SELECT o.c_observing_mode_type,
-               i.c_variant
+               i.c_variant,
+               o.c_calibration_role
           FROM t_observation o
           LEFT JOIN t_gmos_#${site}_imaging i ON i.c_observation_id = o.c_observation_id
          WHERE o.c_observation_id = $observation_id
            AND o.c_observing_mode_type IS NOT NULL
-      """.query(observing_mode_type *: imaging_variant.opt)
+      """.query(observing_mode_type *: imaging_variant.opt *: calibration_role.opt)
 
     def insertStatic[A](site: String, encoderA: Encoder[A]): Query[(Observation.Id, A), Long] =
       sql"""

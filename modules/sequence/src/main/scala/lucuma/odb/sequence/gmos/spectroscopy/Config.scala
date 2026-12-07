@@ -18,7 +18,7 @@ import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gmos.GmosFpuMask
-import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.core.model.sequence.gmos.longslit.*
 
 /**
@@ -113,8 +113,12 @@ trait Config[G, L, U] extends Product with Serializable:
    */
   def telescopeConfigs: NonEmptyList[TelescopeConfig]
 
-  /** Nod & shuffle, where the mode offers it and it is on. */
-  def nodAndShuffle: Option[GmosNodAndShuffle] =
+  /** Nod & shuffle as configured, where the mode offers it and it is on. */
+  def nodAndShuffle: Option[GmosNodAndShuffleConfig] =
+    None
+
+  /** What `nodAndShuffle` comes to, with its defaults, for this configuration. */
+  def resolvedNodAndShuffle: Option[Either[String, GmosNodAndShuffleConfig.Resolved]] =
     None
 
   def ccdMode: GmosCcdMode =

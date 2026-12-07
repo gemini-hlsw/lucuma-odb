@@ -2237,6 +2237,13 @@ type GmosNodAndShuffle {
 """
 GMOS nod & shuffle as an option of an observing mode.  In each cycle the
 telescope nods between positions A and B while the detector shuffles the charge.
+
+Each value is the explicit one, where set, or else a default.  The defaults are
+those of the preset the observing mode starts with (for long slit, nodding along
+the slit) and the rest of the observation.
+
+This is the option of the long slit modes, whose presets have a default for
+every value.
 """
 type GmosNodAndShuffleConfig {
   """
@@ -2246,9 +2253,29 @@ type GmosNodAndShuffleConfig {
   telescopeConfigA: TelescopeConfigSpec!
 
   """
+  Nod position A as set explicitly, if it is.
+  """
+  explicitTelescopeConfigA: TelescopeConfigSpec
+
+  """
+  Default nod position A.
+  """
+  defaultTelescopeConfigA: TelescopeConfigSpec!
+
+  """
   Nod position B, as for `telescopeConfigA`.
   """
   telescopeConfigB: TelescopeConfigSpec!
+
+  """
+  Nod position B as set explicitly, if it is.
+  """
+  explicitTelescopeConfigB: TelescopeConfigSpec
+
+  """
+  Default nod position B.
+  """
+  defaultTelescopeConfigB: TelescopeConfigSpec!
 
   """
   Whether to nod with electronic offsets (moving the guide point of the OIWFS)
@@ -2257,48 +2284,105 @@ type GmosNodAndShuffleConfig {
   useElectronicOffsetting: Boolean!
 
   """
-  Shuffle distance, in unbinned detector rows
+  Whether to nod with electronic offsets as set explicitly, if it is.
+  """
+  explicitUseElectronicOffsetting: Boolean
+
+  """
+  Default electronic offsetting: on when both nod positions are on the object
+  and close enough to each other.
+  """
+  defaultUseElectronicOffsetting: Boolean!
+
+  """
+  Shuffle distance, in unbinned detector rows.
   """
   shuffleOffset: PosInt!
 
   """
-  Number of nod cycles in an exposure
+  Shuffle distance as set explicitly, if it is.
+  """
+  explicitShuffleOffset: PosInt
+
+  """
+  Default shuffle distance: the detector's own.
+  """
+  defaultShuffleOffset: PosInt!
+
+  """
+  Exposure at each nod position of each cycle.  A time and count exposure time
+  mode sets the time of a whole step, which is then divided among the cycles
+  and the two positions, so that this is the explicit or default value only
+  when the cycles come to a whole number of it.
+  """
+  timePerPosition: TimeSpan!
+
+  """
+  Time per position as set explicitly, if it is.
+  """
+  explicitTimePerPosition: TimeSpan
+
+  """
+  Default time per position.
+  """
+  defaultTimePerPosition: TimeSpan!
+
+  """
+  Number of nod cycles in a step.
   """
   shuffleCycles: PosInt!
+
+  """
+  Number of nod cycles as set explicitly, if it is.
+  """
+  explicitShuffleCycles: PosInt
+
+  """
+  Default number of nod cycles.  With a time and count exposure time mode,
+  which sets the time of a whole step, as many as that time holds at the time
+  per position.  Otherwise the most that keep a step, cycle overheads
+  included, within the cosmic ray limit.
+  """
+  defaultShuffleCycles: PosInt!
 }
 
 """
-Turns on, or edits, the nod & shuffle option of a GMOS observing mode.  A field
-that is left out keeps its value, or takes its default when the option was off.
+Turns on, or edits, the nod & shuffle option of a GMOS observing mode.  Each
+field sets a value explicitly.  It may be unset by assigning a null value, so
+that it takes its default, or ignored by skipping it altogether.  An empty
+input turns the option on with every default.
 """
 input GmosNodAndShuffleConfigInput {
   """
-  Nod position A, which replaces the whole position.  Defaults to a guided
-  position on the target.  Unlike the mode's telescope configurations, a nod
-  position may be on the SKY.
+  Nod position A, which replaces the whole position.  Unlike the mode's
+  telescope configurations, a nod position may be on the SKY.
   """
-  telescopeConfigA: TelescopeConfigInput
+  explicitTelescopeConfigA: TelescopeConfigInput
 
   """
-  Nod position B, as for `telescopeConfigA`.
+  Nod position B, as for `explicitTelescopeConfigA`.
   """
-  telescopeConfigB: TelescopeConfigInput
+  explicitTelescopeConfigB: TelescopeConfigInput
 
   """
-  Whether to nod with electronic offsets.  Defaults to false.
+  Whether to nod with electronic offsets.
   """
-  useElectronicOffsetting: Boolean
+  explicitUseElectronicOffsetting: Boolean
 
   """
-  Shuffle distance, in unbinned detector rows.  Defaults to the detector's
-  shuffle distance.
+  Shuffle distance, in unbinned detector rows.
   """
-  shuffleOffset: PosInt
+  explicitShuffleOffset: PosInt
 
   """
-  Number of nod cycles in an exposure.  Defaults to 1.
+  Exposure at each nod position of each cycle, which must be positive.
   """
-  shuffleCycles: PosInt
+  explicitTimePerPosition: TimeSpanInput
+
+  """
+  Number of nod cycles in a step.
+  """
+  explicitShuffleCycles: PosInt
 }
 
 """

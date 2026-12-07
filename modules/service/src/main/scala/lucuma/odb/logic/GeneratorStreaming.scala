@@ -640,7 +640,7 @@ object GeneratorStreaming:
         gmosSequenceService.selectGmosNorthStatic(context.oid).flatMap: stored =>
           selectOrGenerate(
             context,
-            stored.getOrElse(context.params.observingMode.asGmosNorthLongSlit.fold(GmosInitialConfigs.GmosNorthStatic)(GmosLongSlit.gmosNorthStatic(_, context.params.calibrationRole))),
+            stored.getOrElse(context.params.observingMode.asGmosNorthLongSlit.flatMap(GmosLongSlit.gmosNorthStatic(_, context.params.calibrationRole).toOption).getOrElse(GmosInitialConfigs.GmosNorthStatic)),
             sequenceService.selectGmosNorthSequence(context.oid, _, _),
             generateGmosNorthLongSlit(context)
           )
@@ -739,7 +739,7 @@ object GeneratorStreaming:
         gmosSequenceService.selectGmosSouthStatic(context.oid).flatMap: stored =>
           selectOrGenerate(
             context,
-            stored.getOrElse(context.params.observingMode.asGmosSouthLongSlit.fold(GmosInitialConfigs.GmosSouthStatic)(GmosLongSlit.gmosSouthStatic(_, context.params.calibrationRole))),
+            stored.getOrElse(context.params.observingMode.asGmosSouthLongSlit.flatMap(GmosLongSlit.gmosSouthStatic(_, context.params.calibrationRole).toOption).getOrElse(GmosInitialConfigs.GmosSouthStatic)),
             sequenceService.selectGmosSouthSequence(context.oid, _, _),
             generateGmosSouthLongSlit(context)
           )

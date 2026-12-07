@@ -22,6 +22,9 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
     )
 
   private def createObservation(nodAndShuffle: String): IO[Observation.Id] =
+    createObservation(nodAndShuffle, "")
+
+  private def createObservation(nodAndShuffle: String, exposureTimeMode: String): IO[Observation.Id] =
     for
       p <- createProgram
       t <- createTargetWithProfileAs(pi, p)
@@ -36,6 +39,7 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
                  fpu: LONG_SLIT_0_50,
                  centralWavelength: { nanometers: 500 }
                  nodAndShuffle: $nodAndShuffle
+                 $exposureTimeMode
                }
              """
            )
@@ -107,7 +111,7 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
 
   test("the static config carries the option"):
     for
-      o <- createObservation("{ telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 3 } } }, shuffleCycles: 5 }")
+      o <- createObservation("{ explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 3 } } }, explicitShuffleCycles: 5 }")
       c <- executionConfig(o)
     yield
       val ns = c.hcursor.downFields("static", "nodAndShuffle")
@@ -122,22 +126,36 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
       c <- executionConfig(o)
     yield assertEquals(c.hcursor.downFields("static", "nodAndShuffle").require[Json], Json.Null)
 
-  test("both positions on the object: the step's time is split among them and the cycles"):
+  test("every default: as many 60 s cycles as the cosmic ray limit allows"):
     for
-      o <- createObservation("{ telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 3 } } }, shuffleCycles: 5 }")
+      o <- createObservation("{}")
+      c <- executionConfig(o)
+    yield
+      assertEquals(c.hcursor.downFields("static", "nodAndShuffle", "shuffleCycles").require[Int], 7)
+      val science = steps(c).filter(_.stepType === "SCIENCE")
+      // 1800 s on the object / (2 positions x 60 s x 7 cycles), rounded up
+      assertEquals(science.size, 3)
+      science.foreach: s =>
+        assertSeconds(s.exposure, "60")
+        // 840 s open shutter + 7 cycles x 36 s
+        assertSeconds(s.estExposure, "1092")
+
+  test("both positions on the object: enough steps for the time on the object"):
+    for
+      o <- createObservation("{ explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 3 } } }, explicitShuffleCycles: 5 }")
       c <- executionConfig(o)
     yield
       val science = steps(c).filter(_.stepType === "SCIENCE")
       assertEquals(science.size, 3)
       science.foreach: s =>
-        // 600 s on the object / (2 positions x 5 cycles)
+        // 1800 s on the object / (2 positions x 60 s x 5 cycles) = 3 steps
         assertSeconds(s.exposure, "60")
         // 600 s open shutter + 5 cycles x 36 s
         assertSeconds(s.estExposure, "780")
 
   test("one step holds every cycle, at the base position"):
     for
-      o <- createObservation("{ shuffleCycles: 5 }")
+      o <- createObservation("{ explicitShuffleCycles: 5 }")
       c <- executionConfig(o)
     yield
       steps(c).filter(_.stepType === "SCIENCE").foreach: s =>
@@ -145,20 +163,22 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
         assertSeconds(s.q, "0")
         assertEquals(s.guiding, "ENABLED")
 
-  test("a sky position adds nothing to the time on the object"):
+  test("a sky position adds nothing to the time on the object, so it takes twice the steps"):
     for
-      o <- createObservation("{ telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 60 } }, explicitPurpose: SKY }, shuffleCycles: 5 }")
+      o <- createObservation("{ explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 60 } }, explicitPurpose: SKY }, explicitShuffleCycles: 5 }")
       c <- executionConfig(o)
     yield
-      steps(c).filter(_.stepType === "SCIENCE").foreach: s =>
-        // 600 s on the object / (1 position x 5 cycles)
-        assertSeconds(s.exposure, "120")
-        // 1200 s open shutter + 5 cycles x 36 s
-        assertSeconds(s.estExposure, "1380")
+      val science = steps(c).filter(_.stepType === "SCIENCE")
+      // 1800 s on the object / (1 position x 60 s x 5 cycles)
+      assertEquals(science.size, 6)
+      science.foreach: s =>
+        assertSeconds(s.exposure, "60")
+        // 600 s open shutter + 5 cycles x 36 s
+        assertSeconds(s.estExposure, "780")
 
   test("electronic offsetting has a shorter cycle overhead"):
     for
-      o <- createObservation("{ useElectronicOffsetting: true, shuffleCycles: 5 }")
+      o <- createObservation("{ explicitUseElectronicOffsetting: true, explicitShuffleCycles: 5 }")
       c <- executionConfig(o)
     yield
       steps(c).filter(_.stepType === "SCIENCE").foreach: s =>
@@ -167,7 +187,7 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
 
   test("flats and arcs are taken without nod & shuffle"):
     for
-      o <- createObservation("{ shuffleCycles: 5 }")
+      o <- createObservation("{ explicitShuffleCycles: 5 }")
       c <- executionConfig(o)
     yield
       val gcal = steps(c).filter(_.stepType === "GCAL")
@@ -178,8 +198,8 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
     for
       o <- createObservation(
              """{
-               telescopeConfigA: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 60 } }, explicitPurpose: SKY }
-               telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: -60 } }, explicitPurpose: SKY }
+               explicitTelescopeConfigA: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 60 } }, explicitPurpose: SKY }
+               explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: -60 } }, explicitPurpose: SKY }
              }"""
            )
       r <- query(pi, s"""query { executionConfig(observationId: "$o") { gmosNorth { science { nextAtom { description } } } } }""").attempt
@@ -187,7 +207,7 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
 
   test("a recorded visit takes the option as its static config"):
     for
-      o <- createObservation("{ shuffleCycles: 5 }")
+      o <- createObservation("{ explicitShuffleCycles: 5 }")
       j <- query(serviceUser, s"""mutation { recordVisit(input: { observationId: "$o" }) { visit { gmosNorth { nodAndShuffle { shuffleCycles } } } } }""")
     yield assertEquals(j.hcursor.downFields("recordVisit", "visit", "gmosNorth", "nodAndShuffle", "shuffleCycles").require[Int], 5)
 
@@ -195,12 +215,36 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
     for
       o <- createObservation("null")
       _ <- recordVisitAs(serviceUser, o)
-      _ <- query(pi, s"""mutation { updateObservations(input: { WHERE: { id: { EQ: "$o" } }, SET: { observingMode: { gmosNorthLongSlit: { nodAndShuffle: { shuffleCycles: 5 } } } } }) { observations { id } } }""")
+      _ <- query(pi, s"""mutation { updateObservations(input: { WHERE: { id: { EQ: "$o" } }, SET: { observingMode: { gmosNorthLongSlit: { nodAndShuffle: { explicitShuffleCycles: 5 } } } } }) { observations { id } } }""")
       c <- executionConfig(o)
     yield assertEquals(c.hcursor.downFields("static", "nodAndShuffle").require[Json], Json.Null)
 
   test("a step too long for the science period says so"):
     for
-      o <- createObservation("{ shuffleCycles: 100 }")
+      o <- createObservation("{ explicitShuffleCycles: 100 }")
       r <- query(pi, s"""query { executionConfig(observationId: "$o") { gmosNorth { science { nextAtom { description } } } } }""").attempt
     yield assert(r.left.toOption.exists(_.getMessage.contains("Nod & shuffle steps over")), r.toString)
+
+  private val TimeAndCount: String =
+    "exposureTimeMode: { timeAndCount: { time: { minutes: 10 }, count: 3, at: { nanometers: 500 } } }"
+
+  test("time and count: the time is a whole step, which takes the cycles that fill it"):
+    for
+      o <- createObservation("{ explicitTimePerPosition: { seconds: 100 } }", TimeAndCount)
+      c <- executionConfig(o)
+    yield
+      // 600 s / (2 positions x 100 s)
+      assertEquals(c.hcursor.downFields("static", "nodAndShuffle", "shuffleCycles").require[Int], 3)
+      val science = steps(c).filter(_.stepType === "SCIENCE")
+      assertEquals(science.size, 3)
+      science.foreach(s => assertSeconds(s.exposure, "100"))
+
+  test("time and count with explicit cycles: the time is divided among them"):
+    for
+      o <- createObservation("{ explicitShuffleCycles: 4 }", TimeAndCount)
+      c <- executionConfig(o)
+    yield
+      val science = steps(c).filter(_.stepType === "SCIENCE")
+      assertEquals(science.size, 3)
+      // 600 s / (2 positions x 4 cycles)
+      science.foreach(s => assertSeconds(s.exposure, "75"))

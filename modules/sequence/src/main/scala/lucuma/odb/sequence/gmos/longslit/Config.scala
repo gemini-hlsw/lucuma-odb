@@ -21,10 +21,12 @@ import lucuma.core.math.Angle
 import lucuma.core.math.WavelengthDelta
 import lucuma.core.math.WavelengthDither
 import lucuma.core.math.units.Pixels
+import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.GmosFpuMask
-import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.core.util.Enumerated
+import lucuma.odb.sequence.gmos.NodAndShuffleContext
 import lucuma.odb.sequence.gmos.spectroscopy
 import lucuma.odb.sequence.gmos.spectroscopy.Config.Common
 import lucuma.odb.sequence.syntax.hash.*
@@ -48,6 +50,18 @@ sealed trait Config[G: Enumerated, L: Enumerated, U: Enumerated] extends spectro
     GmosFpuMask.Builtin(fpu)
 
   def acquisition: AcquisitionConfig[L]
+
+  def nodAndShuffleContext: NodAndShuffleContext
+
+  // A time and count exposure mode sets the time of a whole step.
+  override def resolvedNodAndShuffle: Option[Either[String, GmosNodAndShuffleConfig.Resolved]] =
+    nodAndShuffle.map:
+      _.resolve(
+        nodAndShuffleContext.preset,
+        nodAndShuffleContext.detectorShuffleOffset,
+        nodAndShuffleContext.mask,
+        ExposureTimeMode.timeAndCount.getOption(exposureTimeMode).map(_.time)
+      )
 
   def hashBytes: Array[Byte] =
     val bao: ByteArrayOutputStream = new ByteArrayOutputStream(256)
@@ -73,15 +87,23 @@ sealed trait Config[G: Enumerated, L: Enumerated, U: Enumerated] extends spectro
     out.write(acquisition.hashBytes)
 
     // Only when on, so that a config without it keeps its hash.
+    // Each value is preceded by whether it is set, so that an unset value
+    // and a set one never write the same bytes.
+    def writeOption[A](value: Option[A])(write: A => Unit): Unit =
+      out.writeBoolean(value.isDefined)
+      value.foreach(write)
+
     nodAndShuffle.foreach: ns =>
-      List(ns.posA, ns.posB).foreach: tc =>
-        out.writeLong(tc.offset.p.toAngle.toMicroarcseconds)
-        out.writeLong(tc.offset.q.toAngle.toMicroarcseconds)
-        out.writeChars(tc.guiding.tag)
-        out.writeChars(tc.purpose.tag)
-      out.writeBoolean(ns.useElectronicOffsetting.value)
-      out.writeInt(ns.shuffleOffset.value)
-      out.writeInt(ns.shuffleCycles.value)
+      List(ns.explicitPosA, ns.explicitPosB).foreach: position =>
+        writeOption(position): tc =>
+          out.writeLong(tc.offset.p.toAngle.toMicroarcseconds)
+          out.writeLong(tc.offset.q.toAngle.toMicroarcseconds)
+          out.writeChars(tc.guiding.tag)
+          writeOption(tc.explicitPurpose)(purpose => out.writeChars(purpose.tag))
+      writeOption(ns.explicitUseElectronicOffsetting)(e => out.writeBoolean(e.value))
+      writeOption(ns.explicitShuffleOffset)(o => out.writeInt(o.value))
+      writeOption(ns.explicitTimePerPosition)(t => out.writeLong(t.toMicroseconds))
+      writeOption(ns.explicitShuffleCycles)(c => out.writeInt(c.value))
 
     out.close()
     bao.toByteArray
@@ -95,7 +117,7 @@ object Config:
     common:           Common,
     telescopeConfigs: NonEmptyList[TelescopeConfig],
     acquisition:      AcquisitionConfig.GmosNorth,
-    override val nodAndShuffle: Option[GmosNodAndShuffle]
+    override val nodAndShuffle: Option[GmosNodAndShuffleConfig]
   ) extends Config[GmosNorthGrating, GmosNorthFilter, GmosNorthFpu]:
 
     override def coverage: WavelengthDelta =
@@ -109,6 +131,9 @@ object Config:
 
     override def withTelescopeConfigs(tcs: NonEmptyList[TelescopeConfig]): GmosNorth =
       copy(telescopeConfigs = tcs)
+
+    override def nodAndShuffleContext: NodAndShuffleContext =
+      NodAndShuffleContext.GmosNorthLongSlit
 
   object GmosNorth:
 
@@ -131,7 +156,7 @@ object Config:
     common:           Common,
     telescopeConfigs: NonEmptyList[TelescopeConfig],
     acquisition:      AcquisitionConfig.GmosSouth,
-    override val nodAndShuffle: Option[GmosNodAndShuffle]
+    override val nodAndShuffle: Option[GmosNodAndShuffleConfig]
   ) extends Config[GmosSouthGrating, GmosSouthFilter, GmosSouthFpu]:
 
     override def coverage: WavelengthDelta =
@@ -145,6 +170,9 @@ object Config:
 
     override def withTelescopeConfigs(tcs: NonEmptyList[TelescopeConfig]): GmosSouth =
       copy(telescopeConfigs = tcs)
+
+    override def nodAndShuffleContext: NodAndShuffleContext =
+      NodAndShuffleContext.GmosSouthLongSlit
 
   object GmosSouth:
 

@@ -7,6 +7,10 @@ package longslit
 
 import cats.Monad
 import cats.data.EitherT
+import cats.syntax.applicative.*
+import cats.syntax.either.*
+import cats.syntax.option.*
+import cats.syntax.traverse.*
 import fs2.Pure
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.model.Observation
@@ -30,13 +34,21 @@ object LongSlit:
       s <- EitherT(science)
     yield StreamingExecutionConfig.fromGenerators(static, a, s)).value
 
-  /** The static config of a sequence, whether generated or already stored. */
-  def gmosNorthStatic(config: Config.GmosNorth, calRole: Option[CalibrationRole]): StaticConfig.GmosNorth =
-    InitialConfigs.GmosNorthStatic.copy(nodAndShuffle = spectroscopy.Science.nodAndShuffle(config, calRole))
+  private def unavailable(observationId: Observation.Id, message: String): OdbError =
+    OdbError.SequenceUnavailable(observationId, s"Could not generate a sequence for $observationId: $message".some)
+
+  /**
+   * The static config of a generated sequence.  Its nod & shuffle is the
+   * mode's option with every default filled in, which may not be possible.
+   */
+  def gmosNorthStatic(config: Config.GmosNorth, calRole: Option[CalibrationRole]): Either[String, StaticConfig.GmosNorth] =
+    spectroscopy.Science.nodAndShuffle(config, calRole).sequence.map: resolved =>
+      InitialConfigs.GmosNorthStatic.copy(nodAndShuffle = resolved.map(_.nodAndShuffle))
 
   /** As for `gmosNorthStatic`. */
-  def gmosSouthStatic(config: Config.GmosSouth, calRole: Option[CalibrationRole]): StaticConfig.GmosSouth =
-    InitialConfigs.GmosSouthStatic.copy(nodAndShuffle = spectroscopy.Science.nodAndShuffle(config, calRole))
+  def gmosSouthStatic(config: Config.GmosSouth, calRole: Option[CalibrationRole]): Either[String, StaticConfig.GmosSouth] =
+    spectroscopy.Science.nodAndShuffle(config, calRole).sequence.map: resolved =>
+      InitialConfigs.GmosSouthStatic.copy(nodAndShuffle = resolved.map(_.nodAndShuffle))
 
   def gmosNorth[F[_]: Monad](
     observationId:  Observation.Id,
@@ -48,11 +60,14 @@ object LongSlit:
     scienceItc:     Either[OdbError, IntegrationTime],
     calRole:        Option[CalibrationRole]
   ): F[Either[OdbError, StreamingExecutionConfig[Pure, StaticConfig.GmosNorth, DynamicConfig.GmosNorth]]] =
-    val static = gmosNorthStatic(config, calRole)
-    instantiate(
-      static,
-      Acquisition.gmosNorth(observationId, estimator, static, namespace, config, acquisitionItc, calRole),
-      spectroscopy.Science.gmosNorth(observationId, estimator, static, namespace, expander, ObservingMode.GmosNorthLongSlitName, config, scienceItc, calRole)
+    gmosNorthStatic(config, calRole).fold(
+      unavailable(observationId, _).asLeft.pure[F],
+      static =>
+        instantiate(
+          static,
+          Acquisition.gmosNorth(observationId, estimator, static, namespace, config, acquisitionItc, calRole),
+          spectroscopy.Science.gmosNorth(observationId, estimator, static, namespace, expander, ObservingMode.GmosNorthLongSlitName, config, scienceItc, calRole)
+        )
     )
 
   def gmosSouth[F[_]: Monad](
@@ -65,11 +80,14 @@ object LongSlit:
     scienceItc:     Either[OdbError, IntegrationTime],
     calRole:        Option[CalibrationRole]
   ): F[Either[OdbError, StreamingExecutionConfig[Pure, StaticConfig.GmosSouth, DynamicConfig.GmosSouth]]] =
-    val static = gmosSouthStatic(config, calRole)
-    instantiate(
-      static,
-      Acquisition.gmosSouth(observationId, estimator, static, namespace, config, acquisitionItc, calRole),
-      spectroscopy.Science.gmosSouth(observationId, estimator, static, namespace, expander, ObservingMode.GmosSouthLongSlitName, config, scienceItc, calRole)
+    gmosSouthStatic(config, calRole).fold(
+      unavailable(observationId, _).asLeft.pure[F],
+      static =>
+        instantiate(
+          static,
+          Acquisition.gmosSouth(observationId, estimator, static, namespace, config, acquisitionItc, calRole),
+          spectroscopy.Science.gmosSouth(observationId, estimator, static, namespace, expander, ObservingMode.GmosSouthLongSlitName, config, scienceItc, calRole)
+        )
     )
 
 end LongSlit

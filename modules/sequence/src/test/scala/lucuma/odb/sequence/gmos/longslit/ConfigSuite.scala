@@ -9,9 +9,11 @@ import cats.Eq
 import cats.syntax.eq.*
 import cats.syntax.option.*
 import eu.timepit.refined.cats.*
-import lucuma.core.model.sequence.TelescopeConfig
-import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
-import lucuma.core.model.sequence.gmos.arb.ArbGmosNodAndShuffle.given
+import lucuma.core.enums.OffsetPurpose
+import lucuma.core.model.sequence.TelescopeConfigSpec
+import lucuma.core.model.sequence.arb.ArbTelescopeConfigSpec.given
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
+import lucuma.core.model.sequence.gmos.arb.ArbGmosNodAndShuffleConfig.given
 import lucuma.odb.sequence.gmos.longslit.arb.ArbGmosLongSlitConfig.given
 import monocle.Lens
 import munit.ScalaCheckSuite
@@ -19,25 +21,36 @@ import org.scalacheck.Prop.*
 
 class ConfigSuite extends ScalaCheckSuite:
 
-  private def hash(config: Config.GmosNorth, nodAndShuffle: Option[GmosNodAndShuffle]): List[Byte] =
+  private def hash(config: Config.GmosNorth, nodAndShuffle: Option[GmosNodAndShuffleConfig]): List[Byte] =
     config.copy(nodAndShuffle = nodAndShuffle).hashBytes.toList
+
+  private val Positions: List[Lens[GmosNodAndShuffleConfig, Option[TelescopeConfigSpec]]] =
+    List(GmosNodAndShuffleConfig.explicitPosA, GmosNodAndShuffleConfig.explicitPosB)
 
   // Obscalc serves a cached result while the hash stays the same, so no part
   // of the option may be left out of it.
   property("every part of the nod & shuffle option changes the hash"):
-    forAll { (config: Config.GmosNorth, ns: GmosNodAndShuffle, other: GmosNodAndShuffle) =>
-      def assertChanges[A: Eq](part: Lens[GmosNodAndShuffle, A]): Unit =
+    forAll { (config: Config.GmosNorth, ns: GmosNodAndShuffleConfig, other: GmosNodAndShuffleConfig) =>
+      def assertChanges[A: Eq](part: Lens[GmosNodAndShuffleConfig, A]): Unit =
         if part.get(ns) =!= part.get(other) then
           assertNotEquals(hash(config, part.replace(part.get(other))(ns).some), hash(config, ns.some))
 
-      assertNotEquals(hash(config, ns.some), hash(config, none))
+      // On with every default is not the same as off.
+      assertNotEquals(hash(config, GmosNodAndShuffleConfig.Default.some), hash(config, none))
 
-      List(GmosNodAndShuffle.posA, GmosNodAndShuffle.posB).foreach: position =>
-        assertChanges(position.andThen(TelescopeConfig.offset))
-        assertChanges(position.andThen(TelescopeConfig.guiding))
-        assertChanges(position.andThen(TelescopeConfig.purpose))
+      Positions.foreach(assertChanges(_))
+      assertChanges(GmosNodAndShuffleConfig.explicitUseElectronicOffsetting)
+      assertChanges(GmosNodAndShuffleConfig.explicitShuffleOffset)
+      assertChanges(GmosNodAndShuffleConfig.explicitTimePerPosition)
+      assertChanges(GmosNodAndShuffleConfig.explicitShuffleCycles)
+    }
 
-      assertChanges(GmosNodAndShuffle.useElectronicOffsetting)
-      assertChanges(GmosNodAndShuffle.shuffleOffset)
-      assertChanges(GmosNodAndShuffle.shuffleCycles)
+  property("the purpose of a nod position changes the hash"):
+    forAll { (config: Config.GmosNorth, spec: TelescopeConfigSpec) =>
+      Positions.foreach: position =>
+        def withPurpose(purpose: Option[OffsetPurpose]): List[Byte] =
+          hash(config, position.replace(TelescopeConfigSpec.explicitPurpose.replace(purpose)(spec).some)(GmosNodAndShuffleConfig.Default).some)
+
+        assertNotEquals(withPurpose(none), withPurpose(OffsetPurpose.Sky.some))
+        assertNotEquals(withPurpose(OffsetPurpose.Object.some), withPurpose(OffsetPurpose.Sky.some))
     }

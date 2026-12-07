@@ -43,6 +43,7 @@ import lucuma.core.enums.StepGuideState
 import lucuma.core.math.Offset
 import lucuma.core.math.Wavelength
 import lucuma.core.math.WavelengthDither
+import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.Atom
 import lucuma.core.model.sequence.StepViolation
@@ -50,6 +51,7 @@ import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.DynamicConfig.GmosNorth
 import lucuma.core.model.sequence.gmos.DynamicConfig.GmosSouth
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.core.model.sequence.gmos.StaticConfig
 import lucuma.core.optics.syntax.lens.*
 import lucuma.core.optics.syntax.optional.*
@@ -117,14 +119,15 @@ object Science:
       t -| CalValidityPeriod
 
   /**
-   * The nod & shuffle a science sequence is generated with.  Only the science
-   * observation nods and shuffles: its calibrations are taken without it.
+   * The nod & shuffle a science sequence is generated with, if its defaults
+   * can be worked out.  Only the science observation nods and shuffles: its
+   * calibrations are taken without it.
    */
   def nodAndShuffle[G, L, U](
     config:  Config[G, L, U],
     calRole: Option[CalibrationRole]
-  ): Option[GmosNodAndShuffle] =
-    config.nodAndShuffle.filter(_ => calRole.isEmpty)
+  ): Option[Either[String, GmosNodAndShuffleConfig.Resolved]] =
+    config.resolvedNodAndShuffle.filter(_ => calRole.isEmpty)
 
   /**
    * The times of a science step.
@@ -145,23 +148,38 @@ object Science:
     def plain(μs: PosLong): StepTime =
       StepTime(μs, μs)
 
-    /**
-     * Divides the time on the object that a step must deliver among the nod
-     * positions and cycles.  As elsewhere (see `calculateCycleCount`) only a
-     * position on the object counts, so a step with a sky position lasts
-     * twice as long.
-     */
-    def nodAndShuffle(ns: GmosNodAndShuffle, onObjectμs: PosLong): Either[String, StepTime] =
-      val onObject: Int = List(ns.posA, ns.posB).count(_.purpose === OffsetPurpose.Object)
+    def nodAndShuffle(resolved: GmosNodAndShuffleConfig.Resolved): Either[String, StepTime] =
       for
-        _ <- Either.cond(onObject > 0, (), "At least one nod position must be on the object.")
         e <- PosLong
-               .from(onObjectμs.value / (onObject.toLong * ns.shuffleCycles.value))
-               .leftMap(_ => "The exposure time is too short to divide among the nod & shuffle cycles.")
+               .from(resolved.timePerPosition.toMicroseconds)
+               .leftMap(_ => "The nod & shuffle time per position must be positive.")
         d <- PosLong
-               .from(ns.elapsedTime(TimeSpan.unsafeFromMicroseconds(e.value)).toMicroseconds)
+               .from(resolved.elapsedTime.toMicroseconds)
                .leftMap(_ => "The nod & shuffle step is too long.")
       yield StepTime(e, d)
+
+  /**
+   * How many nod & shuffle steps to take.  A time and count exposure mode
+   * asks for `count` steps.  Otherwise `μs` x `count` is the time on the
+   * object that the ITC asks for, and only a nod position on the object
+   * delivers any, so a step with a sky position counts for half.
+   */
+  def nodAndShuffleStepCount(
+    resolved:     GmosNodAndShuffleConfig.Resolved,
+    timeAndCount: Boolean,
+    μs:           PosLong,
+    count:        PosInt
+  ): Either[String, PosInt] =
+    val ns: GmosNodAndShuffle = resolved.nodAndShuffle
+    val onObject: Int         = List(ns.posA, ns.posB).count(_.purpose === OffsetPurpose.Object)
+    val perStep: BigInt       = BigInt(onObject) * resolved.timePerPosition.toMicroseconds * ns.shuffleCycles.value
+    val requested: BigInt     = BigInt(μs.value) * count.value
+    for
+      _ <- Either.cond(onObject > 0, (), "At least one nod position must be on the object.")
+      _ <- Either.cond(perStep > 0, (), "The nod & shuffle time per position must be positive.")
+      n <- if timeAndCount then count.asRight
+           else PosInt.from(((requested + perStep - 1) / perStep).min(Int.MaxValue).toInt).leftMap(_ => "The nod & shuffle step count must be positive.")
+    yield n
 
   // Lens from the step to its telescope offset.
   private def protoStepOffset[D]: Lens[ProtoStep[D], Offset] =
@@ -565,12 +583,13 @@ object Science:
                 case None     =>
                   (configʹ, StepTime.plain(μs), n).asRight
                 case Some(ns) =>
-                  StepTime
-                    .nodAndShuffle(ns, μs)
-                    .bimap(
-                      sequenceUnavailable,
-                      (configʹ.withTelescopeConfigs(NonEmptyList.one(TelescopeConfig.Default)), _, n)
-                    )
+                  val timeAndCount: Boolean = ExposureTimeMode.timeAndCount.getOption(config.exposureTimeMode).isDefined
+                  (for
+                    resolved <- ns
+                    stepTime <- StepTime.nodAndShuffle(resolved)
+                    steps    <- nodAndShuffleStepCount(resolved, timeAndCount, μs, n)
+                  yield (configʹ.withTelescopeConfigs(NonEmptyList.one(TelescopeConfig.Default)), stepTime, steps))
+                    .leftMap(sequenceUnavailable)
 
         // If a step is longer than the science period, there will never be
         // time enough to do any science steps.

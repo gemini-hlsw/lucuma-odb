@@ -5,14 +5,11 @@ package lucuma.odb.service
 
 import cats.data.NonEmptyList
 import cats.syntax.all.*
-import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.model.Observation
-import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.TelescopeConfigSpec
-import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.odb.data.Nullable
 import lucuma.odb.graphql.input.GmosNodAndShuffleConfigInput
-import lucuma.odb.sequence.OffsetPurposeDefaults
 import lucuma.odb.util.Codecs.*
 import skunk.*
 import skunk.implicits.*
@@ -32,54 +29,55 @@ object GmosNodAndShuffleConfigStatements:
       "c_b_offset_purpose",
       "c_use_electronic_offsetting",
       "c_shuffle_offset",
+      "c_time_per_position",
       "c_shuffle_cycles"
     )
 
-  private val ShuffleOffset: String =
-    "c_shuffle_offset"
+  // Nothing for a value that is not given; a null one clears its column.
+  private def value[A](column: String, codec: Codec[A], input: Nullable[A]): List[(String, AppliedFragment)] =
+    input.fold(
+      List(column -> sql"${codec.opt}"(none)),
+      Nil,
+      a => List(column -> sql"$codec"(a))
+    )
 
   // A position is written as a whole, purpose included.
-  private def position(name: String, spec: Option[TelescopeConfigSpec]): List[(String, AppliedFragment)] =
-    spec.toList.flatMap: config =>
-      List(
-        s"c_${name}_offset_p"       -> sql"$angle_µas"(config.offset.p.toAngle),
-        s"c_${name}_offset_q"       -> sql"$angle_µas"(config.offset.q.toAngle),
-        s"c_${name}_guide_state"    -> sql"$guide_state"(config.guiding),
-        s"c_${name}_offset_purpose" -> sql"${offset_purpose.opt}"(config.explicitPurpose)
-      )
+  private def position(name: String, input: Nullable[TelescopeConfigSpec]): List[(String, AppliedFragment)] =
+    value(s"c_${name}_offset_p",    angle_µas,   input.map(_.offset.p.toAngle)) ++
+    value(s"c_${name}_offset_q",    angle_µas,   input.map(_.offset.q.toAngle)) ++
+    value(s"c_${name}_guide_state", guide_state, input.map(_.guiding))          ++
+    input.fold(
+      List(s"c_${name}_offset_purpose" -> sql"${offset_purpose.opt}"(none)),
+      Nil,
+      config => List(s"c_${name}_offset_purpose" -> sql"${offset_purpose.opt}"(config.explicitPurpose))
+    )
 
   private def givenValues(input: GmosNodAndShuffleConfigInput): List[(String, AppliedFragment)] =
-    position("a", input.telescopeConfigA) ++
-    position("b", input.telescopeConfigB) ++
-    List(
-      input.useElectronicOffsetting.map(e => "c_use_electronic_offsetting" -> sql"$use_electronic_offsetting"(e)),
-      input.shuffleOffset.map(o => ShuffleOffset -> sql"$int4_pos"(o)),
-      input.shuffleCycles.map(c => "c_shuffle_cycles" -> sql"$int4_pos"(c))
-    ).flatten
+    position("a", input.explicitTelescopeConfigA) ++
+    position("b", input.explicitTelescopeConfigB) ++
+    value("c_use_electronic_offsetting", use_electronic_offsetting, input.explicitUseElectronicOffsetting) ++
+    value("c_shuffle_offset",            int4_pos,                  input.explicitShuffleOffset)           ++
+    value("c_time_per_position",         time_span,                 input.explicitTimePerPosition)         ++
+    value("c_shuffle_cycles",            int4_pos,                  input.explicitShuffleCycles)
 
-  // A value that is not given takes its default in a new row and is left as
-  // it is in an existing one.  The shuffle offset has no default in the table,
-  // since it depends on the detector.
+  // A value that is not given is unset in a new row and left as it is in an
+  // existing one.
   private def upsert(
-    modeTable:            String,
-    input:                GmosNodAndShuffleConfigInput,
-    defaultShuffleOffset: PosInt,
-    which:                NonEmptyList[Observation.Id]
+    modeTable: String,
+    input:     GmosNodAndShuffleConfigInput,
+    which:     NonEmptyList[Observation.Id]
   ): AppliedFragment =
-    val updates: List[(String, AppliedFragment)] =
+    val values: List[(String, AppliedFragment)] =
       givenValues(input)
-
-    val inserts: List[(String, AppliedFragment)] =
-      updates ++ Option.when(input.shuffleOffset.isEmpty)(ShuffleOffset -> sql"$int4_pos"(defaultShuffleOffset)).toList
 
     val onConflict: AppliedFragment =
       NonEmptyList
-        .fromList(updates.map(_._1))
+        .fromList(values.map(_._1))
         .fold(void"DO NOTHING"): columns =>
           sql"DO UPDATE SET #${columns.map(c => s"$c = EXCLUDED.$c").intercalate(", ")}"(Void)
 
-    sql"INSERT INTO t_gmos_nod_and_shuffle_config (c_observation_id, #${inserts.map(_._1).intercalate(", ")}) SELECT c_observation_id, "(Void) |+|
-      inserts.map(_._2).intercalate(void", ") |+|
+    sql"INSERT INTO t_gmos_nod_and_shuffle_config (#${("c_observation_id" :: values.map(_._1)).intercalate(", ")}) SELECT "(Void) |+|
+      (void"c_observation_id" :: values.map(_._2)).intercalate(void", ") |+|
       sql" FROM #$modeTable WHERE "(Void) |+| observationIdIn(which) |+|
       void" ON CONFLICT (c_observation_id) " |+| onConflict
 
@@ -91,44 +89,43 @@ object GmosNodAndShuffleConfigStatements:
    * stored in `modeTable`.
    */
   def update(
-    modeTable:            String,
-    input:                Nullable[GmosNodAndShuffleConfigInput],
-    defaultShuffleOffset: PosInt,
-    which:                List[Observation.Id]
+    modeTable: String,
+    input:     Nullable[GmosNodAndShuffleConfigInput],
+    which:     List[Observation.Id]
   ): Option[AppliedFragment] =
     NonEmptyList.fromList(which).flatMap: oids =>
       input.fold(
         delete(oids).some,
         none,
-        upsert(modeTable, _, defaultShuffleOffset, oids).some
+        upsert(modeTable, _, oids).some
       )
 
-  // GMOS has no modeled science aperture, so a position without an explicit
-  // purpose is on the object, as for the mode's other positions.
-  private val nod_position: Decoder[TelescopeConfig] =
-    (offset *: guide_state *: offset_purpose.opt).map: (o, g, p) =>
-      TelescopeConfigSpec(o, g, p).toTelescopeConfig(OffsetPurposeDefaults.AlwaysObject)
-
-  /** The option as a sequence uses it, read from `selectColumns`. */
-  val nod_and_shuffle: Decoder[GmosNodAndShuffle] =
-    (nod_position *: nod_position *: use_electronic_offsetting *: int4_pos *: int4_pos).to[GmosNodAndShuffle]
-
-  /** The columns `nod_and_shuffle` reads, from the table under `alias`. */
-  def selectColumns(alias: String): String =
-    Columns.map(c => s"$alias.$c").intercalate(", ")
+  private val nod_position: Decoder[Option[TelescopeConfigSpec]] =
+    ((offset *: guide_state).opt *: offset_purpose.opt).map: (position, purpose) =>
+      position.map((o, g) => TelescopeConfigSpec(o, g, purpose))
 
   /**
-   * The option an observation's sequence runs with.  None for a calibration,
-   * which is taken without it (see `spectroscopy.Science.nodAndShuffle`).
+   * The option as configured, read from `selectColumns`.  None where the
+   * option is off: the observation has no row.
    */
-  val SelectForSequence: Query[Observation.Id, GmosNodAndShuffle] =
-    sql"""
-      SELECT #${selectColumns("ns")}
-        FROM t_gmos_nod_and_shuffle_config ns
-        JOIN t_observation o ON o.c_observation_id = ns.c_observation_id
-       WHERE ns.c_observation_id = $observation_id
-         AND o.c_calibration_role IS NULL
-    """.query(nod_and_shuffle)
+  val nod_and_shuffle_config: Decoder[Option[GmosNodAndShuffleConfig]] =
+    (
+      observation_id.opt             *:
+      nod_position                   *:
+      nod_position                   *:
+      use_electronic_offsetting.opt  *:
+      int4_pos.opt                   *:
+      time_span.opt                  *:
+      int4_pos.opt
+    ).map: (row, a, b, electronic, offset, time, cycles) =>
+      row.as(GmosNodAndShuffleConfig(a, b, electronic, offset, time, cycles))
+
+  /**
+   * The columns `nod_and_shuffle_config` reads, from the table under `alias`,
+   * which is left joined so that they are all null where the option is off.
+   */
+  def selectColumns(alias: String): String =
+    ("c_observation_id" :: Columns).map(c => s"$alias.$c").intercalate(", ")
 
   def clone(originalId: Observation.Id, newId: Observation.Id): AppliedFragment =
     sql"""
