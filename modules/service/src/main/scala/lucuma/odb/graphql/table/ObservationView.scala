@@ -7,7 +7,6 @@ package table
 
 import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.GmosCodecs.*
-import skunk.circe.codec.all.*
 import skunk.codec.all.*
 
 trait ObservationView[F[_]] extends BaseMapping[F] {
@@ -22,7 +21,6 @@ trait ObservationView[F[_]] extends BaseMapping[F] {
       val Instrument: ColumnRef            = col("c_instrument",                instrument.opt)
       val ScienceBand: ColumnRef           = col("c_science_band",              science_band.opt)
       val ObservationTime: ColumnRef       = col("c_observation_time",          core_timestamp.opt)
-      val AsterismGroup: ColumnRef         = col("c_asterism_group",            jsonb)
       val GroupId: ColumnRef               = col("c_group_id",                  group_id.opt)
       val GroupIndex: ColumnRef            = col("c_group_index",               int2_nonneg)
       val CalibrationRole: ColumnRef       = col("c_calibration_role",          calibration_role.opt)
@@ -82,7 +80,6 @@ trait ObservationView[F[_]] extends BaseMapping[F] {
       }
 
       object ConstraintSet {
-        val Key: ColumnRef = col("c_conditions_key", text)
         val CloudExtinction: ColumnRef = col("c_cloud_extinction", cloud_extinction_preset.embedded)
         val ImageQuality: ColumnRef    = col("c_image_quality",    image_quality_preset.embedded)
         val SkyBackground: ColumnRef   = col("c_sky_background",   sky_background.embedded)
@@ -174,7 +171,6 @@ trait ObservationView[F[_]] extends BaseMapping[F] {
       end ScienceRequirements
 
       object ObservingMode {
-        val Key: ColumnRef = col("c_mode_key", text)
         val SyntheticId: ColumnRef = col("c_observing_mode_id", observation_id.embedded)
         val ObservingModeType: ColumnRef = col("c_observing_mode_type", observing_mode_type.embedded)
       }
