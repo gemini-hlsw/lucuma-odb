@@ -17,6 +17,7 @@ import fs2.io.net.Network
 import lucuma.common.config.DatabaseConnection
 import lucuma.common.config.Environment
 import lucuma.common.middleware.LoggingMiddleware
+import lucuma.common.middleware.PlaygroundRedirect
 import lucuma.core.model.StandardRole
 import lucuma.core.util.Gid
 import lucuma.otel.OtelServices
@@ -223,7 +224,8 @@ object FMain extends AnsiColor {
         cookieDomain = config.cookieDomain,
         environment = config.environment,
       ) <+>
-      graphQL.routes(wsb)
+      graphQL.routes(wsb) <+>
+      PlaygroundRedirect[F](GraphQLRoutes.Config)
     }).orNotFound))
 
   /** Postgres is required to serve; ORCID only blocks new logins. The session is untraced and not pooled. */

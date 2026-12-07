@@ -6,10 +6,10 @@ package lucuma.itc.tests
 import cats.effect.IO
 import fs2.io.file.Files
 import fs2.io.file.Path
+import grackle.http4s.Authenticator
+import grackle.http4s.GraphQLRoutes
 import lucuma.common.config.Environment
 import lucuma.core.model.Attachment
-import lucuma.graphql.routes.Authenticator
-import lucuma.graphql.routes.GraphQLRoutes
 import lucuma.itc.cache.RedisEffectfulCache
 import lucuma.itc.input.customSed.CustomSed
 import lucuma.itc.input.customSed.CustomSedDatResolver

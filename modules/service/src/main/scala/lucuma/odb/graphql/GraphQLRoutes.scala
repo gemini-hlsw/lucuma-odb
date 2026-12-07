@@ -15,16 +15,17 @@ import grackle.QueryInterpreter
 import grackle.Result
 import grackle.Schema
 import grackle.Type
+import grackle.http4s.AuthCache
+import grackle.http4s.AuthCacheConfig
+import grackle.http4s.GraphQLRoutes as GrackleGraphQLRoutes
+import grackle.http4s.RoutesConfig
 import grackle.skunk.SkunkMonitor
 import io.circe.Json
 import lucuma.catalog.clients.GaiaClient
 import lucuma.catalog.goa.GoaClient
+import lucuma.common.middleware.PlaygroundRedirect
 import lucuma.common.middleware.UserContext
 import lucuma.core.model.User
-import lucuma.graphql.routes.AuthCache
-import lucuma.graphql.routes.AuthCacheConfig
-import lucuma.graphql.routes.GraphQLRoutes as LucumaGraphQLRoutes
-import lucuma.graphql.routes.RoutesConfig
 import lucuma.horizons.HorizonsClient
 import lucuma.itc.client.ItcClient
 import lucuma.odb.Config
@@ -174,13 +175,13 @@ object GraphQLRoutes {
         )
 
       val config =
-        RoutesConfig(graphQLPath = "odb", slowQueryAfter = OdbMapping.slowQueryThreshold.some)
+        RoutesConfig(graphQLPath = "odb", wsPath = "ws".some, slowQueryAfter = OdbMapping.slowQueryThreshold.some)
 
       for {
         _       <- validateOnce
         cached  <- AuthCache.cached(authenticator, AuthCacheConfig(ttl))(_.authorization)
-        graphQL <- Resource.eval(LucumaGraphQLRoutes.unvalidated[F](odbMapping, cached, config))
-      } yield graphQL.routes
+        graphQL <- Resource.eval(GrackleGraphQLRoutes.unvalidated[F](odbMapping, cached, config))
+      } yield wsb => graphQL.routes(wsb) <+> PlaygroundRedirect[F](config)
 
     }
 

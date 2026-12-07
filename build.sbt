@@ -18,12 +18,12 @@ val catsVersion                  = "2.13.0"
 val circeVersion                 = "0.14.17"
 val circeRefinedVersion          = "0.15.1"
 val cirisVersion                 = "3.15.2"
-val clueVersion                  = "0.63.1"
+val clueVersion                  = "0.63.2"
 val declineVersion               = "2.6.2"
 val flywayVersion                = "13.14.0"
 val fs2AwsVersion                = "6.2.0"
 val fs2Version                   = "3.16.0"
-val grackleVersion               = "0.31.0-32-a799adb"
+val grackleVersion               = "0.32.0"
 val http4sVersion                = "0.23.39"
 val http4sBlazeVersion           = "0.23.18"
 val http4sJdkHttpClientVersion   = "0.10.0"
@@ -34,7 +34,6 @@ val keySemaphoreVersion          = "0.3.0"
 val kittensVersion               = "3.5.0"
 val logbackVersion               = "1.6.8"
 val log4catsVersion              = "2.8.0"
-val lucumaGraphQLRoutesVersion   = "0.20.0"
 val lucumaCoreVersion            = "0.302.0"
 val lucumaRefinedVersion         = "0.1.4"
 val monocleVersion               = "3.3.0"
@@ -74,12 +73,7 @@ ThisBuild / libraryDependencySchemes ++= Seq(
   "org.tpolecat" %% "skunk-circe" % VersionScheme.Always
 )
 
-// TEMPORARY: the grackle build counts as incompatible with the 0.31.0 that
-// lucuma-graphql-routes declares.  Remove with the next grackle release.
-ThisBuild / libraryDependencySchemes +=
-  "org.typelevel" %% "grackle-core" % VersionScheme.Always
-
-ThisBuild / tlBaseVersion      := "0.119"
+ThisBuild / tlBaseVersion      := "0.120"
 ThisBuild / scalaVersion       := "3.9.0"
 ThisBuild / crossScalaVersions := Seq("3.9.0")
 ThisBuild / scalacOptions     ++= Seq("-Xmax-inlines", "50") // Hash derivation fails with default of 32
@@ -612,6 +606,7 @@ lazy val ssoService = project
     projectDependencyArtifacts := (Compile / dependencyClasspathAsJars).value,
     libraryDependencies ++= Seq(
       "org.typelevel"       %% "grackle-skunk"                         % grackleVersion,
+      "org.typelevel"       %% "grackle-http4s"                        % grackleVersion,
       "org.tpolecat"        %% "skunk-core"                            % skunkVersion,
       "org.tpolecat"        %% "skunk-circe"                           % skunkVersion,
       "org.flywaydb"         % "flyway-database-postgresql"            % flywayVersion,
@@ -626,7 +621,6 @@ lazy val ssoService = project
       "ch.qos.logback"       % "logback-classic"                       % logbackVersion,
       "io.circe"            %% "circe-generic"                         % circeVersion,
       "org.http4s"          %% "http4s-otel4s-middleware-server"       % http4sOtel4sVersion,
-      "edu.gemini"          %% "lucuma-graphql-routes"                 % lucumaGraphQLRoutesVersion,
 
       "io.circe"            %% "circe-literal"                   % circeVersion               % Test,
       "org.scalameta"       %% "munit"                           % munitVersion               % Test,
@@ -767,7 +761,7 @@ lazy val itcService = project
       "org.typelevel"        %% "grackle-core"                          % grackleVersion,
       "org.typelevel"        %% "grackle-generic"                       % grackleVersion,
       "org.typelevel"        %% "grackle-circe"                         % grackleVersion,
-      "edu.gemini"           %% "lucuma-graphql-routes"                 % lucumaGraphQLRoutesVersion,
+      "org.typelevel"        %% "grackle-http4s"                        % grackleVersion,
       "org.http4s"           %% "http4s-otel4s-middleware-server"       % http4sOtel4sVersion,
       "co.fs2"               %% "fs2-core"                              % fs2Version,
       "edu.gemini"           %% "lucuma-core"                           % lucumaCoreVersion,
@@ -929,13 +923,13 @@ lazy val common = project
     name := "lucuma-common-middleware",
     libraryDependencies ++= Seq(
       "edu.gemini"    %% "lucuma-core"                           % lucumaCoreVersion,
-      "edu.gemini"    %% "lucuma-graphql-routes"                 % lucumaGraphQLRoutesVersion,
       "is.cir"        %% "ciris"                                 % cirisVersion,
       "is.cir"        %% "ciris-http4s"                          % cirisVersion,
       "org.http4s"    %% "http4s-client"                         % http4sVersion,
       "org.http4s"    %% "http4s-core"                           % http4sVersion,
       "org.http4s"    %% "http4s-server"                         % http4sVersion,
       "org.typelevel" %% "grackle-core"                          % grackleVersion,
+      "org.typelevel" %% "grackle-http4s"                        % grackleVersion,
       "org.typelevel" %% "cats-core"                             % catsVersion,
       "org.typelevel" %% "cats-effect"                           % catsEffectVersion,
       "org.typelevel" %% "log4cats-core"                         % log4catsVersion,
@@ -1151,10 +1145,10 @@ lazy val service = project
       "com.monovore"                     %% "decline"                                    % declineVersion,
       "io.laserdisc"                     %% "fs2-aws-s3"                                 % fs2AwsVersion,
       "org.typelevel"                    %% "grackle-skunk"                              % grackleVersion,
+      "org.typelevel"                    %% "grackle-http4s"                             % grackleVersion,
       "edu.gemini"                       %% "lucuma-catalog"                             % lucumaCoreVersion,
       "edu.gemini"                       %% "lucuma-horizons"                            % lucumaCoreVersion,
       "edu.gemini"                       %% "lucuma-ags"                                 % lucumaCoreVersion,
-      "edu.gemini"                       %% "lucuma-graphql-routes"                      % lucumaGraphQLRoutesVersion,
       "is.cir"                           %% "ciris"                                      % cirisVersion,
       "is.cir"                           %% "ciris-refined"                              % cirisVersion,
       "org.flywaydb"                      % "flyway-database-postgresql"                 % flywayVersion,
@@ -1343,7 +1337,6 @@ lazy val resourceService = project
       "ch.qos.logback" % "logback-classic"                       % logbackVersion,
       "co.fs2"        %% "fs2-core"                              % fs2Version,
       "co.fs2"        %% "fs2-io"                                % fs2Version,
-      "edu.gemini"    %% "lucuma-graphql-routes"                 % lucumaGraphQLRoutesVersion,
       "is.cir"        %% "ciris-http4s"                          % cirisVersion,
       "is.cir"        %% "ciris"                                 % cirisVersion,
       "org.flywaydb"   % "flyway-database-postgresql"            % flywayVersion,
@@ -1357,6 +1350,7 @@ lazy val resourceService = project
       "org.tpolecat"  %% "skunk-core"                            % skunkVersion,
       "org.typelevel" %% "cats-effect"                           % catsEffectVersion,
       "org.typelevel" %% "grackle-skunk"                         % grackleVersion,
+      "org.typelevel" %% "grackle-http4s"                        % grackleVersion,
       "org.typelevel" %% "log4cats-slf4j"                        % log4catsVersion,
       "com.dimafeng"  %% "testcontainers-scala-munit"            % testcontainersScalaVersion   % Test,
       "com.dimafeng"  %% "testcontainers-scala-postgresql"       % testcontainersScalaVersion   % Test,
