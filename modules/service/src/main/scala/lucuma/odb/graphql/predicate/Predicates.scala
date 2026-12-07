@@ -79,5 +79,6 @@ trait Predicates[F[_]] extends BaseMapping[F]:
     val tooTriggerChronicleEntry        = TooTriggerChronicleEntryPredicates(Path.from(TooTriggerChronicleEntryType))
     val tooTriggerEdit                  = TooTriggerEditPredicates(Path.from(TooTriggerEditType))
     val updateProposalResult            = UpdateProposalResultPredicates(Path.from(UpdateProposalResultType))
+    val unchargedTime                   = UnchargedTimePredicates(Path.from(UnchargedTimeType))
     val userInvitation                  = UserInvitationPredicates(Path.from(UserInvitationType))
     val visit                           = VisitPredicates(Path.from(VisitType))
