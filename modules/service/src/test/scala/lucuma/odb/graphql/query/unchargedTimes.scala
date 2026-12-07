@@ -447,7 +447,7 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
 
     // Starts and lengths are coarse enough that visits often touch or start at
     // the same time.
-    def check(candidates: List[Candidate], random: Random): IO[Unit] =
+    def check(candidates: List[Candidate], seed: Long, random: Random): IO[Unit] =
       val chosen = random.shuffle(candidates).take(random.nextInt(candidates.size + 1)).map: c =>
         val start = dusk.minutes(20 * random.between(-3, nightMinutes / 20 + 3))
         (c, start, start.minutes(20 * random.nextInt(8)))
@@ -458,7 +458,7 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
         c <- chosen.traverse((c, _, _) => visitFinalProgramTime(c.vid))
         e <- entries()
       yield
-        val clue = s"$chosen\n$e"
+        val clue = s"seed $seed\n$chosen\n$e"
         e.foreach(x => assert(dusk <= x.start && x.start < x.end && x.end <= dawn, clue))
         e.zip(e.drop(1)).foreach((x, y) => assert(x.end <= y.start, clue))
         // With no visits that start before the night ends, there is nothing to report.
@@ -468,9 +468,12 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
           assertEquals(e, Nil)
 
     for
-      cs <- List(facility(1), facility(1), facility(1), facility(0), facility(0), failing, dayCal, dayCal, visitor, visitor).sequence
-      r   = new Random(11808)
-      _  <- List.fill(40)(()).traverse_(_ => check(cs, r))
+      cs   <- List(facility(1), facility(1), facility(1), facility(0), facility(0), failing, dayCal, dayCal, visitor, visitor).sequence
+      // A new seed each run, so that the runs add up to many more nights than one
+      // could afford.  A failure reports its seed: put it here to replay it.
+      seed <- IO(Random.nextLong())
+      r     = new Random(seed)
+      _    <- List.fill(10)(()).traverse_(_ => check(cs, seed, r))
     yield ()
 
   // ---- The query ----

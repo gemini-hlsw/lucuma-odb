@@ -81,15 +81,15 @@ class GmosIfuAnalysisMethodSuite extends munit.FunSuite:
   // Nod & shuffle nods the same fibres between object and sky, so it gets a single sky sample
   // rather than a whole block. Sending 250 or 500 here would overstate the S/N by ~40%.
   test("GMOS South nod & shuffle IFU gets a single sky fibre"):
-    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.IfuNS2Slits)), single(1, 0.0))
-    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.IfuNSBlue)), single(1, 0.0))
-    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.IfuNSRed)), single(1, 0.0))
+    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.NsIfu2Slits)), single(1, 0.0))
+    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.NsIfuBlue)), single(1, 0.0))
+    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.NsIfuRed)), single(1, 0.0))
 
   // Only a summation carries the flag, and nod & shuffle is not the recipe's "two slit" unit:
   // `Gmos.isIfu2()` tests for IFU_1 alone.
   test("GMOS South nod & shuffle IFU is not two-slit"):
     val radius = GmosIfuAnalysis.Sum(arcsec(BigDecimal("0.5"))).some
-    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.IfuNS2Slits), radius), sum(1, 0.5, false))
+    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.NsIfu2Slits), radius), sum(1, 0.5, false))
 
   test("an explicit summation radius is passed through in arcsec"):
     assertEquals(
@@ -123,7 +123,7 @@ class GmosIfuAnalysisMethodSuite extends munit.FunSuite:
 
   test("non-IFU focal plane units keep the aperture method"):
     assertEquals(north(GmosFpuMask.Builtin(GmosNorthFpu.LongSlit_1_00)), longSlit)
-    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.Ns2)), longSlit)
+    assertEquals(south(GmosFpuMask.Builtin(GmosSouthFpu.NsLongSlit_0_75)), longSlit)
     assertEquals(south(GmosFpuMask.Custom(ToBeDefined, GmosCustomSlitWidth.CustomWidth_1_00)),
                  longSlit
     )

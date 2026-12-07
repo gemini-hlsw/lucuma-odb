@@ -30,7 +30,7 @@ final class GmosNorthParsersSuite extends munit.FunSuite {
     val filters = NonEmptyList(none, Enumerated[GmosNorthFilter].all.map(_.some))
 
     // Both these are 0.50 arcsec
-    val fpus    = NonEmptyList.of(GmosNorthFpu.LongSlit_0_50.some, GmosNorthFpu.Ns1.some)
+    val fpus    = NonEmptyList.of(GmosNorthFpu.LongSlit_0_50.some, GmosNorthFpu.NsLongSlit_0_50.some)
 
     val expected =
       for {
@@ -69,7 +69,7 @@ final class GmosNorthParsersSuite extends munit.FunSuite {
     val filters = NonEmptyList(none, Enumerated[GmosNorthFilter].all.map(_.some))
 
     // Both these are 0.50 arcsec
-    val fpus    = NonEmptyList.of(GmosNorthFpu.LongSlit_0_50.some, GmosNorthFpu.Ns1.some)
+    val fpus    = NonEmptyList.of(GmosNorthFpu.LongSlit_0_50.some, GmosNorthFpu.NsLongSlit_0_50.some)
 
     val expected =
       for {

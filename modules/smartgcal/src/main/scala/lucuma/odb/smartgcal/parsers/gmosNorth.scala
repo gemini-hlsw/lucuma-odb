@@ -61,12 +61,12 @@ trait GmosNorthParsers extends GmosCommonParsers:
       "IFU 2 Slits"          -> GmosNorthFpu.Ifu2Slits,
       "IFU Left Slit (blue)" -> GmosNorthFpu.IfuBlue,
       "IFU Right Slit (red)" -> GmosNorthFpu.IfuRed,
-      "N and S 0.25 arcsec"  -> GmosNorthFpu.Ns0,
-      "N and S 0.50 arcsec"  -> GmosNorthFpu.Ns1,
-      "N and S 0.75 arcsec"  -> GmosNorthFpu.Ns2,
-      "N and S 1.00 arcsec"  -> GmosNorthFpu.Ns3,
-      "N and S 1.50 arcsec"  -> GmosNorthFpu.Ns4,
-      "N and S 2.00 arcsec"  -> GmosNorthFpu.Ns5
+      "N and S 0.25 arcsec"  -> GmosNorthFpu.NsLongSlit_0_25,
+      "N and S 0.50 arcsec"  -> GmosNorthFpu.NsLongSlit_0_50,
+      "N and S 0.75 arcsec"  -> GmosNorthFpu.NsLongSlit_0_75,
+      "N and S 1.00 arcsec"  -> GmosNorthFpu.NsLongSlit_1_00,
+      "N and S 1.50 arcsec"  -> GmosNorthFpu.NsLongSlit_1_50,
+      "N and S 2.00 arcsec"  -> GmosNorthFpu.NsLongSlit_2_00
     ).withContext("GMOS North FPU")
 
   val grating: Parser[Availability[NonEmptyList[Option[GmosNorthGrating]]]] =
