@@ -224,7 +224,7 @@ class CalibrationMatchersSuite extends ScalaCheckSuite:
           fpu         = GmosNorthFpu.LongSlit_1_00,
           common      = GmosLongSlitInput.Create.Common(
             cw, none, GmosXBinning.One.some, GmosYBinning.One.some,
-            GmosAmpReadMode.Slow.some, GmosAmpGain.Low.some, roi.some, none, none
+            GmosAmpReadMode.Slow.some, GmosAmpGain.Low.some, roi.some, none, none, none
           ),
           acquisition = none
         )

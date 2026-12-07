@@ -200,7 +200,8 @@ object CalibrationConfigSubset:
       explicitAmpGain          = c.ampGain.some,
       explicitRoi              = c.roi.some,
       explicitλDithers         = none,
-      explicitTelescopeConfigs = none
+      explicitTelescopeConfigs = none,
+      nodAndShuffle            = none
     )
 
   // Offsets and dithers stay at their defaults: twilight sky is uniform, so

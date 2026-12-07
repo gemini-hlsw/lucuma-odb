@@ -792,6 +792,78 @@ class observationEdit extends OdbSuite with SubscriptionUtils {
       )
     } yield ()
 
+  val gmosNodAndShuffleSubscription: String =
+    s"""
+      subscription {
+        observationEdit {
+          editType
+          value {
+            observingMode {
+              gmosNorthLongSlit {
+                nodAndShuffle {
+                  shuffleCycles
+                }
+              }
+            }
+          }
+        }
+      }
+    """
+
+  def gmosNodAndShuffleObservationEdit(cycles: Int): Json =
+    json"""
+      {
+        "observationEdit": {
+          "editType": "UPDATED",
+          "value": {
+            "observingMode": {
+              "gmosNorthLongSlit": {
+                "nodAndShuffle": {
+                  "shuffleCycles": $cycles
+                }
+              }
+            }
+          }
+        }
+      }
+    """
+
+  def updateGmosNorthNodAndShuffle(user: User, oid: Observation.Id, cycles: Int): IO[Unit] =
+    query(
+      user = user,
+      query = s"""
+        mutation {
+          updateObservations(input: {
+            SET: {
+              observingMode: {
+                gmosNorthLongSlit: {
+                  nodAndShuffle: { shuffleCycles: $cycles }
+                }
+              }
+            },
+            WHERE: { id: { EQ: "$oid" } }
+          }) {
+            observations {
+              id
+            }
+          }
+        }
+      """
+    ).void
+
+  test("triggers for changing the gmos north long slit nod & shuffle option"):
+    import Group1.pi
+    for {
+      pid <- createProgram(pi, "name")
+      oid <- createObservationAs(pi, pid, Some(ObservingModeType.GmosNorthLongSlit))
+      _   <- subscriptionExpect(
+        user      = pi,
+        query     = gmosNodAndShuffleSubscription,
+        mutations = Right(updateGmosNorthNodAndShuffle(pi, oid, 5)),
+        expected  = List(gmosNodAndShuffleObservationEdit(5))
+      )
+    } yield ()
+
   val gnirsConfigSubscription: String =
     s"""
       subscription {
