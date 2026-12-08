@@ -25,8 +25,8 @@ import lucuma.core.model.GmosIfuAnalysis
 import lucuma.core.model.arb.ArbExposureTimeMode
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gmos.arb.ArbGmosCcdMode
-import lucuma.core.util.arb.ArbEnumerated
 import lucuma.core.util.TimeSpan
+import lucuma.core.util.arb.ArbEnumerated
 import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.ItcGhostDetector
 import lucuma.itc.arb.ArbItcGhostDetector
