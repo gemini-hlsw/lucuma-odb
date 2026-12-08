@@ -65,8 +65,8 @@ trait GmosCodec {
   given (using Encoder[Offset]): Encoder[GmosNodAndShuffle] =
     Encoder.instance { c =>
       Json.obj(
-        "telescopeConfigA"        -> c.posA.asJson,
-        "telescopeConfigB"        -> c.posB.asJson,
+        "telescopeConfigA"        -> c.telescopeConfigA.asJson,
+        "telescopeConfigB"        -> c.telescopeConfigB.asJson,
         "useElectronicOffsetting" -> c.useElectronicOffsetting.value.asJson,
         "shuffleOffset"           -> c.shuffleOffset.asJson,
         "shuffleCycles"           -> c.shuffleCycles.asJson

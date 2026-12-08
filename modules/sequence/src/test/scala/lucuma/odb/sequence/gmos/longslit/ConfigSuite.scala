@@ -25,7 +25,7 @@ class ConfigSuite extends ScalaCheckSuite:
     config.copy(nodAndShuffle = nodAndShuffle).hashBytes.toList
 
   private val Positions: List[Lens[GmosNodAndShuffleConfig, Option[TelescopeConfigSpec]]] =
-    List(GmosNodAndShuffleConfig.explicitPosA, GmosNodAndShuffleConfig.explicitPosB)
+    List(GmosNodAndShuffleConfig.explicitTelescopeConfigA, GmosNodAndShuffleConfig.explicitTelescopeConfigB)
 
   // Obscalc serves a cached result while the hash stays the same, so no part
   // of the option may be left out of it.

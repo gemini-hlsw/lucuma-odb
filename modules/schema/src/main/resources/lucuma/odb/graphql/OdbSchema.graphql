@@ -19326,18 +19326,42 @@ type ConfigurationVisitor {
 
 type ConfigurationGmosNorthLongSlit {
   grating: GmosNorthGrating!
+
+  """
+  Whether the observation nods and shuffles.  None of the nod & shuffle
+  settings are part of the configuration.
+  """
+  isNodAndShuffle: Boolean!
 }
 
 type ConfigurationGmosSouthLongSlit {
   grating: GmosSouthGrating!
+
+  """
+  Whether the observation nods and shuffles.  None of the nod & shuffle
+  settings are part of the configuration.
+  """
+  isNodAndShuffle: Boolean!
 }
 
 type ConfigurationGmosNorthMos {
   grating: GmosNorthGrating!
+
+  """
+  Whether the observation nods and shuffles.  None of the nod & shuffle
+  settings are part of the configuration.
+  """
+  isNodAndShuffle: Boolean!
 }
 
 type ConfigurationGmosSouthMos {
   grating: GmosSouthGrating!
+
+  """
+  Whether the observation nods and shuffles.  None of the nod & shuffle
+  settings are part of the configuration.
+  """
+  isNodAndShuffle: Boolean!
 }
 
 type ConfigurationGmosNorthImaging {

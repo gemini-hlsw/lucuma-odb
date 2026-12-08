@@ -95,13 +95,13 @@ trait GmosNodAndShuffleConfigMapping[F[_]] extends GmosNodAndShuffleConfigTable[
     private val defaultPositions: Option[(TelescopeConfig, TelescopeConfig)] =
       GmosNodAndShuffleConfig.positions(context.preset, context.mask)
 
-    val defaultPosA: Option[TelescopeConfigSpec] = defaultPositions.map(_._1.toTelescopeConfigSpec)
-    val defaultPosB: Option[TelescopeConfigSpec] = defaultPositions.map(_._2.toTelescopeConfigSpec)
-    val posA: Option[TelescopeConfigSpec]        = config.explicitPosA.orElse(defaultPosA)
-    val posB: Option[TelescopeConfigSpec]        = config.explicitPosB.orElse(defaultPosB)
+    val defaultTelescopeConfigA: Option[TelescopeConfigSpec] = defaultPositions.map(_._1.toTelescopeConfigSpec)
+    val defaultTelescopeConfigB: Option[TelescopeConfigSpec] = defaultPositions.map(_._2.toTelescopeConfigSpec)
+    val telescopeConfigA: Option[TelescopeConfigSpec]        = config.explicitTelescopeConfigA.orElse(defaultTelescopeConfigA)
+    val telescopeConfigB: Option[TelescopeConfigSpec]        = config.explicitTelescopeConfigB.orElse(defaultTelescopeConfigB)
 
     val defaultUseElectronicOffsetting: UseElectronicOffsetting =
-      (config.posA(context.preset, context.mask), config.posB(context.preset, context.mask))
+      (config.telescopeConfigA(context.preset, context.mask), config.telescopeConfigB(context.preset, context.mask))
         .mapN(GmosNodAndShuffleConfig.useElectronicOffsetting)
         .getOrElse(UseElectronicOffsetting(false))
 
@@ -164,13 +164,13 @@ trait GmosNodAndShuffleConfigMapping[F[_]] extends GmosNodAndShuffleConfigTable[
       SqlField("bGuideState",    GmosNodAndShuffleConfigTable.B.GuideState,    hidden = true),
       SqlField("bOffsetPurpose", GmosNodAndShuffleConfigTable.B.OffsetPurpose, hidden = true),
 
-      always("telescopeConfigA")(_.posA),
-      computed("explicitTelescopeConfigA")(_.config.explicitPosA),
-      always("defaultTelescopeConfigA")(_.defaultPosA),
+      always("telescopeConfigA")(_.telescopeConfigA),
+      computed("explicitTelescopeConfigA")(_.config.explicitTelescopeConfigA),
+      always("defaultTelescopeConfigA")(_.defaultTelescopeConfigA),
 
-      always("telescopeConfigB")(_.posB),
-      computed("explicitTelescopeConfigB")(_.config.explicitPosB),
-      always("defaultTelescopeConfigB")(_.defaultPosB),
+      always("telescopeConfigB")(_.telescopeConfigB),
+      computed("explicitTelescopeConfigB")(_.config.explicitTelescopeConfigB),
+      always("defaultTelescopeConfigB")(_.defaultTelescopeConfigB),
 
       computed("useElectronicOffsetting")(_.useElectronicOffsetting.value),
       SqlField("explicitUseElectronicOffsetting", GmosNodAndShuffleConfigTable.UseElectronicOffsetting),

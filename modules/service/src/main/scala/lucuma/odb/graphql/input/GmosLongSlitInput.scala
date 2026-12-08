@@ -49,7 +49,7 @@ import scala.util.Try
 object GmosLongSlitInput extends AcquisitionFilterCheck:
 
   private val AllowedFpuTypes: Set[GmosFpuType] =
-    Set(GmosFpuType.LongSlit, GmosFpuType.Ns, GmosFpuType.MOS)
+    Set(GmosFpuType.LongSlit, GmosFpuType.NodAndShuffle, GmosFpuType.MOS)
 
   // Built-in MOS masks (e.g. the pinhole) are engineering masks, settable by staff only.
   def isStaffOnlyFpu(fpuType: GmosFpuType): Boolean =

@@ -94,7 +94,7 @@ sealed trait Config[G: Enumerated, L: Enumerated, U: Enumerated] extends spectro
       value.foreach(write)
 
     nodAndShuffle.foreach: ns =>
-      List(ns.explicitPosA, ns.explicitPosB).foreach: position =>
+      List(ns.explicitTelescopeConfigA, ns.explicitTelescopeConfigB).foreach: position =>
         writeOption(position): tc =>
           out.writeLong(tc.offset.p.toAngle.toMicroarcseconds)
           out.writeLong(tc.offset.q.toAngle.toMicroarcseconds)

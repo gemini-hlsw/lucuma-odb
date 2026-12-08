@@ -171,7 +171,7 @@ object Science:
     count:        PosInt
   ): Either[String, PosInt] =
     val ns: GmosNodAndShuffle = resolved.nodAndShuffle
-    val onObject: Int         = List(ns.posA, ns.posB).count(_.purpose === OffsetPurpose.Object)
+    val onObject: Int         = List(ns.telescopeConfigA, ns.telescopeConfigB).count(_.purpose === OffsetPurpose.Object)
     val perStep: BigInt       = BigInt(onObject) * resolved.timePerPosition.toMicroseconds * ns.shuffleCycles.value
     val requested: BigInt     = BigInt(μs.value) * count.value
     for
