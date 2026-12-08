@@ -26,6 +26,8 @@ import lucuma.core.model.arb.ArbExposureTimeMode
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gmos.arb.ArbGmosCcdMode
 import lucuma.core.util.arb.ArbEnumerated
+import lucuma.core.util.TimeSpan
+import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.ItcGhostDetector
 import lucuma.itc.arb.ArbItcGhostDetector
 import org.scalacheck.*
@@ -65,6 +67,13 @@ trait ArbInstrumentMode {
       case GmosIfuAnalysis.Sum(radius)    => (0, radius.toMicroarcseconds)
       case GmosIfuAnalysis.Single(offset) => (1, offset.toMicroarcseconds)
 
+  given Arbitrary[GmosNodAndShuffleParameters] =
+    Arbitrary:
+      for
+        t <- Gen.chooseNum(1L, 3_600_000_000L).map(TimeSpan.unsafeFromMicroseconds)
+        s <- arbitrary[Boolean]
+      yield GmosNodAndShuffleParameters(t, s)
+
   given Arbitrary[GmosNorthSpectroscopy] =
     Arbitrary {
       for {
@@ -77,7 +86,8 @@ trait ArbInstrumentMode {
         r  <- arbitrary[Option[GmosRoi]]
         p  <- arbitrary[PortDisposition]
         ia <- arbitrary[Option[GmosIfuAnalysis]]
-      } yield GmosNorthSpectroscopy(et, cw, g, f, u, c, r, p, ia)
+        ns <- arbitrary[Option[GmosNodAndShuffleParameters]]
+      } yield GmosNorthSpectroscopy(et, cw, g, f, u, c, r, p, ia, ns)
     }
 
   given Cogen[GmosNorthSpectroscopy] =
@@ -113,7 +123,8 @@ trait ArbInstrumentMode {
         r  <- arbitrary[Option[GmosRoi]]
         p  <- arbitrary[PortDisposition]
         ia <- arbitrary[Option[GmosIfuAnalysis]]
-      } yield GmosSouthSpectroscopy(et, cw, g, f, u, c, r, p, ia)
+        ns <- arbitrary[Option[GmosNodAndShuffleParameters]]
+      } yield GmosSouthSpectroscopy(et, cw, g, f, u, c, r, p, ia, ns)
     }
 
   given Cogen[GmosSouthSpectroscopy] =

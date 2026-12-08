@@ -14,6 +14,7 @@ import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.GmosIfuAnalysis
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gmos.GmosFpuMask
+import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.binding.*
 import lucuma.odb.graphql.binding.*
 import lucuma.odb.graphql.input.*
@@ -28,7 +29,8 @@ case class GmosSSpectroscopyInput(
   ccdMode:           Option[GmosCcdMode],
   roi:               Option[GmosRoi],
   port:              PortDisposition,
-  ifuAnalysis:       Option[GmosIfuAnalysis]
+  ifuAnalysis:       Option[GmosIfuAnalysis],
+  nodAndShuffle:     Option[GmosNodAndShuffleParameters]
 ) extends InstrumentModesInput
 
 object GmosSSpectroscopyInput {
@@ -44,7 +46,8 @@ object GmosSSpectroscopyInput {
             GmosCcdModeInput.Binding.Option("ccdMode", ccdMode),
             GmosRoiBinding.Option("roi", roi),
             PortDispositionBinding("port", portDisposition),
-            GmosIfuAnalysisInput.Binding.Option("ifuAnalysis", ifuAnalysis)
+            GmosIfuAnalysisInput.Binding.Option("ifuAnalysis", ifuAnalysis),
+            GmosNodAndShuffleParametersInput.Binding.Option("nodAndShuffle", nodAndShuffle)
           ) =>
         (exposureTimeMode,
          centralWavelength,
@@ -54,7 +57,8 @@ object GmosSSpectroscopyInput {
          ccdMode,
          roi,
          portDisposition,
-         ifuAnalysis
+         ifuAnalysis,
+         nodAndShuffle
         ).parMapN(apply)
     }
 

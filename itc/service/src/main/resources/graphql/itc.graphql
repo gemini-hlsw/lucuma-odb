@@ -95,6 +95,13 @@ input GmosSSpectroscopyInput {
   within one lenslet pitch of the field centre.
   """
   ifuAnalysis: GmosIfuAnalysisInput
+  """
+  Nod & shuffle, when the observation uses it. A step is then what is counted: a signal to
+  noise exposure time mode gets the number of steps that reach it, and a time and count mode
+  gives the time of one step and the number of steps. The exposure time of the result is that
+  of a whole step.
+  """
+  nodAndShuffle: GmosNodAndShuffleParametersInput
 }
 
 input GmosSImagingInput {
@@ -165,6 +172,13 @@ input GmosNSpectroscopyInput {
   within one lenslet pitch of the field centre.
   """
   ifuAnalysis: GmosIfuAnalysisInput
+  """
+  Nod & shuffle, when the observation uses it. A step is then what is counted: a signal to
+  noise exposure time mode gets the number of steps that reach it, and a time and count mode
+  gives the time of one step and the number of steps. The exposure time of the result is that
+  of a whole step.
+  """
+  nodAndShuffle: GmosNodAndShuffleParametersInput
 }
 
 input GmosNImagingInput {
@@ -187,6 +201,24 @@ input GmosNImagingInput {
   Instrument port disposition
   """
   port: PortDisposition = SIDE
+}
+
+"""
+GMOS nod & shuffle as the ITC needs it. A nod & shuffle step is read out once, after all of its
+cycles.
+"""
+input GmosNodAndShuffleParametersInput {
+  """
+  Open shutter time of one step: every cycle at both nod positions. Must be positive. Used by
+  a signal to noise exposure time mode; a time and count mode gives its own.
+  """
+  stepExposureTime: TimeSpanInput!
+
+  """
+  Whether one of the two nod positions is on sky, which leaves the target in the aperture for
+  half of the step.
+  """
+  nodToSky: Boolean!
 }
 
 """

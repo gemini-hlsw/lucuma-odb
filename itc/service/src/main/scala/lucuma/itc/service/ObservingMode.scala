@@ -15,6 +15,7 @@ import lucuma.core.model.sequence.flamingos2.Flamingos2FpuMask
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gnirs.GnirsFpu
 import lucuma.itc.AltairParameters
+import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.ItcGhostDetector
 import lucuma.itc.service.ItcObservationDetails.AnalysisMethod
 import lucuma.itc.service.hashes.given
@@ -29,6 +30,9 @@ sealed trait ObservingMode {
 
   // Altair is only offered behind GNIRS for now
   def altair: Option[AltairParameters] = None
+
+  /** GMOS nod & shuffle, for a spectroscopy mode that uses it. */
+  def nodAndShuffle: Option[GmosNodAndShuffleParameters] = None
 
   def description: String
 }
@@ -54,13 +58,18 @@ object ObservingMode {
 
       def centralWavelength: Wavelength
 
+      // Nod & shuffle takes its sky through the target aperture itself, at the other nod
+      // position, so the sky aperture is as large as the target's.
+      private def skyAperture: Double =
+        nodAndShuffle.fold(5.0)(_ => 1.0)
+
       // Whether this is an IFU at all follows from the focal plane unit; `ifuAnalysis` only
       // refines how the field is sampled, so a caller who omits it still gets a usable IFU
       // calculation. The legacy recipe rejects the two halves disagreeing, in either direction.
       def analysisMethod: ItcObservationDetails.AnalysisMethod =
         ifuSky.fold(
           ItcObservationDetails.AnalysisMethod.Aperture.Auto(
-            skyAperture = 5.0
+            skyAperture = skyAperture
           )
         ): sky =>
           ifuAnalysis.getOrElse(GmosIfuAnalysis.Default) match
@@ -89,7 +98,8 @@ object ObservingMode {
       ccdMode:           Option[GmosCcdMode],
       roi:               Option[GmosRoi],
       portDisposition:   PortDisposition,
-      ifuAnalysis:       Option[GmosIfuAnalysis]
+      ifuAnalysis:       Option[GmosIfuAnalysis],
+      override val nodAndShuffle: Option[GmosNodAndShuffleParameters] = None
     ) extends GmosSpectroscopy derives Hash {
       val ifuSky: Option[GmosIfuSky] = fpu.ifuSky
       val isTwoSlitIfu: Boolean      = fpu.isTwoSlitIfu
@@ -119,7 +129,8 @@ object ObservingMode {
       ccdMode:           Option[GmosCcdMode],
       roi:               Option[GmosRoi],
       portDisposition:   PortDisposition,
-      ifuAnalysis:       Option[GmosIfuAnalysis]
+      ifuAnalysis:       Option[GmosIfuAnalysis],
+      override val nodAndShuffle: Option[GmosNodAndShuffleParameters] = None
     ) extends GmosSpectroscopy derives Hash {
       val ifuSky: Option[GmosIfuSky] = fpu.ifuSky
       val isTwoSlitIfu: Boolean      = fpu.isTwoSlitIfu

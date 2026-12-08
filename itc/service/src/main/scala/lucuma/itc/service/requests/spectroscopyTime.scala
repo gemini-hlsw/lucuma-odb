@@ -69,12 +69,13 @@ object AsterismSpectroscopyTimeRequest:
               ccdMode = ccdMode,
               roi = roi,
               port = port,
-              ifuAnalysis = ifuAnalysis
+              ifuAnalysis = ifuAnalysis,
+              nodAndShuffle = nodAndShuffle
             ) =>
           val fpuParam = GmosNorthFpuParam(fpu)
           ifuAnalysisFor(fpuParam.isIfu, ifuAnalysis).map: analysis =>
             ObservingMode.SpectroscopyMode
-              .GmosNorth(centralWavelength, grating, fpuParam, filter, ccdMode, roi, port, analysis)
+              .GmosNorth(centralWavelength, grating, fpuParam, filter, ccdMode, roi, port, analysis, nodAndShuffle)
         case GmosSSpectroscopyInput(
               centralWavelength = centralWavelength,
               grating = grating,
@@ -83,12 +84,13 @@ object AsterismSpectroscopyTimeRequest:
               ccdMode = ccdMode,
               roi = roi,
               port = port,
-              ifuAnalysis = ifuAnalysis
+              ifuAnalysis = ifuAnalysis,
+              nodAndShuffle = nodAndShuffle
             ) =>
           val fpuParam = GmosSouthFpuParam(fpu)
           ifuAnalysisFor(fpuParam.isIfu, ifuAnalysis).map: analysis =>
             ObservingMode.SpectroscopyMode
-              .GmosSouth(centralWavelength, grating, fpuParam, filter, ccdMode, roi, port, analysis)
+              .GmosSouth(centralWavelength, grating, fpuParam, filter, ccdMode, roi, port, analysis, nodAndShuffle)
         case Flamingos2SpectroscopyInput(
               _,
               disperser,

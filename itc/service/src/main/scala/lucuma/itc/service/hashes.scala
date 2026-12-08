@@ -25,6 +25,7 @@ import lucuma.core.model.sequence.gnirs.GnirsFpu
 import lucuma.core.util.Enumerated
 import lucuma.core.util.TimeSpan
 import lucuma.itc.AltairParameters
+import lucuma.itc.GmosNodAndShuffleParameters
 
 import java.time.Duration
 
@@ -61,6 +62,9 @@ given Hash[GmosIfuAnalysis] = Hash.by:
   case GmosIfuAnalysis.Single(offset) => (1, offset.toMicroarcseconds)
 
 given Hash[BrightnessValue] = Hash.by(_.value.value)
+
+given Hash[GmosNodAndShuffleParameters] =
+  Hash.by(p => (p.stepExposureTime.toMicroseconds, p.nodToSky))
 
 given Hash[AltairParameters] = Hash.by:
   case AltairParameters.Ngs(separation, brightness, fieldLens) =>

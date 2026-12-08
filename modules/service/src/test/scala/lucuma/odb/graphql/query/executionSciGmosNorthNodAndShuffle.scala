@@ -11,16 +11,26 @@ import io.circe.Json
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.syntax.timespan.*
+import lucuma.core.util.TimeSpan
 import lucuma.itc.IntegrationTime
+import lucuma.itc.client.InstrumentMode
+import lucuma.itc.client.SpectroscopyInput
 
 class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
 
-  // 10 minutes on the object in each of 3 steps.
-  override def fakeItcSpectroscopyResult: IntegrationTime =
-    IntegrationTime(
-      10.minTimeSpan,
-      PosInt.unsafeFrom(3)
-    )
+  // Stands in for the ITC, which counts whole nod & shuffle steps: here the
+  // steps that hold 42 minutes of open shutter, and twice as many when one nod
+  // position is on sky.
+  override def fakeItcSpectroscopyResultFor(input: SpectroscopyInput): Option[IntegrationTime] =
+    InstrumentMode.gmosNorthSpectroscopy
+      .getOption(input.mode)
+      .flatMap(_.nodAndShuffle)
+      .map: ns =>
+        val step: Long  = ns.stepExposureTime.toMicroseconds
+        val steps: Long = (OpenShutter.toMicroseconds + step - 1) / step
+        IntegrationTime(ns.stepExposureTime, PosInt.unsafeFrom((steps * (if ns.nodToSky then 2 else 1)).toInt))
+
+  private val OpenShutter: TimeSpan = 42.minTimeSpan
 
   private def createObservation(nodAndShuffle: String): IO[Observation.Id] =
     createObservation(nodAndShuffle, "")
@@ -134,22 +144,22 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
     yield
       assertEquals(c.hcursor.downFields("static", "nodAndShuffle", "shuffleCycles").require[Int], 7)
       val science = steps(c).filter(_.stepType === "SCIENCE")
-      // 1800 s on the object / (2 positions x 60 s x 7 cycles), rounded up
+      // The ITC is asked for steps of 2 positions x 60 s x 7 cycles = 840 s.
       assertEquals(science.size, 3)
       science.foreach: s =>
         assertSeconds(s.exposure, "60")
         // 840 s open shutter + 7 cycles x 36 s
         assertSeconds(s.estExposure, "1092")
 
-  test("both positions on the object: enough steps for the time on the object"):
+  test("both positions on the object: the steps the ITC counts"):
     for
       o <- createObservation("{ explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 3 } } }, explicitShuffleCycles: 5 }")
       c <- executionConfig(o)
     yield
       val science = steps(c).filter(_.stepType === "SCIENCE")
-      assertEquals(science.size, 3)
+      // The ITC is asked for steps of 2 positions x 60 s x 5 cycles = 600 s.
+      assertEquals(science.size, 5)
       science.foreach: s =>
-        // 1800 s on the object / (2 positions x 60 s x 5 cycles) = 3 steps
         assertSeconds(s.exposure, "60")
         // 600 s open shutter + 5 cycles x 36 s
         assertSeconds(s.estExposure, "780")
@@ -164,14 +174,13 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
         assertSeconds(s.q, "0")
         assertEquals(s.guiding, "ENABLED")
 
-  test("a sky position adds nothing to the time on the object, so it takes twice the steps"):
+  test("a sky position: the ITC is told, and counts the steps for half the time on the object"):
     for
       o <- createObservation("{ explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 60 } }, explicitPurpose: SKY }, explicitShuffleCycles: 5 }")
       c <- executionConfig(o)
     yield
       val science = steps(c).filter(_.stepType === "SCIENCE")
-      // 1800 s on the object / (1 position x 60 s x 5 cycles)
-      assertEquals(science.size, 6)
+      assertEquals(science.size, 10)
       science.foreach: s =>
         assertSeconds(s.exposure, "60")
         // 600 s open shutter + 5 cycles x 36 s
