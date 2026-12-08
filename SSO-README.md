@@ -127,7 +127,7 @@ under a PI role. If the user has no such role (possible but unusual) it will be 
 
 - POST `/auth/v1/set-role?role=<role-id>` to start a new session with the same user in a different role (taken from the user's `otherRoles` collection).
   - GET is deprecated. It still works until clients migrate to POST.
-  - This will set a new session cookie.
+  - This will set a new session cookie and end the old session, so the old session cookie no longer works.
   - The response body will contain a new JWT.
   - Continue with **Normal Operation** above.
 

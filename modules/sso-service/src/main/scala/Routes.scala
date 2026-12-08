@@ -180,8 +180,8 @@ object Routes {
                 res <- Ok("Logged out.")
               } yield cookies.removeCookie(res)
 
-      // Start a new session wih the same user, but a different role. On success we replace the
-      // session cookie and return a new JWT.
+      // Start a new session with the same user, but a different role. On success we end the old
+      // session, replace the session cookie and return a new JWT.
       // TODO: GET is deprecated because this changes state. Remove it once clients use POST.
       case (GET | POST) -> Root / "auth" / "v1" / "set-role" :? Role(Validated.Invalid(_)) =>
         BadRequest(InvalidRole)
@@ -201,11 +201,11 @@ object Routes {
                       case None    => Forbidden("User does not own role.")
                       case Some(r) =>
                         for {
-                          tok <- db.createStandardUserSessionToken(r.id)
-                          coo  = cookies.sessionCookie(tok)
-                          usr <- db.getStandardUserFromToken(tok)
-                          jwt <- jwtWriter.newJwt(usr)
-                          res <- Ok(jwt)
+                          newTok <- db.replaceStandardUserSessionToken(tok, r.id)
+                          coo     = cookies.sessionCookie(newTok)
+                          usr    <- db.getStandardUserFromToken(newTok)
+                          jwt    <- jwtWriter.newJwt(usr)
+                          res    <- Ok(jwt)
                         } yield res.addCookie(coo)
                   }
               }
