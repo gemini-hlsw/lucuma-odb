@@ -13,12 +13,12 @@ import lucuma.odb.graphql.input.TimeSpanInput
 
 object GmosNodAndShuffleParametersInput:
 
-  // Each of the two images of a step has to be exposed.
+  // A step is positive, and so is the part of it that is on the target.
   private def valid(parameters: GmosNodAndShuffleParameters): Result[GmosNodAndShuffleParameters] =
-    if parameters.imageExposureTime > TimeSpan.Zero then Result.success(parameters)
+    if parameters.timeOnTarget > TimeSpan.Zero then Result.success(parameters)
     else
       Matcher.validationFailure(
-        "The nod & shuffle step exposure time is too short to expose its two images."
+        "The nod & shuffle step exposure time is too short to have any time on the target."
       )
 
   val Binding: Matcher[GmosNodAndShuffleParameters] =

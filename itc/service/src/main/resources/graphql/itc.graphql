@@ -209,14 +209,14 @@ cycles.
 """
 input GmosNodAndShuffleParametersInput {
   """
-  Open shutter time of one step: every cycle at both nod positions. The detector then holds
-  two images, one for each nod position, each exposed for half of it.
+  Open shutter time of one step: every cycle at both nod positions. It is one exposure of
+  the calculation. Must be long enough to leave some time on the target.
   """
   stepExposureTime: TimeSpanInput!
 
   """
-  Whether one of the two nod positions is on sky, which leaves the target in one of the two
-  images of a step.
+  Whether one of the two nod positions is on sky, which leaves the target in the aperture for
+  half of the step.
   """
   nodToSky: Boolean!
 }

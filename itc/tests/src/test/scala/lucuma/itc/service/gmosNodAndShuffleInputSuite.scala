@@ -7,12 +7,20 @@ package lucuma.itc.service
 class gmosNodAndShuffleInputSuite extends GraphQLSuite:
 
   // Grackle prefixes a binding failure with the argument path
-  private def rejected(mode: String): String = s"Argument 'input.mode.$mode.nodAndShuffle' is invalid: "
+  private def rejected(mode: String): String =
+    s"Argument 'input.mode.$mode.nodAndShuffle' is invalid: "
 
   private val SignalToNoise: String = "signalToNoise: { value: 100, at: { nanometers: 600 } }"
-  private val TimeAndCount: String  = "timeAndCount: { time: { seconds: 840 }, count: 3, at: { nanometers: 600 } }"
+  private val TimeAndCount: String  =
+    "timeAndCount: { time: { seconds: 840 }, count: 3, at: { nanometers: 600 } }"
 
-  private def spectroscopyQuery(mode: String, fpu: String, grating: String, exposureTimeMode: String, nodAndShuffle: String): String =
+  private def spectroscopyQuery(
+    mode:             String,
+    fpu:              String,
+    grating:          String,
+    exposureTimeMode: String,
+    nodAndShuffle:    String
+  ): String =
     s"""
       query {
         spectroscopy(input: {
@@ -56,10 +64,20 @@ class gmosNodAndShuffleInputSuite extends GraphQLSuite:
     """
 
   private def north(exposureTimeMode: String, nodAndShuffle: String): String =
-    spectroscopyQuery("gmosNSpectroscopy", "LONG_SLIT_0_25", "B1200_G5301", exposureTimeMode, nodAndShuffle)
+    spectroscopyQuery("gmosNSpectroscopy",
+                      "LONG_SLIT_0_25",
+                      "B1200_G5301",
+                      exposureTimeMode,
+                      nodAndShuffle
+    )
 
   private def south(exposureTimeMode: String, nodAndShuffle: String): String =
-    spectroscopyQuery("gmosSSpectroscopy", "LONG_SLIT_0_25", "B1200_G5321", exposureTimeMode, nodAndShuffle)
+    spectroscopyQuery("gmosSSpectroscopy",
+                      "LONG_SLIT_0_25",
+                      "B1200_G5321",
+                      exposureTimeMode,
+                      nodAndShuffle
+    )
 
   test("nod & shuffle is accepted with either exposure time mode, at both sites"):
     val nodAndShuffle: String = "{ stepExposureTime: { seconds: 840 }, nodToSky: false }"
@@ -74,8 +92,9 @@ class gmosNodAndShuffleInputSuite extends GraphQLSuite:
   test("a null nod & shuffle is no nod & shuffle"):
     queryErrors(north(SignalToNoise, "null"), Nil)
 
-  test("a step too short to expose its two images is rejected"):
-    val message: String = "The nod & shuffle step exposure time is too short to expose its two images."
+  test("a step too short to leave any time on the target is rejected"):
+    val message: String =
+      "The nod & shuffle step exposure time is too short to have any time on the target."
     queryErrors(
       north(SignalToNoise, "{ stepExposureTime: { microseconds: 0 }, nodToSky: false }"),
       List(rejected("gmosNSpectroscopy") + message)

@@ -57,13 +57,9 @@ object ItcImpl {
     val steps: Double = ceil(count * ratio * ratio)
     Option.when(steps <= MaxNodAndShuffleSteps.toDouble)(PosInt.unsafeFrom(steps.toInt.max(1)))
 
-  // A result for the images of nod & shuffle steps, restated as one for the steps.
-  private def inSteps(
-    time:     TargetIntegrationTime,
-    stepTime: TimeSpan,
-    steps:    PosInt
-  ): TargetIntegrationTime =
-    time.copy(times = time.times.map(_.copy(exposureTime = stepTime, frameCount = steps)))
+  // A result for the time on the target of nod & shuffle steps, restated for whole steps.
+  private def inSteps(time: TargetIntegrationTime, stepTime: TimeSpan): TargetIntegrationTime =
+    time.copy(times = time.times.map(_.copy(exposureTime = stepTime)))
 
   /** The total signal to noise a result reaches at the requested wavelength. */
   private def totalSignalToNoise(time: TargetIntegrationTime): Option[BigDecimal] =
@@ -109,25 +105,25 @@ object ItcImpl {
 
       /**
        * A nod & shuffle step is read out once, however many cycles it holds, so its exposure time
-       * is fixed and only the number of steps is free. The detector then holds two images, one for
-       * each nod position and each exposed for half of the step, so the legacy calculation is given
-       * the images that hold the target as its exposures: both when nodding along the slit, one
-       * when nodding to sky. The result is reported for whole steps.
+       * is fixed and only the number of steps is free. As in the OCS observing tool, a step is one
+       * exposure of the legacy calculation. Its time is the part of the step that observes the
+       * target: all of it when nodding along the slit, half when nodding to sky. The result is
+       * reported for whole steps.
        *
        * A signal to noise mode is answered by the steps that reach it. The total signal to noise
        * grows as the square root of the number of steps, which gives an estimate of that number
        * from the calculation of any other. It fails where the signal to noise is out of reach.
        *
        * Defined for a nod & shuffle mode. It takes the calculation of a time and count mode;
-       * `total` reads the signal to noise that a result reaches and `inSteps` restates it for a
-       * number of steps.
+       * `total` reads the signal to noise that a result reaches and `inSteps` restates it for the
+       * exposure time of a step.
        */
       private def nodAndShuffle[A](
         observingMode:    ObservingMode,
         exposureTimeMode: ExposureTimeMode
       )(
         total:            A => Option[BigDecimal],
-        inSteps:          (A, TimeSpan, PosInt) => A
+        inSteps:          (A, TimeSpan) => A
       ): Option[(ExposureTimeMode => F[A]) => F[A]] =
         observingMode.nodAndShuffle.map: ns =>
           calculate =>
@@ -135,17 +131,11 @@ object ItcImpl {
               F.raiseError(CalculationError(message))
 
             def calculation(steps: PosInt, at: Wavelength): F[A] =
-              val image: TimeSpan = ns.imageExposureTime
-              if image > TimeSpan.Zero then
-                calculate(
-                  ExposureTimeMode.TimeAndCountMode(
-                    image,
-                    PosInt.unsafeFrom(steps.value * ns.imagesOnTarget),
-                    at
-                  )
-                )
-                  .map(inSteps(_, ns.stepExposureTime, steps))
-              else failed("The nod & shuffle step is too short to expose its two images.")
+              val onTarget: TimeSpan = ns.timeOnTarget
+              if onTarget > TimeSpan.Zero then
+                calculate(ExposureTimeMode.TimeAndCountMode(onTarget, steps, at))
+                  .map(inSteps(_, ns.stepExposureTime))
+              else failed("The nod & shuffle step is too short to have any time on the target.")
 
             def reached(a: A): F[BigDecimal] =
               total(a).fold(
@@ -296,8 +286,7 @@ object ItcImpl {
                   SpectroscopyMode.GnirsSpectroscopy(centralWavelength = _)) =>
                 nodAndShuffle[TargetTimeAndGraphs](observingMode, exposureTimeMode)(
                   a => totalSignalToNoise(a.integrationTime),
-                  (a, time, steps) =>
-                    a.copy(integrationTime = inSteps(a.integrationTime, time, steps))
+                  (a, time) => a.copy(integrationTime = inSteps(a.integrationTime, time))
                 ).fold(
                   spectroscopyTimeAndGraphs(target, observingMode, constraints, exposureTimeMode)
                 ): calculation =>

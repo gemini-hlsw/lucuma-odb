@@ -162,13 +162,11 @@ class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
       along <- calculate(AlongSlit.some, signalToNoise)
       sky   <- calculate(ToSky.some, signalToNoise)
     yield
-      // Twice the steps, give or take the rounding to whole ones: the target is in one of the
-      // two images of a step and not in both.
-      assert(steps(sky) >= 2 * steps(along) - 1,
-             s"${steps(sky)} to sky, ${steps(along)} along the slit"
-      )
-      assert(steps(sky) <= 2 * steps(along),
-             s"${steps(sky)} to sky, ${steps(along)} along the slit"
+      // At least twice the steps, give or take the rounding to whole ones: half the signal in
+      // each, read out as often.
+      assert(
+        steps(sky) >= 2 * steps(along) - 1,
+        s"${steps(sky)} to sky, ${steps(along)} along the slit"
       )
       assertEquals(sky.times.focus.exposureTime, Step)
 

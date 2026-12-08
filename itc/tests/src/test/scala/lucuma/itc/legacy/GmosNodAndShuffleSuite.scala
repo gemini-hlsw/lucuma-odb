@@ -57,10 +57,9 @@ class GmosNodAndShuffleSuite extends munit.FunSuite:
         AnalysisMethod.Aperture.Auto(skyAperture = 1.0)
       )
 
-  test("a step holds two images of half its time, with the target in both or in one"):
-    val alongSlit: GmosNodAndShuffleParameters = GmosNodAndShuffleParameters(Step, nodToSky = false)
-    val toSky: GmosNodAndShuffleParameters     = GmosNodAndShuffleParameters(Step, nodToSky = true)
-    assertEquals(alongSlit.imageExposureTime, TimeSpan.fromSeconds(420).get)
-    assertEquals(toSky.imageExposureTime, TimeSpan.fromSeconds(420).get)
-    assertEquals(alongSlit.imagesOnTarget, 2)
-    assertEquals(toSky.imagesOnTarget, 1)
+  test("the target is observed for the whole step, or for half of it when nodding to sky"):
+    assertEquals(GmosNodAndShuffleParameters(Step, nodToSky = false).timeOnTarget, Step)
+    assertEquals(
+      GmosNodAndShuffleParameters(Step, nodToSky = true).timeOnTarget,
+      TimeSpan.fromSeconds(420).get
+    )
