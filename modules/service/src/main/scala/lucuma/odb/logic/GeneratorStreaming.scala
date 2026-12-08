@@ -637,12 +637,21 @@ object GeneratorStreaming:
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosNorthStatic, GmosNorthDynamic]]] =
         // Stored sequences run with the static config stored with them, which
         // an edit of the nod & shuffle option since then has not changed.
+        // A nod & shuffle option that does not resolve leaves no static
+        // config to run with, stored sequence or not.
+        def default: Either[OdbError, GmosNorthStatic] =
+          context.params.observingMode.asGmosNorthLongSlit.fold(GmosInitialConfigs.GmosNorthStatic.asRight[OdbError]):
+            GmosLongSlit.gmosNorthStatic(_, context.params.calibrationRole).leftMap(GeneratorError.sequenceUnavailable(context.oid, _))
+
         gmosSequenceService.selectGmosNorthStatic(context.oid).flatMap: stored =>
-          selectOrGenerate(
-            context,
-            stored.getOrElse(context.params.observingMode.asGmosNorthLongSlit.flatMap(GmosLongSlit.gmosNorthStatic(_, context.params.calibrationRole).toOption).getOrElse(GmosInitialConfigs.GmosNorthStatic)),
-            sequenceService.selectGmosNorthSequence(context.oid, _, _),
-            generateGmosNorthLongSlit(context)
+          stored.fold(default)(_.asRight).fold(
+            _.asLeft.pure[F],
+            selectOrGenerate(
+              context,
+              _,
+              sequenceService.selectGmosNorthSequence(context.oid, _, _),
+              generateGmosNorthLongSlit(context)
+            )
           )
 
       override def generateGmosNorthLongSlit(
@@ -736,12 +745,21 @@ object GeneratorStreaming:
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosSouthStatic, GmosSouthDynamic]]] =
         // Stored sequences run with the static config stored with them, which
         // an edit of the nod & shuffle option since then has not changed.
+        // A nod & shuffle option that does not resolve leaves no static
+        // config to run with, stored sequence or not.
+        def default: Either[OdbError, GmosSouthStatic] =
+          context.params.observingMode.asGmosSouthLongSlit.fold(GmosInitialConfigs.GmosSouthStatic.asRight[OdbError]):
+            GmosLongSlit.gmosSouthStatic(_, context.params.calibrationRole).leftMap(GeneratorError.sequenceUnavailable(context.oid, _))
+
         gmosSequenceService.selectGmosSouthStatic(context.oid).flatMap: stored =>
-          selectOrGenerate(
-            context,
-            stored.getOrElse(context.params.observingMode.asGmosSouthLongSlit.flatMap(GmosLongSlit.gmosSouthStatic(_, context.params.calibrationRole).toOption).getOrElse(GmosInitialConfigs.GmosSouthStatic)),
-            sequenceService.selectGmosSouthSequence(context.oid, _, _),
-            generateGmosSouthLongSlit(context)
+          stored.fold(default)(_.asRight).fold(
+            _.asLeft.pure[F],
+            selectOrGenerate(
+              context,
+              _,
+              sequenceService.selectGmosSouthSequence(context.oid, _, _),
+              generateGmosSouthLongSlit(context)
+            )
           )
 
       override def generateGmosSouthLongSlit(
