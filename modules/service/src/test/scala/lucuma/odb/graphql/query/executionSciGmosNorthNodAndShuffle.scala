@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.PosInt
 import io.circe.Json
 import lucuma.core.model.Observation
+import lucuma.core.model.Program
 import lucuma.core.syntax.timespan.*
 import lucuma.itc.IntegrationTime
 
@@ -248,3 +249,47 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
       assertEquals(science.size, 3)
       // 600 s / (2 positions x 4 cycles)
       science.foreach(s => assertSeconds(s.exposure, "75"))
+
+  // Guide star selection takes its science offsets from the digest.
+  private def digestTelescopeConfigs(oid: Observation.Id): IO[Set[(BigDecimal, String)]] =
+    for
+      p <- query(pi, s"""query { observation(observationId: "$oid") { program { id } } }""")
+             .map(_.hcursor.downFields("observation", "program", "id").require[Program.Id])
+      _ <- runObscalcUpdate(p, oid)
+      j <- query(
+             pi,
+             s"""
+               query {
+                 observation(observationId: "$oid") {
+                   execution { digest { value { science { telescopeConfigs { offset { q { arcseconds } } guiding } } } } }
+                 }
+               }
+             """
+           )
+    yield
+      j.hcursor
+        .downFields("observation", "execution", "digest", "value", "science", "telescopeConfigs")
+        .require[List[Json]]
+        .map: tc =>
+          (
+            tc.hcursor.downFields("offset", "q", "arcseconds").require[BigDecimal].setScale(0, BigDecimal.RoundingMode.HALF_UP),
+            tc.hcursor.downField("guiding").require[String]
+          )
+        .toSet
+
+  test("the digest has the nod positions, where a guide star is needed, not the step's own"):
+    for
+      o <- createObservation("{ explicitTelescopeConfigA: { offset: { p: { arcseconds: 0 }, q: { arcseconds: -3 } } }, explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 3 } } }, explicitShuffleCycles: 5 }")
+      t <- digestTelescopeConfigs(o)
+    yield
+      assert(t.contains((BigDecimal(-3), "ENABLED")), t.toString)
+      assert(t.contains((BigDecimal(3), "ENABLED")), t.toString)
+      assert(!t.contains((BigDecimal(0), "ENABLED")), t.toString)
+
+  test("an unguided sky position is in the digest as unguided"):
+    for
+      o <- createObservation("{ explicitTelescopeConfigA: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 0 } } }, explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 60 } }, explicitPurpose: SKY }, explicitShuffleCycles: 5 }")
+      t <- digestTelescopeConfigs(o)
+    yield
+      assert(t.contains((BigDecimal(0), "ENABLED")), t.toString)
+      assert(t.contains((BigDecimal(60), "DISABLED")), t.toString)
