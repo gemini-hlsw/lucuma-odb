@@ -534,8 +534,14 @@ object Science:
     // A spectrophotometric standard, and the daytime arc that copies its mode,
     // takes the steps SpecPhotDithers picks from its dithers.  The calibration
     // sync stores those steps on the standard, so this normally leaves them as
-    // they are.  A twilight keeps a single step unless one of its dithers is
-    // over a tenth of the coverage.
+    // they are.
+    //
+    // A twilight deliberately keeps its older rule, which sc-10795 did not
+    // change: a single step unless one of its own dithers is over a tenth of
+    // the coverage, and then all of them.  Its dithers are always the
+    // grating's defaults (the calibration sync never sets them), so in
+    // practice it takes one step, even when the standard for the same
+    // configuration takes three.
     private def calibrationObservationConfig[G, L, U](
       c:       Config[G, L, U],
       calRole: CalibrationRole

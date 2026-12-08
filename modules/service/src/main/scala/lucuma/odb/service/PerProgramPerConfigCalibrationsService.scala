@@ -492,21 +492,23 @@ object PerProgramPerConfigCalibrationsService:
           case other =>
             sys.error(s"gmosScienceEtmEdit: unexpected observing mode type $other")
 
-      // A partial GMOS Long Slit or IFU mode edit that touches only the explicit dithers
-      private def gmosDithersEdit(modeType: ObservingModeType, dithers: Option[List[WavelengthDither]]): ObservingModeInput.Edit =
+      // A partial GMOS Long Slit or IFU mode edit that touches only the explicit
+      // dithers.  Standards are only ever created in those modes, so any other
+      // mode gets no edit.
+      private def gmosDithersEdit(modeType: ObservingModeType, dithers: Option[List[WavelengthDither]]): Option[ObservingModeInput.Edit] =
         val common    = GmosLongSlitInput.Edit.Common.AllUndefined.copy(explicitλDithers = Nullable.orNull(dithers))
         val ifuCommon = GmosIfuInput.Edit.Common.AllUndefined.copy(explicitLambdaDithers = Nullable.orNull(dithers))
         modeType match
           case ObservingModeType.GmosNorthLongSlit =>
-            NoModeEdit.copy(gmosNorthLongSlit = GmosLongSlitInput.Edit.North(none, Nullable.Absent, none, common, none).some)
+            NoModeEdit.copy(gmosNorthLongSlit = GmosLongSlitInput.Edit.North(none, Nullable.Absent, none, common, none).some).some
           case ObservingModeType.GmosSouthLongSlit =>
-            NoModeEdit.copy(gmosSouthLongSlit = GmosLongSlitInput.Edit.South(none, Nullable.Absent, none, common, none).some)
+            NoModeEdit.copy(gmosSouthLongSlit = GmosLongSlitInput.Edit.South(none, Nullable.Absent, none, common, none).some).some
           case ObservingModeType.GmosNorthIfu      =>
-            NoModeEdit.copy(gmosNorthIfu = GmosIfuInput.Edit.North(none, Nullable.Absent, none, none, ifuCommon).some)
+            NoModeEdit.copy(gmosNorthIfu = GmosIfuInput.Edit.North(none, Nullable.Absent, none, none, ifuCommon).some).some
           case ObservingModeType.GmosSouthIfu      =>
-            NoModeEdit.copy(gmosSouthIfu = GmosIfuInput.Edit.South(none, Nullable.Absent, none, none, ifuCommon).some)
-          case other =>
-            sys.error(s"gmosDithersEdit: unexpected observing mode type $other")
+            NoModeEdit.copy(gmosSouthIfu = GmosIfuInput.Edit.South(none, Nullable.Absent, none, none, ifuCommon).some).some
+          case _                                   =>
+            none
 
       // An unexecuted spectrophotometric standard follows the dithers of the
       // science observations that share it.  Staff cannot edit a calibration's
@@ -516,21 +518,24 @@ object PerProgramPerConfigCalibrationsService:
         removedOids: List[Observation.Id],
         dithers:     Map[CalibrationConfigSubset, Option[List[WavelengthDither]]]
       )(using Transaction[F]): F[Unit] =
-        val candidates: List[(Observation.Id, ObservingModeType, Option[List[WavelengthDither]])] =
+        val candidates: List[(Observation.Id, ObservingModeInput.Edit)] =
           calibs.flatMap:
             case ObsExtract(id = oid, role = Some(CalibrationRole.SpectroPhotometric), data = c: SpectroscopyConfig[?, ?, ?])
               if !removedOids.contains(oid) =>
                 val subset = c.toConfigSubset
-                dithers.get(specPhotKey(subset)).filter(_ =!= c.explicitWavelengthDithers).map((oid, subset.modeType, _))
+                for
+                  ds   <- dithers.get(specPhotKey(subset)).filter(_ =!= c.explicitWavelengthDithers)
+                  edit <- gmosDithersEdit(subset.modeType, ds)
+                yield (oid, edit)
             case _ =>
               none
         excludeOngoingAndCompleted(candidates, _._1).flatMap:
-          _.traverse_ : (oid, modeType, ds) =>
+          _.traverse_ : (oid, edit) =>
             services.observationService.updateObservations(
               Services.asSuperUser:
                 AccessControl.unchecked(
                   ObservationPropertiesInput.Edit.Empty.copy(
-                    observingMode = Nullable.NonNull(gmosDithersEdit(modeType, ds))
+                    observingMode = Nullable.NonNull(edit)
                   ),
                   sql"SELECT c_observation_id FROM t_observation WHERE c_observation_id = $observation_id".apply(oid)
                 )

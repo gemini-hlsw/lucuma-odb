@@ -176,3 +176,64 @@ class calibrations_gmosSpecPhotDithers
     yield
       assertEquals(specs.size, 1)
       assertEquals(ds, List(nm(List(50, 0, -50))))
+
+  test("MOS science adds its dithers to the long slit standard it shares"):
+    for
+      pid   <- createProgramAs(pi)
+      tid   <- createTargetWithProfileAs(pi, pid)
+      ls    <- createGmosNorthLongSlitObservationAs(pi, pid, List(tid))
+      mos   <- createGmosNorthMosObservationAs(pi, pid, List(tid))
+      _     <- setScienceDithers(mos, "gmosNorthMos", List(-50, 0, 50).some)
+      _     <- runObscalcUpdate(pid, ls)
+      _     <- runObscalcUpdate(pid, mos)
+      _     <- recalculateCalibrations(pid, when, ls)
+      specs <- specPhots(pid)
+      ds    <- specs.traverse(explicitDithers(_, "gmosNorthLongSlit"))
+    yield
+      assertEquals(specs.size, 1, "the MOS and long slit science share one standard")
+      assertEquals(ds, List(nm(List(50, 0, -50))))
+
+  test("a GMOS South long slit standard gets the dithers of its science and follows edits"):
+    for
+      pid    <- createProgramAs(pi)
+      tid    <- createTargetWithProfileAs(pi, pid)
+      oid    <- createGmosSouthLongSlitObservationAs(pi, pid, List(tid))
+      _      <- setScienceDithers(oid, "gmosSouthLongSlit", List(-60, 0, 60).some)
+      _      <- runObscalcUpdate(pid, oid)
+      _      <- recalculateCalibrations(pid, when, oid)
+      specs  <- specPhots(pid)
+      large  <- specs.traverse(explicitDithers(_, "gmosSouthLongSlit"))
+      _      <- setScienceDithers(oid, "gmosSouthLongSlit", none)
+      _      <- recalculateCalibrations(pid, when, oid)
+      after  <- specs.traverse(explicitDithers(_, "gmosSouthLongSlit"))
+    yield
+      assertEquals(specs.size, 1)
+      assertEquals(large, List(nm(List(60, 0, -60))))
+      assertEquals(after, List(none))
+
+  test("a GMOS South IFU standard gets the dithers of its science"):
+    for
+      pid   <- createProgramAs(pi)
+      tid   <- createTargetWithProfileAs(pi, pid)
+      oid   <- createGmosSouthIfuObservationAs(pi, pid, List(tid))
+      _     <- setScienceDithers(oid, "gmosSouthIfu", List(-60, 0, 60).some)
+      _     <- runObscalcUpdate(pid, oid)
+      _     <- recalculateCalibrations(pid, when, oid)
+      specs <- specPhots(pid)
+      ds    <- specs.traverse(explicitDithers(_, "gmosSouthIfu"))
+    yield
+      assertEquals(specs.size, 1)
+      assertEquals(ds, List(nm(List(60, 0, -60))))
+
+  // Standards are only created in long slit or IFU modes, but the role can be
+  // set directly on any observation.  One in another mode must not abort the
+  // program's calibration pass.
+  test("a standard in a mode with no dither edit is skipped"):
+    for
+      (pid, o1, _) <- setup(List(-50, 0, 50).some)
+      tid          <- createTargetWithProfileAs(pi, pid)
+      mos          <- createGmosNorthMosObservationAs(pi, pid, List(tid))
+      _            <- setObservationCalibrationRole(List(mos), CalibrationRole.SpectroPhotometric)
+      _            <- recalculateCalibrations(pid, when, o1)
+      ds           <- explicitDithers(mos, "gmosNorthMos")
+    yield assertEquals(ds, none)
