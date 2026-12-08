@@ -13,6 +13,8 @@ import cats.syntax.flatMap.*
 import cats.syntax.foldable.*
 import cats.syntax.functor.*
 import cats.syntax.option.*
+import cats.syntax.traverse.*
+import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.MosPreImaging
 import lucuma.core.enums.ObservingModeType
@@ -22,6 +24,7 @@ import lucuma.core.model.sequence.gmos.DynamicConfig
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gmos.StaticConfig
 import lucuma.odb.sequence.gmos.InitialConfigs
+import lucuma.odb.sequence.gmos.longslit.LongSlit
 import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.GmosCodecs.*
 import skunk.*
@@ -124,27 +127,27 @@ object GmosSequenceService:
       private def defaultGmosNorthStatic(
         observationId: Observation.Id
       ): F[Option[StaticConfig.GmosNorth]] =
-        // Only the long slit sequence nods and shuffles so far.
-        def toStatic(
-          mode:          ObservingModeType,
-          variant:       Option[ImagingVariantType],
-          nodAndShuffle: Option[GmosNodAndShuffle]
-        ): Option[StaticConfig.GmosNorth] =
-          mode match
-            case ObservingModeType.GmosNorthLongSlit =>
-              InitialConfigs.GmosNorthStatic.copy(nodAndShuffle = nodAndShuffle).some
-            case ObservingModeType.GmosNorthImaging  =>
-              InitialConfigs.GmosNorthStatic.copy(mosPreImaging = mosPreImaging(variant)).some
-            case ObservingModeType.GmosNorthMos      |
-                 ObservingModeType.GmosNorthIfu      =>
-              InitialConfigs.GmosNorthStatic.some
-            case _                                   =>
-              none
+        // Only the long slit sequence nods and shuffles so far.  The option's
+        // defaults depend on the rest of the mode's configuration, and where
+        // they do not resolve there is no default static config.
+        def longSlit(role: Option[CalibrationRole]): F[Option[StaticConfig.GmosNorth]] =
+          gmosLongSlitService.selectNorth(List(observationId)).map:
+            _.get(observationId).flatMap(LongSlit.gmosNorthStatic(_, role).toOption)
 
-        for
-          params <- session.option(Statements.selectStaticParams("north"))(observationId)
-          ns     <- session.option(GmosNodAndShuffleConfigStatements.SelectForSequence)(observationId)
-        yield params.flatMap(toStatic(_, _, ns))
+        session
+          .option(Statements.selectStaticParams("north"))(observationId)
+          .flatMap:
+            _.flatTraverse: (mode, variant, role) =>
+              mode match
+                case ObservingModeType.GmosNorthLongSlit =>
+                  longSlit(role)
+                case ObservingModeType.GmosNorthImaging  =>
+                  InitialConfigs.GmosNorthStatic.copy(mosPreImaging = mosPreImaging(variant)).some.pure[F]
+                case ObservingModeType.GmosNorthMos      |
+                     ObservingModeType.GmosNorthIfu      =>
+                  InitialConfigs.GmosNorthStatic.some.pure[F]
+                case _                                   =>
+                  none[StaticConfig.GmosNorth].pure[F]
 
       override def selectGmosNorthStaticOrDefault(
         observationId: Observation.Id
@@ -179,27 +182,27 @@ object GmosSequenceService:
       private def defaultGmosSouthStatic(
         observationId: Observation.Id
       ): F[Option[StaticConfig.GmosSouth]] =
-        // Only the long slit sequence nods and shuffles so far.
-        def toStatic(
-          mode:          ObservingModeType,
-          variant:       Option[ImagingVariantType],
-          nodAndShuffle: Option[GmosNodAndShuffle]
-        ): Option[StaticConfig.GmosSouth] =
-          mode match
-            case ObservingModeType.GmosSouthLongSlit =>
-              InitialConfigs.GmosSouthStatic.copy(nodAndShuffle = nodAndShuffle).some
-            case ObservingModeType.GmosSouthImaging  =>
-              InitialConfigs.GmosSouthStatic.copy(mosPreImaging = mosPreImaging(variant)).some
-            case ObservingModeType.GmosSouthMos      |
-                 ObservingModeType.GmosSouthIfu      =>
-              InitialConfigs.GmosSouthStatic.some
-            case _                                   =>
-              none
+        // Only the long slit sequence nods and shuffles so far.  The option's
+        // defaults depend on the rest of the mode's configuration, and where
+        // they do not resolve there is no default static config.
+        def longSlit(role: Option[CalibrationRole]): F[Option[StaticConfig.GmosSouth]] =
+          gmosLongSlitService.selectSouth(List(observationId)).map:
+            _.get(observationId).flatMap(LongSlit.gmosSouthStatic(_, role).toOption)
 
-        for
-          params <- session.option(Statements.selectStaticParams("south"))(observationId)
-          ns     <- session.option(GmosNodAndShuffleConfigStatements.SelectForSequence)(observationId)
-        yield params.flatMap(toStatic(_, _, ns))
+        session
+          .option(Statements.selectStaticParams("south"))(observationId)
+          .flatMap:
+            _.flatTraverse: (mode, variant, role) =>
+              mode match
+                case ObservingModeType.GmosSouthLongSlit =>
+                  longSlit(role)
+                case ObservingModeType.GmosSouthImaging  =>
+                  InitialConfigs.GmosSouthStatic.copy(mosPreImaging = mosPreImaging(variant)).some.pure[F]
+                case ObservingModeType.GmosSouthMos      |
+                     ObservingModeType.GmosSouthIfu      =>
+                  InitialConfigs.GmosSouthStatic.some.pure[F]
+                case _                                   =>
+                  none[StaticConfig.GmosSouth].pure[F]
 
       override def selectGmosSouthStaticOrDefault(
         observationId: Observation.Id
@@ -315,15 +318,16 @@ object GmosSequenceService:
     val SelectGmosSouthStatic: Query[Observation.Id, StaticConfig.GmosSouth] =
       selectStatic("south", gmos_south_static)
 
-    def selectStaticParams(site: String): Query[Observation.Id, (ObservingModeType, Option[ImagingVariantType])] =
+    def selectStaticParams(site: String): Query[Observation.Id, (ObservingModeType, Option[ImagingVariantType], Option[CalibrationRole])] =
       sql"""
         SELECT o.c_observing_mode_type,
-               i.c_variant
+               i.c_variant,
+               o.c_calibration_role
           FROM t_observation o
           LEFT JOIN t_gmos_#${site}_imaging i ON i.c_observation_id = o.c_observation_id
          WHERE o.c_observation_id = $observation_id
            AND o.c_observing_mode_type IS NOT NULL
-      """.query(observing_mode_type *: imaging_variant.opt)
+      """.query(observing_mode_type *: imaging_variant.opt *: calibration_role.opt)
 
     def insertStatic[A](site: String, encoderA: Encoder[A]): Query[(Observation.Id, A), Long] =
       sql"""

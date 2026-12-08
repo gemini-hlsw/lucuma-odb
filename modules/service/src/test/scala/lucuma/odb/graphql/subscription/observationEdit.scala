@@ -837,7 +837,7 @@ class observationEdit extends OdbSuite with SubscriptionUtils {
             SET: {
               observingMode: {
                 gmosNorthLongSlit: {
-                  nodAndShuffle: { shuffleCycles: $cycles }
+                  nodAndShuffle: { explicitShuffleCycles: $cycles }
                 }
               }
             },

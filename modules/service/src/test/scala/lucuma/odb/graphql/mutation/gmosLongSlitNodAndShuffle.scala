@@ -52,14 +52,30 @@ class gmosLongSlitNodAndShuffle extends OdbSuite:
       """
     ).void
 
+  private val Position: String =
+    "{ offset { p { arcseconds } q { arcseconds } } guiding explicitPurpose }"
+
   private val Selection: String =
-    """
+    s"""
       nodAndShuffle {
-        telescopeConfigA { offset { p { arcseconds } q { arcseconds } } guiding explicitPurpose }
-        telescopeConfigB { offset { p { arcseconds } q { arcseconds } } guiding explicitPurpose }
+        telescopeConfigA $Position
+        explicitTelescopeConfigA $Position
+        defaultTelescopeConfigA $Position
+        telescopeConfigB $Position
+        explicitTelescopeConfigB $Position
+        defaultTelescopeConfigB $Position
         useElectronicOffsetting
+        explicitUseElectronicOffsetting
+        defaultUseElectronicOffsetting
         shuffleOffset
+        explicitShuffleOffset
+        defaultShuffleOffset
+        timePerPosition { seconds }
+        explicitTimePerPosition { seconds }
+        defaultTimePerPosition { seconds }
         shuffleCycles
+        explicitShuffleCycles
+        defaultShuffleCycles
       }
     """
 
@@ -79,34 +95,74 @@ class gmosLongSlitNodAndShuffle extends OdbSuite:
       }
     """
 
-  private val OnTarget: Json =
-    position(0, "ENABLED", none)
+  private def seconds(s: Int): Json =
+    json"""{ "seconds": ${BigDecimal(s).setScale(6)} }"""
 
-  private def expected(a: Json, b: Json, electronic: Boolean, offset: Int, cycles: Int): Json =
+  // The long slit preset nods along the slit, 15" to each side of the target.
+  private val DefaultA: Json = position(-15, "ENABLED", "OBJECT".some)
+  private val DefaultB: Json = position(15, "ENABLED", "OBJECT".some)
+
+  private val OnTarget: Json = position(0, "ENABLED", none)
+  private val OnSky: Json    = position(30, "DISABLED", "SKY".some)
+
+  /**
+   * The option with the given explicit values.  The defaults that depend on
+   * other values are given too: electronic offsetting on the nod positions,
+   * the cycles on the time per position and the electronic offsetting.
+   */
+  private def expected(
+    a:                 Option[Json],
+    b:                 Option[Json],
+    electronic:        Option[Boolean],
+    offset:            Option[Int],
+    time:              Option[Int],
+    cycles:            Option[Int],
+    defaultElectronic: Boolean,
+    defaultCycles:     Int
+  ): Json =
     json"""
       {
-        "telescopeConfigA": $a,
-        "telescopeConfigB": $b,
-        "useElectronicOffsetting": $electronic,
-        "shuffleOffset": $offset,
-        "shuffleCycles": $cycles
+        "telescopeConfigA": ${a.getOrElse(DefaultA)},
+        "explicitTelescopeConfigA": $a,
+        "defaultTelescopeConfigA": $DefaultA,
+        "telescopeConfigB": ${b.getOrElse(DefaultB)},
+        "explicitTelescopeConfigB": $b,
+        "defaultTelescopeConfigB": $DefaultB,
+        "useElectronicOffsetting": ${electronic.getOrElse(defaultElectronic)},
+        "explicitUseElectronicOffsetting": $electronic,
+        "defaultUseElectronicOffsetting": $defaultElectronic,
+        "shuffleOffset": ${offset.getOrElse(1392)},
+        "explicitShuffleOffset": $offset,
+        "defaultShuffleOffset": 1392,
+        "timePerPosition": ${seconds(time.getOrElse(60))},
+        "explicitTimePerPosition": ${time.map(seconds)},
+        "defaultTimePerPosition": ${seconds(60)},
+        "shuffleCycles": ${cycles.getOrElse(defaultCycles)},
+        "explicitShuffleCycles": $cycles,
+        "defaultShuffleCycles": $defaultCycles
       }
     """
 
+  // 7 cycles of 2 x 60 s + 36 s fit in the 20 minute cosmic ray limit.
   private val Defaults: Json =
-    expected(OnTarget, OnTarget, false, 1392, 1)
+    expected(none, none, none, none, none, none, defaultElectronic = false, defaultCycles = 7)
 
   private val Full: String =
     """{
-      telescopeConfigA: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 0 } } }
-      telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 30 } }, explicitPurpose: SKY }
-      useElectronicOffsetting: true
-      shuffleOffset: 696
-      shuffleCycles: 10
+      explicitTelescopeConfigA: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 0 } } }
+      explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 30 } }, explicitPurpose: SKY }
+      explicitUseElectronicOffsetting: true
+      explicitShuffleOffset: 696
+      explicitTimePerPosition: { seconds: 30 }
+      explicitShuffleCycles: 10
     }"""
 
+  // 14 cycles of 2 x 30 s + 23.2 s fit in the cosmic ray limit.
+  private def full(b: Option[Json], cycles: Option[Int], defaultElectronic: Boolean): Json =
+    expected(OnTarget.some, b, true.some, 696.some, 30.some, cycles, defaultElectronic, defaultCycles = 14)
+
   private val FullExpected: Json =
-    expected(OnTarget, position(30, "DISABLED", "SKY".some), true, 696, 10)
+    full(OnSky.some, 10.some, defaultElectronic = false)
 
   test("off by default"):
     setupNorth.flatMap(nodAndShuffle(_, North)).assertEquals(Json.Null)
@@ -136,17 +192,33 @@ class gmosLongSlitNodAndShuffle extends OdbSuite:
     for
       oid <- setupNorth
       _   <- set(oid, North, Full)
-      _   <- set(oid, North, "{ shuffleCycles: 20 }")
+      _   <- set(oid, North, "{ explicitShuffleCycles: 20 }")
       ns  <- nodAndShuffle(oid, North)
-    yield assertEquals(ns, expected(OnTarget, position(30, "DISABLED", "SKY".some), true, 696, 20))
+    yield assertEquals(ns, full(OnSky.some, 20.some, defaultElectronic = false))
 
-  test("a position is replaced as a whole"):
+  test("a position is replaced as a whole, and electronic offsetting defaults to on for a short nod on the object"):
     for
       oid <- setupNorth
       _   <- set(oid, North, Full)
-      _   <- set(oid, North, "{ telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 2 } } } }")
+      _   <- set(oid, North, "{ explicitTelescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 2 } } } }")
       ns  <- nodAndShuffle(oid, North)
-    yield assertEquals(ns, expected(OnTarget, position(2, "ENABLED", none), true, 696, 10))
+    yield assertEquals(ns, full(position(2, "ENABLED", none).some, 10.some, defaultElectronic = true))
+
+  test("a null value goes back to its default"):
+    for
+      oid <- setupNorth
+      _   <- set(oid, North, Full)
+      _   <- set(oid, North, "{ explicitTelescopeConfigB: null, explicitTimePerPosition: null, explicitShuffleCycles: null }")
+      ns  <- nodAndShuffle(oid, North)
+    yield
+      // 8 cycles of 2 x 60 s + 23.2 s fit in the cosmic ray limit.
+      assertEquals(ns, expected(OnTarget.some, none, true.some, 696.some, none, none, defaultElectronic = false, defaultCycles = 8))
+
+  test("the time per position must be positive"):
+    for
+      oid <- setupNorth
+      r   <- set(oid, North, "{ explicitTimePerPosition: { seconds: 0 } }").attempt
+    yield assert(r.left.toOption.exists(_.getMessage.contains("time per position must be positive")), r.toString)
 
   test("turned off with null"):
     for
@@ -180,7 +252,7 @@ class gmosLongSlitNodAndShuffle extends OdbSuite:
                            fpu: NS_LONG_SLIT_0_50
                            centralWavelength: { nanometers: 500 }
                            exposureTimeMode: { timeAndCount: { time: { seconds: 60 }, count: 2, at: { nanometers: 500 } } }
-                           nodAndShuffle: { shuffleCycles: 5 }
+                           nodAndShuffle: { explicitShuffleCycles: 5 }
                          }
                        }
                      }
@@ -191,9 +263,44 @@ class gmosLongSlitNodAndShuffle extends OdbSuite:
                """
              )
       ls   = js.hcursor.downFields("createObservation", "observation", "observingMode", North)
+      ns   = ls.downField("nodAndShuffle")
     yield
       assertEquals(ls.downField("fpu").require[String], "NS_LONG_SLIT_0_50")
-      assertEquals(ls.downField("nodAndShuffle").require[Json], expected(OnTarget, OnTarget, false, 1392, 5))
+      // Time and count sets a whole step: 60 s hold 1 cycle of 2 x 60 s by
+      // default, and are divided among the 5 explicit cycles.
+      assertEquals(ns.downField("explicitShuffleCycles").require[Int], 5)
+      assertEquals(ns.downField("shuffleCycles").require[Int], 5)
+      assertEquals(ns.downField("defaultShuffleCycles").require[Int], 1)
+      assertEquals(ns.downField("timePerPosition").require[Json], seconds(6))
+      assertEquals(ns.downField("defaultTimePerPosition").require[Json], seconds(60))
+
+  test("time and count: the cycles are those that fill the step"):
+    for
+      oid <- setupNorth
+      _   <- query(
+               pi,
+               s"""
+                 mutation {
+                   updateObservations(input: {
+                     WHERE: { id: { EQ: ${oid.asJson} } }
+                     SET: {
+                       observingMode: {
+                         gmosNorthLongSlit: {
+                           exposureTimeMode: { timeAndCount: { time: { minutes: 10 }, count: 3, at: { nanometers: 500 } } }
+                           nodAndShuffle: { explicitTimePerPosition: { seconds: 100 } }
+                         }
+                       }
+                     }
+                   }) {
+                     observations { id }
+                   }
+                 }
+               """
+             )
+      ns  <- nodAndShuffle(oid, North)
+    yield
+      // 600 s / (2 positions x 100 s)
+      assertEquals(ns, expected(none, none, none, none, 100.some, none, defaultElectronic = false, defaultCycles = 3))
 
   test("removed when the observation leaves the mode"):
     for

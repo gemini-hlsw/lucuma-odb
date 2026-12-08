@@ -29,7 +29,9 @@ import lucuma.core.model.arb.ArbExposureTimeMode
 import lucuma.core.model.sequence.TelescopeConfigSpec
 import lucuma.core.model.sequence.arb.ArbSlitTelescopeConfigs.given
 import lucuma.core.model.sequence.arb.ArbTelescopeConfigSpec.given
+import lucuma.core.util.TimeSpan
 import lucuma.core.util.arb.ArbEnumerated
+import lucuma.core.util.arb.ArbTimeSpan.given
 import lucuma.odb.data.Nullable
 import lucuma.odb.data.arb.ArbNullable
 import org.scalacheck.*
@@ -45,12 +47,13 @@ trait ArbGmosLongSlitInput:
   given Arbitrary[GmosNodAndShuffleConfigInput] =
     Arbitrary:
       for
-        a <- arbitrary[Option[TelescopeConfigSpec]]
-        b <- arbitrary[Option[TelescopeConfigSpec]]
-        e <- arbitrary[Option[Boolean]].map(_.map(UseElectronicOffsetting(_)))
-        o <- arbitrary[Option[PosInt]]
-        c <- arbitrary[Option[PosInt]]
-      yield GmosNodAndShuffleConfigInput(a, b, e, o, c)
+        a <- arbitrary[Nullable[TelescopeConfigSpec]]
+        b <- arbitrary[Nullable[TelescopeConfigSpec]]
+        e <- arbitrary[Nullable[Boolean]].map(_.map(UseElectronicOffsetting(_)))
+        o <- arbitrary[Nullable[PosInt]]
+        t <- arbitrary[Nullable[TimeSpan]]
+        c <- arbitrary[Nullable[PosInt]]
+      yield GmosNodAndShuffleConfigInput(a, b, e, o, t, c)
 
   given Arbitrary[GmosLongSlitInput.Create.Common] =
     Arbitrary:

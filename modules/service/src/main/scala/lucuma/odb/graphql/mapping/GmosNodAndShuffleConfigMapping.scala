@@ -4,40 +4,155 @@
 package lucuma.odb.graphql
 package mapping
 
-import cats.syntax.parallel.*
+import cats.syntax.all.*
+import eu.timepit.refined.types.numeric.PosInt
 import grackle.Cursor
 import grackle.Result
+import io.circe.Encoder as JsonEncoder
 import io.circe.syntax.*
+import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.StepGuideState
+import lucuma.core.enums.UseElectronicOffsetting
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
+import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.TelescopeConfigSpec
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
+import lucuma.core.util.TimeSpan
 import lucuma.odb.json.telescopeConfigSpec.query.given
+import lucuma.odb.json.time.query.given
+import lucuma.odb.sequence.gmos.NodAndShuffleContext
 
 import table.GmosNodAndShuffleConfigTable
 
-/** The nod & shuffle option of the GMOS observing modes. */
+/**
+ * The nod & shuffle option of the GMOS observing modes.  The table holds the
+ * explicit values; the defaults, and so the values in effect, are computed
+ * from the preset the observing mode starts with and, for the cycles and the
+ * time per position, from the exposure time mode.
+ */
 trait GmosNodAndShuffleConfigMapping[F[_]] extends GmosNodAndShuffleConfigTable[F]:
 
-  private val PositionFields: List[String] =
-    List("OffsetP", "OffsetQ", "GuideState", "OffsetPurpose")
+  private val ObservingMode: String   = "observingModeType"
+  private val StepTime: String        = "stepTime"
+  private val TimePerPosition: String = "explicitTimePerPositionValue"
 
   private def positionFields(position: String): List[String] =
-    PositionFields.map(position + _)
+    List("OffsetP", "OffsetQ", "GuideState", "OffsetPurpose").map(position + _)
 
-  private def telescopeConfigSpec(c: Cursor, position: String): Result[TelescopeConfigSpec] =
+  // What every computed field reads.
+  private val Fields: List[String] =
+    ObservingMode :: StepTime :: TimePerPosition :: "explicitUseElectronicOffsetting" :: "explicitShuffleOffset" :: "explicitShuffleCycles" ::
+      (positionFields("a") ++ positionFields("b"))
+
+  private def explicitPosition(c: Cursor, position: String): Result[Option[TelescopeConfigSpec]] =
     (
-      c.fieldAs[Angle](s"${position}OffsetP"),
-      c.fieldAs[Angle](s"${position}OffsetQ"),
-      c.fieldAs[StepGuideState](s"${position}GuideState"),
+      c.fieldAs[Option[Angle]](s"${position}OffsetP"),
+      c.fieldAs[Option[Angle]](s"${position}OffsetQ"),
+      c.fieldAs[Option[StepGuideState]](s"${position}GuideState"),
       c.fieldAs[Option[OffsetPurpose]](s"${position}OffsetPurpose")
     ).parMapN: (p, q, guiding, purpose) =>
-      TelescopeConfigSpec(Offset(Offset.P(p), Offset.Q(q)), guiding, purpose)
+      (p, q, guiding).mapN((pʹ, qʹ, guidingʹ) => TelescopeConfigSpec(Offset(Offset.P(pʹ), Offset.Q(qʹ)), guidingʹ, purpose))
+
+  private def explicit(c: Cursor): Result[GmosNodAndShuffleConfig] =
+    (
+      explicitPosition(c, "a"),
+      explicitPosition(c, "b"),
+      c.fieldAs[Option[Boolean]]("explicitUseElectronicOffsetting").map(_.map(UseElectronicOffsetting(_))),
+      c.fieldAs[Option[PosInt]]("explicitShuffleOffset"),
+      c.fieldAs[Option[TimeSpan]](TimePerPosition),
+      c.fieldAs[Option[PosInt]]("explicitShuffleCycles")
+    ).parMapN(GmosNodAndShuffleConfig.apply)
+
+  private def context(c: Cursor): Result[NodAndShuffleContext] =
+    c.fieldAs[ObservingModeType](ObservingMode).flatMap: mode =>
+      Result.fromOption(
+        NodAndShuffleContext.forMode(mode),
+        s"The ${mode.tag} observing mode has no nod & shuffle option."
+      )
+
+  /**
+   * The option's values: for each, the default, and the explicit value or
+   * that default.  A position or shuffle offset is empty where the preset has
+   * none for the mode's mask, which only happens in MOS.
+   *
+   * @param stepTime exposure of one whole step, where a time and count
+   *                 exposure time mode sets it
+   */
+  private case class Values(
+    config:   GmosNodAndShuffleConfig,
+    context:  NodAndShuffleContext,
+    stepTime: Option[TimeSpan]
+  ):
+
+    // The cycles and the time per position follow from each other and from the
+    // step time, which only `resolve` works out.  It has no answer without nod
+    // positions or a shuffle offset.
+    private def resolved(c: GmosNodAndShuffleConfig): Option[GmosNodAndShuffleConfig.Resolved] =
+      c.resolve(context.preset, context.detectorShuffleOffset, context.mask, stepTime).toOption
+
+    private val defaultPositions: Option[(TelescopeConfig, TelescopeConfig)] =
+      GmosNodAndShuffleConfig.positions(context.preset, context.mask)
+
+    val defaultPosA: Option[TelescopeConfigSpec] = defaultPositions.map(_._1.toTelescopeConfigSpec)
+    val defaultPosB: Option[TelescopeConfigSpec] = defaultPositions.map(_._2.toTelescopeConfigSpec)
+    val posA: Option[TelescopeConfigSpec]        = config.explicitPosA.orElse(defaultPosA)
+    val posB: Option[TelescopeConfigSpec]        = config.explicitPosB.orElse(defaultPosB)
+
+    val defaultUseElectronicOffsetting: UseElectronicOffsetting =
+      (config.posA(context.preset, context.mask), config.posB(context.preset, context.mask))
+        .mapN(GmosNodAndShuffleConfig.useElectronicOffsetting)
+        .getOrElse(UseElectronicOffsetting(false))
+
+    val useElectronicOffsetting: UseElectronicOffsetting =
+      config.explicitUseElectronicOffsetting.getOrElse(defaultUseElectronicOffsetting)
+
+    val defaultShuffleOffset: Option[PosInt] =
+      GmosNodAndShuffleConfig.shuffleOffset(context.preset, context.detectorShuffleOffset, context.mask)
+
+    val shuffleOffset: Option[PosInt] =
+      config.explicitShuffleOffset.orElse(defaultShuffleOffset)
+
+    val defaultTimePerPosition: TimeSpan =
+      GmosNodAndShuffleConfig.DefaultTimePerPosition
+
+    private val unresolvedTimePerPosition: TimeSpan =
+      config.explicitTimePerPosition.getOrElse(defaultTimePerPosition)
+
+    private val unresolvedShuffleCycles: PosInt =
+      GmosNodAndShuffleConfig.maxCycles(unresolvedTimePerPosition, useElectronicOffsetting)
+
+    val timePerPosition: TimeSpan =
+      resolved(config).fold(unresolvedTimePerPosition)(_.timePerPosition)
+
+    val defaultShuffleCycles: PosInt =
+      resolved(GmosNodAndShuffleConfig.explicitShuffleCycles.replace(none)(config))
+        .fold(unresolvedShuffleCycles)(_.nodAndShuffle.shuffleCycles)
+
+    val shuffleCycles: PosInt =
+      config.explicitShuffleCycles.getOrElse(defaultShuffleCycles)
+
+  private def values(c: Cursor): Result[Values] =
+    (explicit(c), context(c), c.fieldAs[Option[TimeSpan]](StepTime)).parMapN(Values.apply)
+
+  private def computed[A: JsonEncoder](name: String)(value: Values => A): FieldMapping =
+    CursorFieldJson(name, values(_).map(value(_).asJson), Fields)
+
+  // A value that every preset of the modes served by this type has.  Only a
+  // MOS preset may lack one, and MOS has a type of its own.
+  private def always[A: JsonEncoder](name: String)(value: Values => Option[A]): FieldMapping =
+    CursorFieldJson(
+      name,
+      values(_).flatMap(v => Result.fromOption(value(v), s"The nod & shuffle preset has no $name.").map(_.asJson)),
+      Fields
+    )
 
   lazy val GmosNodAndShuffleConfigMapping: ObjectMapping =
     ObjectMapping(GmosNodAndShuffleConfigType)(
-      SqlField("observationId",  GmosNodAndShuffleConfigTable.ObservationId, key = true, hidden = true),
+      SqlField("observationId", GmosNodAndShuffleConfigTable.ObservationId, key = true, hidden = true),
+      SqlField(ObservingMode,   GmosNodAndShuffleConfigTable.ObservingModeType,       hidden = true),
+      SqlField(StepTime,        GmosNodAndShuffleConfigTable.StepTime,                hidden = true),
 
       SqlField("aOffsetP",       GmosNodAndShuffleConfigTable.A.OffsetP,       hidden = true),
       SqlField("aOffsetQ",       GmosNodAndShuffleConfigTable.A.OffsetQ,       hidden = true),
@@ -49,10 +164,28 @@ trait GmosNodAndShuffleConfigMapping[F[_]] extends GmosNodAndShuffleConfigTable[
       SqlField("bGuideState",    GmosNodAndShuffleConfigTable.B.GuideState,    hidden = true),
       SqlField("bOffsetPurpose", GmosNodAndShuffleConfigTable.B.OffsetPurpose, hidden = true),
 
-      CursorFieldJson("telescopeConfigA", telescopeConfigSpec(_, "a").map(_.asJson), positionFields("a")),
-      CursorFieldJson("telescopeConfigB", telescopeConfigSpec(_, "b").map(_.asJson), positionFields("b")),
+      always("telescopeConfigA")(_.posA),
+      computed("explicitTelescopeConfigA")(_.config.explicitPosA),
+      always("defaultTelescopeConfigA")(_.defaultPosA),
 
-      SqlField("useElectronicOffsetting", GmosNodAndShuffleConfigTable.UseElectronicOffsetting),
-      SqlField("shuffleOffset",           GmosNodAndShuffleConfigTable.ShuffleOffset),
-      SqlField("shuffleCycles",           GmosNodAndShuffleConfigTable.ShuffleCycles)
+      always("telescopeConfigB")(_.posB),
+      computed("explicitTelescopeConfigB")(_.config.explicitPosB),
+      always("defaultTelescopeConfigB")(_.defaultPosB),
+
+      computed("useElectronicOffsetting")(_.useElectronicOffsetting.value),
+      SqlField("explicitUseElectronicOffsetting", GmosNodAndShuffleConfigTable.UseElectronicOffsetting),
+      computed("defaultUseElectronicOffsetting")(_.defaultUseElectronicOffsetting.value),
+
+      always("shuffleOffset")(_.shuffleOffset.map(_.value)),
+      SqlField("explicitShuffleOffset", GmosNodAndShuffleConfigTable.ShuffleOffset),
+      always("defaultShuffleOffset")(_.defaultShuffleOffset.map(_.value)),
+
+      computed("timePerPosition")(_.timePerPosition),
+      SqlField(TimePerPosition, GmosNodAndShuffleConfigTable.TimePerPosition, hidden = true),
+      computed("explicitTimePerPosition")(_.config.explicitTimePerPosition),
+      computed("defaultTimePerPosition")(_.defaultTimePerPosition),
+
+      computed("shuffleCycles")(_.shuffleCycles.value),
+      SqlField("explicitShuffleCycles", GmosNodAndShuffleConfigTable.ShuffleCycles),
+      computed("defaultShuffleCycles")(_.defaultShuffleCycles.value)
     )
