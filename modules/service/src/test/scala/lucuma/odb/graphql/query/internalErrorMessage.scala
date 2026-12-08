@@ -9,6 +9,10 @@ import clue.ResponseException
 // sc-11333: an unexpected exception must not give the client its message. A database error
 // message holds the SQL statement and its bound values. The client gets a generic message with a
 // reference instead, and the server logs the exception under that reference.
+//
+// The fix lives in lucuma-graphql-routes, whose InternalErrorSuite covers every web socket path.
+// This suite is a smoke test that ODB uses a version with the fix: it covers only an internal error
+// result of a one-shot query.
 class internalErrorMessage extends OdbSuite:
 
   val pi = TestUsers.Standard.pi(1, 30)
@@ -16,7 +20,9 @@ class internalErrorMessage extends OdbSuite:
   val validUsers = List(pi)
 
   // More ids than one SQL statement can bind, so skunk raises a TooManyParametersException. Its
-  // message holds the SQL statement.
+  // message holds the SQL statement. If `IN` lists are ever validated or split up, the query no
+  // longer causes a database error and the test fails. Then find another way to cause one, and
+  // keep the test.
   private val tooManyIds: String =
     (1 to 33000).map(i => s"\"p-${i.toHexString}\"").mkString("[", ",", "]")
 
