@@ -1,5 +1,5 @@
 #import PosInt, BigDecimal, TimeSpan, NonNegInt, Band, Wavelength, SignalToNoiseAt, SignalToNoise from "lucuma/odb/graphql/OdbSchema.graphql"
-#import WavelengthInput, ExposureTimeModeInput, TimeAndCountExposureTimeModeInput, PortDisposition, AngleInput from "lucuma/odb/graphql/OdbSchema.graphql"
+#import WavelengthInput, ExposureTimeModeInput, TimeAndCountExposureTimeModeInput, PortDisposition, AngleInput, TimeSpanInput from "lucuma/odb/graphql/OdbSchema.graphql"
 #import ImageQualityPreset, CloudExtinctionPreset, SkyBackground, WaterVapor, ElevationRangeInput, SourceProfileInput, RadialVelocityInput from "lucuma/odb/graphql/OdbSchema.graphql"
 #import GmosSouthGrating, GmosSouthFpuInput, GmosSouthFilter, GmosCcdModeInput, GmosRoi, GmosNorthGrating, GmosNorthFpuInput, GmosNorthFilter from "lucuma/odb/graphql/OdbSchema.graphql"
 #import Flamingos2Disperser, Flamingos2FpuMaskInput, Flamingos2Filter, Flamingos2ReadMode from "lucuma/odb/graphql/OdbSchema.graphql"

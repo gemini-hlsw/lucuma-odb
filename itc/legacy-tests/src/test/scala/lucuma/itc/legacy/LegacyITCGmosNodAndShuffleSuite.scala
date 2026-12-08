@@ -42,8 +42,8 @@ import scala.collection.immutable.SortedMap
 import scala.concurrent.duration.*
 
 /**
- * GMOS nod & shuffle against the legacy ITC: a step is the exposure of the calculation, so a
- * signal to noise is answered by a number of whole steps.
+ * GMOS nod & shuffle against the legacy ITC: a step is the exposure of the calculation, so a signal
+ * to noise is answered by a number of whole steps.
  */
 class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
 
@@ -71,7 +71,9 @@ class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
 
   private val At: Wavelength = Wavelength.decimalNanometers.getOption(700).get
 
-  private def mode(nodAndShuffle: Option[GmosNodAndShuffleParameters]): ObservingMode.SpectroscopyMode.GmosNorth =
+  private def mode(
+    nodAndShuffle: Option[GmosNodAndShuffleParameters]
+  ): ObservingMode.SpectroscopyMode.GmosNorth =
     ObservingMode.SpectroscopyMode.GmosNorth(
       Wavelength.decimalNanometers.getOption(700).get,
       GmosNorthGrating.R400_G5310,
@@ -90,8 +92,10 @@ class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
       nodAndShuffle = nodAndShuffle
     )
 
-  private val AlongSlit: GmosNodAndShuffleParameters = GmosNodAndShuffleParameters(Step, nodToSky = false)
-  private val ToSky: GmosNodAndShuffleParameters     = GmosNodAndShuffleParameters(Step, nodToSky = true)
+  private val AlongSlit: GmosNodAndShuffleParameters =
+    GmosNodAndShuffleParameters(Step, nodToSky = false)
+  private val ToSky: GmosNodAndShuffleParameters     =
+    GmosNodAndShuffleParameters(Step, nodToSky = true)
 
   private lazy val conditions = ItcObservingConditions(
     ImageQuality.Preset.OnePointZero.toImageQuality.toArcSeconds,
@@ -129,7 +133,9 @@ class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
     itc.calculate(target, mode(nodAndShuffle), conditions, exposureTimeMode)
 
   private def total(time: TargetIntegrationTime): BigDecimal =
-    time.signalToNoiseAt.map(_.total.value.toBigDecimal).getOrElse(fail("no signal to noise at the wavelength"))
+    time.signalToNoiseAt
+      .map(_.total.value.toBigDecimal)
+      .getOrElse(fail("no signal to noise at the wavelength"))
 
   private def steps(time: TargetIntegrationTime): Int =
     time.times.focus.frameCount.value
@@ -138,7 +144,8 @@ class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
     for
       reached <- calculate(AlongSlit.some, signalToNoise)
       n        = steps(reached)
-      fewer   <- if n > 1 then calculate(AlongSlit.some, timeAndCount(n - 1)).map(_.some) else none.pure[IO]
+      fewer   <-
+        if n > 1 then calculate(AlongSlit.some, timeAndCount(n - 1)).map(_.some) else none.pure[IO]
     yield
       assertEquals(reached.times.focus.exposureTime, Step)
       assert(n > 1, s"expected more than one step, got $n")
@@ -152,10 +159,16 @@ class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
     yield
       // At least twice the steps, give or take the rounding to whole ones: half the signal in
       // each, read out as often.
-      assert(steps(sky) >= 2 * steps(along) - 1, s"${steps(sky)} to sky, ${steps(along)} along the slit")
+      assert(steps(sky) >= 2 * steps(along) - 1,
+             s"${steps(sky)} to sky, ${steps(along)} along the slit"
+      )
       assertEquals(sky.times.focus.exposureTime, Step)
 
-  test("the sky comes through the target aperture, which is noisier than a long slit's sky".tag(LegacyITCTest)):
+  test(
+    "the sky comes through the target aperture, which is noisier than a long slit's sky".tag(
+      LegacyITCTest
+    )
+  ):
     for
       plain <- calculate(none, timeAndCount(3))
       nod   <- calculate(AlongSlit.some, timeAndCount(3))

@@ -91,14 +91,14 @@ object ObservingMode {
     }
 
     case class GmosNorth(
-      centralWavelength: Wavelength,
-      disperser:         GmosNorthGrating,
-      fpu:               GmosNorthFpuParam,
-      filter:            Option[GmosNorthFilter],
-      ccdMode:           Option[GmosCcdMode],
-      roi:               Option[GmosRoi],
-      portDisposition:   PortDisposition,
-      ifuAnalysis:       Option[GmosIfuAnalysis],
+      centralWavelength:          Wavelength,
+      disperser:                  GmosNorthGrating,
+      fpu:                        GmosNorthFpuParam,
+      filter:                     Option[GmosNorthFilter],
+      ccdMode:                    Option[GmosCcdMode],
+      roi:                        Option[GmosRoi],
+      portDisposition:            PortDisposition,
+      ifuAnalysis:                Option[GmosIfuAnalysis],
       override val nodAndShuffle: Option[GmosNodAndShuffleParameters] = None
     ) extends GmosSpectroscopy derives Hash {
       val ifuSky: Option[GmosIfuSky] = fpu.ifuSky
@@ -122,14 +122,14 @@ object ObservingMode {
     }
 
     case class GmosSouth(
-      centralWavelength: Wavelength,
-      disperser:         GmosSouthGrating,
-      fpu:               GmosSouthFpuParam,
-      filter:            Option[GmosSouthFilter],
-      ccdMode:           Option[GmosCcdMode],
-      roi:               Option[GmosRoi],
-      portDisposition:   PortDisposition,
-      ifuAnalysis:       Option[GmosIfuAnalysis],
+      centralWavelength:          Wavelength,
+      disperser:                  GmosSouthGrating,
+      fpu:                        GmosSouthFpuParam,
+      filter:                     Option[GmosSouthFilter],
+      ccdMode:                    Option[GmosCcdMode],
+      roi:                        Option[GmosRoi],
+      portDisposition:            PortDisposition,
+      ifuAnalysis:                Option[GmosIfuAnalysis],
       override val nodAndShuffle: Option[GmosNodAndShuffleParameters] = None
     ) extends GmosSpectroscopy derives Hash {
       val ifuSky: Option[GmosIfuSky] = fpu.ifuSky

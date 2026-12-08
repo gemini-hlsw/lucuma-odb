@@ -17,7 +17,9 @@ class GmosNodAndShuffleSuite extends munit.FunSuite:
 
   private val Step: TimeSpan = TimeSpan.fromSeconds(840).get
 
-  private def mode(nodAndShuffle: Option[GmosNodAndShuffleParameters]): ObservingMode.SpectroscopyMode.GmosNorth =
+  private def mode(
+    nodAndShuffle: Option[GmosNodAndShuffleParameters]
+  ): ObservingMode.SpectroscopyMode.GmosNorth =
     ObservingMode.SpectroscopyMode.GmosNorth(
       Wavelength.decimalNanometers.getOption(700).get,
       GmosNorthGrating.R400_G5310,
@@ -48,4 +50,6 @@ class GmosNodAndShuffleSuite extends munit.FunSuite:
 
   test("the target is observed for the whole step, or for half of it when nodding to sky"):
     assertEquals(GmosNodAndShuffleParameters(Step, nodToSky = false).timeOnTarget(Step), Step)
-    assertEquals(GmosNodAndShuffleParameters(Step, nodToSky = true).timeOnTarget(Step), TimeSpan.fromSeconds(420).get)
+    assertEquals(GmosNodAndShuffleParameters(Step, nodToSky = true).timeOnTarget(Step),
+                 TimeSpan.fromSeconds(420).get
+    )

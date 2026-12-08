@@ -45,7 +45,10 @@ object ItcImpl {
     val ratio: Double = (target / single).toDouble
     PosInt.unsafeFrom(ceil(ratio * ratio).min(MaxNodAndShuffleSteps.toDouble).toInt.max(1))
 
-  private def withExposureTime(time: TargetIntegrationTime, exposureTime: TimeSpan): TargetIntegrationTime =
+  private def withExposureTime(
+    time:         TargetIntegrationTime,
+    exposureTime: TimeSpan
+  ): TargetIntegrationTime =
     time.copy(times = time.times.map(_.copy(exposureTime = exposureTime)))
 
   /** The total signal to noise a result reaches at the requested wavelength. */
