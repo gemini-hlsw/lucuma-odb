@@ -49,7 +49,15 @@ class ShortCut_10966
             SET: {
               observingMode: {
                 gnirsSpectroscopy: {
-                  explicitReadMode: ${readMode.tag.toScreamingSnakeCase}
+                  centralWavelengths: [
+                    {
+                      centralWavelength: { nanometers: 2200 }
+                      exposureTimeMode: {
+                        timeAndCount: { time: { seconds: 30.0 }, count: 3, at: { nanometers: 2200 } }
+                      }
+                      explicitReadMode: ${readMode.tag.toScreamingSnakeCase}
+                    }
+                  ]
                 }
               }
             }
@@ -96,17 +104,23 @@ class ShortCut_10966
       """
     ).void
 
+  // The explicit read mode of the first central wavelength.
   private def explicitReadMode(oid: Observation.Id): IO[Option[String]] =
     query(
       pi,
       s"""
         query {
           observation(observationId: "$oid") {
-            observingMode { gnirsSpectroscopy { explicitReadMode } }
+            observingMode { gnirsSpectroscopy { centralWavelengths { explicitReadMode } } }
           }
         }
       """
-    ).map(_.hcursor.downFields("observation", "observingMode", "gnirsSpectroscopy", "explicitReadMode").require[Option[String]])
+    ).map:
+      _.hcursor
+        .downFields("observation", "observingMode", "gnirsSpectroscopy", "centralWavelengths")
+        .downArray
+        .downField("explicitReadMode")
+        .require[Option[String]]
 
   // The q offsets, in arcseconds, of an IFU observation's telescope configs.
   private def ifuOffsetsQ(oid: Observation.Id): IO[List[BigDecimal]] =

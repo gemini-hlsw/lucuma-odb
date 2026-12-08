@@ -19,7 +19,6 @@ import lucuma.core.enums.GnirsFpuIfu
 import lucuma.core.enums.GnirsFpuSlit
 import lucuma.core.enums.GnirsGrating
 import lucuma.core.enums.GnirsPrism
-import lucuma.core.enums.GnirsReadMode
 import lucuma.core.enums.GnirsWellDepth
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.model.Access
@@ -135,7 +134,6 @@ object GnirsSpectroscopyInput:
     explicitGrating:              Option[GnirsGrating]             = None,
     explicitPrism:                Option[GnirsPrism]               = None,
     explicitFocusMotorSteps:      Option[Int]                      = None,
-    explicitReadMode:             Option[GnirsReadMode]            = None,
     explicitWellDepth:            Option[GnirsWellDepth]           = None,
     explicitTelescopeConfigsSlit: Option[SlitTelescopeConfigs]     = None,
     telescopeConfigsIfu:          Option[NonEmptyList[TelescopeConfigSpec]] = None,
@@ -162,24 +160,23 @@ object GnirsSpectroscopyInput:
           GnirsGratingBinding.Option("explicitGrating", rExplGrating),
           GnirsPrismBinding.Option("explicitPrism", rExplPrism),
           IntBinding.Option("explicitFocusMotorSteps", rFocus),
-          GnirsReadModeBinding.Option("explicitReadMode", rReadMode),
           GnirsWellDepthBinding.Option("explicitWellDepth", rWellDepth),
           AcquisitionInput.SpectroscopyBinding.Option("acquisition", rAcq),
           TelluricTypeBinding.Option("telluricType", rTelluricType)
         ) =>
           (rCentralWavelengths, rFilter, rSlit, rIfu, rCamera, rGrating, rPrism,
            rDecker, rExplGrating, rExplPrism,
-           rFocus, rReadMode, rWellDepth, rAcq, rTelluricType).parFlatMapN:
+           rFocus, rWellDepth, rAcq, rTelluricType).parFlatMapN:
             (centralWavelengths, filter, slit, ifu, camera, grating, prism,
              decker, explGrating, explPrism,
-             focus, readMode, wellDepth, acq, telluricType) =>
+             focus, wellDepth, acq, telluricType) =>
               (resolveWavelengths(centralWavelengths.getOrElse(Nil)),
                resolveCreate(slit, ifu)
               ).parMapN: (ws, resolved) =>
                 val (fpu, explTelescopeSlit, telescopeIfu) = resolved
                 Create(ws, filter, fpu, camera, grating, prism,
                        decker, explGrating, explPrism,
-                       focus, readMode, wellDepth, explTelescopeSlit, telescopeIfu, acq,
+                       focus, wellDepth, explTelescopeSlit, telescopeIfu, acq,
                        telluricType.getOrElse(TelluricType.Hot))
 
   case class Edit(
@@ -193,7 +190,6 @@ object GnirsSpectroscopyInput:
     explicitGrating:           Nullable[GnirsGrating],
     explicitPrism:             Nullable[GnirsPrism],
     explicitFocusMotorSteps:   Nullable[Int],
-    explicitReadMode:          Nullable[GnirsReadMode],
     explicitWellDepth:         Nullable[GnirsWellDepth],
     explicitTelescopeConfigsSlit: Nullable[SlitTelescopeConfigs], // Nullable to allow clearing to default
     telescopeConfigsIfu:          Option[NonEmptyList[TelescopeConfigSpec]], // Option: set or skip (no clear; IFU always has a value)
@@ -232,14 +228,14 @@ object GnirsSpectroscopyInput:
         Create(_, _, _, _, _, _,
                explicitDecker.toOption,
                explicitGrating.toOption, explicitPrism.toOption,
-               explicitFocusMotorSteps.toOption, explicitReadMode.toOption, explicitWellDepth.toOption,
+               explicitFocusMotorSteps.toOption, explicitWellDepth.toOption,
                explicitTelescopeConfigsSlit.toOption, telescopeConfigsIfu, acquisition,
                telluricType.getOrElse(TelluricType.Hot))
 
   object Edit:
     private val AllUndefined: Edit =
       Edit(None, None, None, None, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent,
-           Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, None,
+           Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, None,
            None, None)
 
     val Binding: Matcher[Edit] =
@@ -256,21 +252,20 @@ object GnirsSpectroscopyInput:
           GnirsGratingBinding.Nullable("explicitGrating", rExplGrating),
           GnirsPrismBinding.Nullable("explicitPrism", rExplPrism),
           IntBinding.Nullable("explicitFocusMotorSteps", rFocus),
-          GnirsReadModeBinding.Nullable("explicitReadMode", rReadMode),
           GnirsWellDepthBinding.Nullable("explicitWellDepth", rWellDepth),
           AcquisitionInput.SpectroscopyBinding.Option("acquisition", rAcq),
           TelluricTypeBinding.Option("telluricType", rTelluricType)
         ) =>
           (rCentralWavelengths, rFilter, rSlit, rIfu, rCamera, rGrating, rPrism,
            rDecker, rExplGrating, rExplPrism,
-           rFocus, rReadMode, rWellDepth, rAcq, rTelluricType).parFlatMapN:
+           rFocus, rWellDepth, rAcq, rTelluricType).parFlatMapN:
             (centralWavelengths, filter, slit, ifu, camera, grating, prism,
              decker, explGrating, explPrism,
-             focus, readMode, wellDepth, acq, telluricType) =>
+             focus, wellDepth, acq, telluricType) =>
               (centralWavelengths.traverse(resolveWavelengths(_, allowNullEtm = true)),
                resolveEdit(slit, ifu)
               ).parMapN: (ws, resolved) =>
                 val (fpu, explTelescopeSlit, telescopeIfu) = resolved
                 Edit(ws, filter, fpu, camera, grating, prism,
                      decker, explGrating, explPrism,
-                     focus, readMode, wellDepth, explTelescopeSlit, telescopeIfu, acq, telluricType)
+                     focus, wellDepth, explTelescopeSlit, telescopeIfu, acq, telluricType)

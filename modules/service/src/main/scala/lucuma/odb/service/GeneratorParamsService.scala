@@ -511,11 +511,14 @@ object GeneratorParamsService {
             ).asRight
 
           case f2 @ flamingos2.imaging.Config(filters = fs) =>
-            // An input per filter.
+            // An input per filter, each with that filter's effective read mode.
             val inputs = fs.map: f =>
+              val readMode = f.exposureTimeMode match
+                case ExposureTimeMode.SignalToNoiseMode(_, _)  => flamingos2.imaging.DefaultReadMode
+                case _: ExposureTimeMode.TimeAndCountMode       => f.explicitReadMode.getOrElse(flamingos2.imaging.DefaultReadMode)
               ImagingParameters(
                 obsParams.constraints.toInput,
-                InstrumentMode.Flamingos2Imaging(f.exposureTimeMode, f.filter, f2.readMode)
+                InstrumentMode.Flamingos2Imaging(f.exposureTimeMode, f.filter, readMode)
               )
 
             val itcInput =
@@ -534,7 +537,7 @@ object GeneratorParamsService {
             val inputs = fs.map: f =>
               val readMode = f.exposureTimeMode match
                 case ExposureTimeMode.SignalToNoiseMode(_, _)       => GnirsReadMode.Bright
-                case ExposureTimeMode.TimeAndCountMode(time = time) => gnm.explicitReadMode.getOrElse(gnirs.imaging.defaultReadMode(time))
+                case ExposureTimeMode.TimeAndCountMode(time = time) => f.explicitReadMode.getOrElse(gnirs.imaging.defaultReadMode(time))
               ImagingParameters(
                 obsParams.constraints.toInput,
                 InstrumentMode.GnirsImaging(
@@ -787,7 +790,7 @@ object GeneratorParamsService {
                                   case ExposureTimeMode.SignalToNoiseMode(_, _) =>
                                     GnirsReadMode.Bright // Ignored by the ITC, which selects the read mode itself in S/N mode and reports it
                                   case ExposureTimeMode.TimeAndCountMode(time = time) =>
-                                    gn.explicitReadMode.getOrElse(GnirsReadMode.forExposureTime(time))
+                                    w.explicitReadMode.getOrElse(GnirsReadMode.forExposureTime(time))
 
               InstrumentMode.GnirsSpectroscopy(
                 exposureTimeMode  = w.exposureTimeMode,

@@ -270,7 +270,7 @@ class ShortCut_7658_Gnirs extends ExecutionTestSupportForGnirs with ShortCut_765
     gnirsUpdate("acquisition: { explicitAcquisitionType: BRIGHT }")
 
   private val NonAcquisitionUpdate: String =
-    gnirsUpdate("explicitReadMode: FAINT")
+    gnirsUpdate("explicitWellDepth: DEEP")
 
   private val AcquisitionQuery: String =
     """
@@ -516,7 +516,7 @@ class ShortCut_7658_GnirsImaging extends ExecutionTestSupportForGnirs with Short
     gnirsImagingUpdate("acquisition: { explicitAcquisitionType: BRIGHT }")
 
   private val NonAcquisitionUpdate: String =
-    gnirsImagingUpdate("explicitReadMode: FAINT")
+    gnirsImagingUpdate("explicitWellDepth: DEEP")
 
   private val AcquisitionQuery: String =
     """

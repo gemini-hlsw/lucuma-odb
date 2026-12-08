@@ -129,11 +129,12 @@ object GnirsSpectroscopyService:
        * observation and replaces `wavelengths` with the full list.
        */
       val gnirsLS: Decoder[(CentralWavelengthConfig, Config)] = (
-        // The row's central wavelength, its science ETM (joined via the row's FK)
-        // and its coadds.
+        // The row's central wavelength, its science ETM (joined via the row's FK),
+        // its coadds and its explicit read mode (None => Auto).
         wavelength_pm                    *: // c_central_wavelength
         exposure_time_mode               *:
         int4                             *: // c_coadds
+        gnirs_read_mode.opt              *: // c_read_mode (explicit)
         // Effective grating/prism for the acquisition configuration
         gnirs_grating                    *: // c_grating_effective
         gnirs_prism                      *: // c_prism_effective
@@ -145,8 +146,6 @@ object GnirsSpectroscopyService:
         gnirs_filter                     *:
         // Decker effective (DB-computed COALESCE)
         gnirs_decker                     *: // c_decker_effective
-        // Read mode explicit override (None => compute from exposure time)
-        gnirs_read_mode.opt              *: // c_read_mode (explicit)
         // Well depth effective (DB-computed COALESCE)
         gnirs_well_depth                 *: // c_well_depth_effective
         // Focus motor steps (nullable = Best)
@@ -164,11 +163,10 @@ object GnirsSpectroscopyService:
         bool                             *: // c_is_explicit
         telluric_type                       // c_telluric_type
       ).emap:
-        case (centralWav *: sciEtm *: coadds *:
+        case (centralWav *: sciEtm *: coadds *: readModeExp *:
               gratingEff *: prismEff *:
               camera *: fpu *: filter *:
               deckerEff *:
-              readModeExp *:
               wellDepthEff *:
               focusMotorSteps *:
               slitOffsetModeEff *: tcEff *:
@@ -205,7 +203,7 @@ object GnirsSpectroscopyService:
                         val acq = AcquisitionConfig(explicitAcqMode, acqFilterExp, acqEtm, acqEtmExplicit, acqCoaddsP)
                         val focus = focusMotorSteps.fold(GnirsFocus.Best): n =>
                           GnirsFocus.Custom(GnirsFocusMotorStepsValue.unsafeFrom(n).withUnit[GnirsFocusMotorStep])
-                        val sw = CentralWavelengthConfig(centralWav, sciEtm, coaddsP)
+                        val sw = CentralWavelengthConfig(centralWav, sciEtm, coaddsP, readModeExp)
                         (sw,
                          Config(
                           filter,
@@ -216,7 +214,6 @@ object GnirsSpectroscopyService:
                           NonEmptyList.one(sw),
                           camera,
                           focus,
-                          readModeExp,
                           wellDepthEff,
                           resolvedTC,
                           acq,
@@ -250,13 +247,22 @@ object GnirsSpectroscopyService:
        * `ExposureTimeModeService` inserts the resolved modes grouped by distinct
        * exposure time mode, so the position cannot be recovered from the order it hands
        * back; and two entries may now be identical, so nothing else distinguishes them.
-       * Coadds ride along too, so the child rows can be written from the result alone.
+       * Coadds and the read mode ride along too, so the child rows can be written from
+       * the result alone.  The explicit read mode is dropped from any entry whose
+       * resolved exposure time mode is signal-to-noise (see `forResolvedExposureTimeModes`).
        */
       private def resolveKeys(
         ws: NonEmptyList[GnirsCentralWavelengthConfigInput]
       ): NonEmptyList[(WavelengthKey, Option[ExposureTimeMode])] =
         ws.zipWithIndex.map: (w, i) =>
           (WavelengthKey(NonNegShort.unsafeFrom(i.toShort), w), w.exposureTimeMode.toOption)
+
+      private def forResolvedExposureTimeModes(
+        r: Map[Observation.Id, (ExposureTimeMode, NonEmptyList[(WavelengthKey, ExposureTimeMode)])]
+      ): Map[Observation.Id, (ExposureTimeMode, NonEmptyList[(WavelengthKey, ExposureTimeMode)])] =
+        r.view.mapValues: (acq, sci) =>
+          (acq, sci.map((k, etm) => (k.copy(config = k.config.forResolvedExposureTimeMode(etm)), etm)))
+        .toMap
 
       private def stripAcquisition[K, E](
         m: Map[Observation.Id, (E, NonEmptyList[(K, E)])]
@@ -271,7 +277,7 @@ object GnirsSpectroscopyService:
           .fromList:
             etms.toList.flatMap: (oid, ws) =>
               ws.toList.map: (k, eid) =>
-                (oid, k.index, k.config.centralWavelength, k.config.coadds.getOrElse(DefaultCoadds), eid)
+                (oid, k.index, k.config.centralWavelength, k.config.coadds.getOrElse(DefaultCoadds), k.config.explicitReadMode, eid)
           .traverse_ : rs =>
             session.exec(Statements.insertWavelengths(rs, version))
 
@@ -298,7 +304,7 @@ object GnirsSpectroscopyService:
                    req,
                    which,
                    gnirs.derivedAcquisitionExposureTimeMode(input.acquisition.flatMap(_.explicitAcqType.toOption), _)
-                 ))
+                 )).map(forResolvedExposureTimeModes)
 
           ids <- ResultT.liftF(exposureTimeModeService.insertResolvedAcquisitionAndScience(r, acquisitionIsExplicit = acqEtm.isDefined))
           _   <- ResultT.liftF(insertWavelengths(stripAcquisition(ids), ObservingModeRowVersion.Initial))
@@ -325,7 +331,7 @@ object GnirsSpectroscopyService:
         SET.centralWavelengths.fold(ResultT.unit): ws =>
           for
             _   <- ResultT.liftF(session.exec(ImagingStatements.deleteCurrentScienceFiltersAndEtms(CentralWavelengthConfigTableName, oids)))
-            r   <- ResultT(exposureTimeModeService.resolve("GNIRS Spectroscopy", none, resolveKeys(ws), none, which))
+            r   <- ResultT(exposureTimeModeService.resolve("GNIRS Spectroscopy", none, resolveKeys(ws), none, which)).map(forResolvedExposureTimeModes)
             cur <- ResultT.liftF(exposureTimeModeService.insertResolvedScienceOnly(stripAcquisition(r)))
             _   <- ResultT.liftF(insertWavelengths(cur, ObservingModeRowVersion.Current))
           yield ()
@@ -392,6 +398,12 @@ object GnirsSpectroscopyService:
                     if userCoadds then
                       OdbError.InvalidArgument(
                         s"The coadds of telluric calibration $oid cannot be edited.".some
+                      ).asFailure
+                    else Result.unit
+          _    <- ResultT.fromResult:
+                    if ws.exists(_.explicitReadMode.isDefined) then
+                      OdbError.InvalidArgument(
+                        s"The read mode of telluric calibration $oid cannot be edited.".some
                       ).asFailure
                     else Result.unit
           rows <- ResultT.liftF(session.execute(Statements.SelectCurrentWavelengthRows)(oid))
@@ -479,6 +491,7 @@ object GnirsSpectroscopyService:
           sci.c_exposure_time,
           sci.c_exposure_count,
           w.c_coadds,
+          w.c_read_mode,
           ls.c_grating_effective,
           ls.c_prism_effective,
           ls.c_camera,
@@ -486,7 +499,6 @@ object GnirsSpectroscopyService:
           ls.c_fpu_ifu,
           ls.c_filter,
           ls.c_decker_effective,
-          ls.c_read_mode,
           ls.c_well_depth_effective,
           ls.c_focus_motor_steps,
           ls.c_slit_offset_mode_effective,
@@ -538,7 +550,6 @@ object GnirsSpectroscopyService:
       Option[GnirsGrating],   // explicit grating
       Option[GnirsPrism],     // explicit prism
       Option[Int],            // focus_motor_steps
-      Option[GnirsReadMode],
       Option[GnirsWellDepth],
       // telescope configs (nullable = use default)
       Option[SlitOffsetMode],
@@ -570,7 +581,6 @@ object GnirsSpectroscopyService:
           c_grating,
           c_prism,
           c_focus_motor_steps,
-          c_read_mode,
           c_well_depth,
           c_slit_offset_mode,
           c_telescope_configs,
@@ -597,7 +607,6 @@ object GnirsSpectroscopyService:
           ${gnirs_grating.opt},
           ${gnirs_prism.opt},
           ${int4.opt},
-          ${gnirs_read_mode.opt},
           ${gnirs_well_depth.opt},
           ${slit_offset_mode.opt},
           ${text.opt},
@@ -612,13 +621,13 @@ object GnirsSpectroscopyService:
       """.contramap {
         (oid, obsModeType, initGrating, initPrism, camera, fpu, filter,
          decker, explGrating, explPrism, focus,
-         readMode, wellDepth, slitMode, offsets,
+         wellDepth, slitMode, offsets,
          acqType, acqCoadds, acqFilter, acqSkyOffP, acqSkyOffQ, telluricType) =>
           // fpu appears twice (current + initial); the spectroscopy codec expands each
           // into the (c_fpu_slit, c_fpu_ifu) column pair.
           (oid, obsModeType, initGrating, initPrism, camera, camera, fpu, fpu,
            filter, filter, decker,
-           explGrating, explPrism, focus, readMode, wellDepth,
+           explGrating, explPrism, focus, wellDepth,
            slitMode, offsets,
            acqType, acqCoadds, acqFilter, acqSkyOffP, acqSkyOffQ, telluricType, oid)
       }
@@ -651,7 +660,6 @@ object GnirsSpectroscopyService:
         input.explicitGrating,
         input.explicitPrism,
         input.explicitFocusMotorSteps,
-        input.explicitReadMode,
         input.explicitWellDepth,
         explicitSlitMode,
         explicitTcJson,
@@ -683,7 +691,6 @@ object GnirsSpectroscopyService:
       val upCamera       = sql"c_camera             = ${gnirs_camera.opt}"
       val upDecker       = sql"c_decker             = ${gnirs_decker.opt}"
       val upFocus        = sql"c_focus_motor_steps  = ${int4.opt}"
-      val upReadMode     = sql"c_read_mode          = ${gnirs_read_mode.opt}"
       val upWellDepth    = sql"c_well_depth         = ${gnirs_well_depth.opt}"
       val upGrating      = sql"c_grating            = ${gnirs_grating.opt}"
       val upPrism        = sql"c_prism              = ${gnirs_prism.opt}"
@@ -741,7 +748,6 @@ object GnirsSpectroscopyService:
         SET.camera.map(c => upCamera(Some(c))),
         SET.explicitDecker.toOptionOption.map(upDecker),
         SET.explicitFocusMotorSteps.toOptionOption.map(upFocus),
-        SET.explicitReadMode.toOptionOption.map(upReadMode),
         SET.explicitWellDepth.toOptionOption.map(upWellDepth),
         SET.explicitGrating.toOptionOption.orElse(SET.grating.toOptionOption).map(upGrating),
         SET.explicitPrism.toOptionOption.orElse(SET.prism.toOptionOption).map(upPrism),
@@ -763,17 +769,24 @@ object GnirsSpectroscopyService:
           void"WHERE " |+| observationIdIn(oids)
 
     // Reset `oid` to calibration defaults by clearing, for a telluric, the
-    // explicit read mode and, for long slit, any explicit offset override.
-    // v_gnirs_spectroscopy computes the long slit telluric pattern itself,
-    // role-aware; IFU offsets have no derived default, so they stay.
+    // explicit read mode of each central wavelength and, for long slit, any
+    // explicit offset override.  v_gnirs_spectroscopy computes the long slit
+    // telluric pattern itself, role-aware; IFU offsets have no derived default,
+    // so they stay.
     def applyGnirsTelluricDefaults(
       oid:                 Observation.Id,
       ifuTelluricConfigs:  Option[NonEmptyList[TelescopeConfigSpec]]
     ): AppliedFragment =
       sql"""
+        WITH read_mode_reset AS (
+          UPDATE t_gnirs_central_wavelength_config
+          SET    c_read_mode = NULL
+          WHERE  c_observation_id = $observation_id
+            AND  c_read_mode IS NOT NULL
+            AND  is_telluric_calibration(c_observation_id)
+        )
         UPDATE t_gnirs_spectroscopy
         SET
-          c_read_mode         = CASE WHEN NOT is_telluric_calibration(c_observation_id) THEN c_read_mode END,
           c_slit_offset_mode  = CASE WHEN c_observing_mode_type = 'gnirs_ifu' THEN c_slit_offset_mode  END,
           c_telescope_configs = CASE
                                   WHEN c_observing_mode_type <> 'gnirs_ifu' THEN NULL
@@ -781,7 +794,7 @@ object GnirsSpectroscopyService:
                                   ELSE c_telescope_configs
                                 END
         WHERE c_observation_id = $observation_id
-      """.apply(ifuTelluricConfigs.map(ToSkyFormat.reverseGet), oid)
+      """.apply(oid, ifuTelluricConfigs.map(ToSkyFormat.reverseGet), oid)
 
     val RaiseWavelengthCoaddsToGroupMax: Command[Observation.Id] =
       sql"""
@@ -848,7 +861,7 @@ object GnirsSpectroscopyService:
           c_camera, c_initial_camera,
           c_fpu_slit, c_fpu_ifu, c_initial_fpu_slit, c_initial_fpu_ifu,
           c_filter, c_initial_filter,
-          c_decker, c_focus_motor_steps, c_read_mode, c_well_depth,
+          c_decker, c_focus_motor_steps, c_well_depth,
           c_slit_offset_mode, c_telescope_configs,
           c_acq_type, c_acq_coadds, c_acq_filter,
           c_acq_sky_offset_p, c_acq_sky_offset_q,
@@ -863,7 +876,7 @@ object GnirsSpectroscopyService:
           c_camera, c_initial_camera,
           c_fpu_slit, c_fpu_ifu, c_initial_fpu_slit, c_initial_fpu_ifu,
           c_filter, c_initial_filter,
-          c_decker, c_focus_motor_steps, c_read_mode, c_well_depth,
+          c_decker, c_focus_motor_steps, c_well_depth,
           c_slit_offset_mode, c_telescope_configs,
           c_acq_type, c_acq_coadds, c_acq_filter,
           c_acq_sky_offset_p, c_acq_sky_offset_q,
@@ -874,7 +887,7 @@ object GnirsSpectroscopyService:
 
     /** Inserts the central wavelength rows for one row version. */
     def insertWavelengths(
-      rows:    NonEmptyList[(Observation.Id, NonNegShort, Wavelength, PosInt, ExposureTimeModeId)],
+      rows:    NonEmptyList[(Observation.Id, NonNegShort, Wavelength, PosInt, Option[GnirsReadMode], ExposureTimeModeId)],
       version: ObservingModeRowVersion
     ): AppliedFragment =
       val insertInto: AppliedFragment =
@@ -885,14 +898,15 @@ object GnirsSpectroscopyService:
             c_central_wavelength,
             c_version,
             c_coadds,
+            c_read_mode,
             c_exposure_time_mode_id
           ) VALUES
         """
 
       val values =
-        rows.map: (oid, idx, wav, coadds, eid) =>
-          sql"($observation_id, $int2_nonneg, $wavelength_pm, $observing_mode_row_version, $int4_pos, $exposure_time_mode_id)"(
-            oid, idx, wav, version, coadds, eid
+        rows.map: (oid, idx, wav, coadds, readMode, eid) =>
+          sql"($observation_id, $int2_nonneg, $wavelength_pm, $observing_mode_row_version, $int4_pos, ${gnirs_read_mode.opt}, $exposure_time_mode_id)"(
+            oid, idx, wav, version, coadds, readMode, eid
           )
 
       insertInto |+| values.intercalate(void", ")
@@ -932,6 +946,7 @@ object GnirsSpectroscopyService:
           c_central_wavelength,
           c_version,
           c_coadds,
+          c_read_mode,
           c_exposure_time_mode_id,
           c_role
         )
@@ -941,6 +956,7 @@ object GnirsSpectroscopyService:
           w.c_central_wavelength,
           w.c_version,
           w.c_coadds,
+          w.c_read_mode,
           e.new_exposure_time_mode_id,
           w.c_role
         FROM t_gnirs_central_wavelength_config w

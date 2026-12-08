@@ -33,22 +33,21 @@ object GnirsLongSlitInput:
         GnirsGratingBinding.Nullable("explicitGrating", rExplGrating),
         GnirsPrismBinding.Nullable("explicitPrism", rExplPrism),
         IntBinding.Nullable("explicitFocusMotorSteps", rFocus),
-        GnirsReadModeBinding.Nullable("explicitReadMode", rReadMode),
         GnirsWellDepthBinding.Nullable("explicitWellDepth", rWellDepth),
         GnirsSpectroscopyInput.AcquisitionInput.SpectroscopyBinding.Option("acquisition", rAcq),
         TelluricTypeBinding.Option("telluricType", rTelluricType)
       ) =>
         (rCentralWavelengths, rFilter, rFpu, rTelescopeConfigs, rCamera, rGrating, rPrism,
          rDecker, rExplGrating, rExplPrism,
-         rFocus, rReadMode, rWellDepth, rAcq, rTelluricType).parFlatMapN:
+         rFocus, rWellDepth, rAcq, rTelluricType).parFlatMapN:
           (centralWavelengths, filter, fpu, telescopeConfigs, camera, grating, prism,
            decker, explGrating, explPrism,
-           focus, readMode, wellDepth, acq, telluricType) =>
+           focus, wellDepth, acq, telluricType) =>
             centralWavelengths.traverse(GnirsSpectroscopyInput.resolveWavelengths(_, allowNullEtm = true)).map: ws =>
               GnirsSpectroscopyInput.Edit(
                 ws, filter, fpu.map(GnirsFpu.Spectroscopy.Slit(_)), camera, grating, prism,
                 decker, explGrating, explPrism,
-                focus, readMode, wellDepth, telescopeConfigs, None, acq, telluricType
+                focus, wellDepth, telescopeConfigs, None, acq, telluricType
               )
 
   object Create:

@@ -25,6 +25,7 @@ import lucuma.core.enums.GnirsReadMode
 import lucuma.core.enums.ObserveClass
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.StepGuideState
+import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.StepConfig
 import lucuma.core.model.sequence.StepViolation
@@ -66,14 +67,13 @@ object Science:
     def runSetup(config: Config): GnirsDynamicConfig =
       setup(config).runS(initialDynamicConfig).value
 
-    // The explicit read mode if set, else the ITC's (its choice in S/N mode, the requested
-    // default in time-and-count mode).
-    def setFilter(config: Config, filter: GnirsFilter, time: IntegrationTime, readMode: GnirsReadMode): State[GnirsDynamicConfig, Unit] =
+    // The read mode comes from `ScienceGenerator.readMode`.
+    def setFilter(filter: GnirsFilter, time: IntegrationTime, readMode: GnirsReadMode): State[GnirsDynamicConfig, Unit] =
       for
         _ <- GnirsDynamicConfig.filter   := filter
         _ <- GnirsDynamicConfig.exposure := time.exposureTime
         _ <- GnirsDynamicConfig.coadds   := time.coadds
-        _ <- GnirsDynamicConfig.readMode := config.explicitReadMode.getOrElse(readMode)
+        _ <- GnirsDynamicConfig.readMode := readMode
       yield ()
 
     /**
@@ -83,7 +83,7 @@ object Science:
      * is a placeholder until the flats are put in place.
      */
     def smartFlat(config: Config, filter: GnirsFilter, time: IntegrationTime, readMode: GnirsReadMode): ProtoStep[GnirsDynamicConfig] =
-      (setup(config) *> setFilter(config, filter, time, readMode) *> flatStep(TelescopeConfig.Default, ObserveClass.NightCal))
+      (setup(config) *> setFilter(filter, time, readMode) *> flatStep(TelescopeConfig.Default, ObserveClass.NightCal))
         .runA(initialDynamicConfig)
         .value
 
@@ -107,7 +107,7 @@ object Science:
       def oneFilter(filter: GnirsFilter): State[GnirsDynamicConfig, Stream[Pure, ProtoAtom[ProtoStep[GnirsDynamicConfig]]]] =
         val integrationTime = time(filter).get.focus._2
         for
-          _     <- setFilter(config, filter, integrationTime, readModes(filter).get)
+          _     <- setFilter(filter, integrationTime, readModes(filter).get)
           sky   <- skyOffsets
                      .traverse: offset =>
                        scienceStep(offset, ObserveClass.Science)
@@ -152,7 +152,7 @@ object Science:
       def skySteps(skyList: List[(GnirsFilter, TelescopeConfig)]): State[GnirsDynamicConfig, List[ProtoStep[GnirsDynamicConfig]]] =
         skyList.traverse: (filter, offset) =>
           for
-            _ <- setFilter(config, filter, filterTimes(filter), readModes(filter).get)
+            _ <- setFilter(filter, filterTimes(filter), readModes(filter).get)
             s <- scienceStep(offset, ObserveClass.Science)
           yield s
 
@@ -163,7 +163,7 @@ object Science:
       def oneGroup(group: List[(GnirsFilter, Int)]): State[GnirsDynamicConfig, List[(GnirsDynamicConfig, Int)]] =
         group.traverse: (filter, size) =>
           for
-            _ <- setFilter(config, filter, filterTimes(filter), readModes(filter).get)
+            _ <- setFilter(filter, filterTimes(filter), readModes(filter).get)
             d <- State.get
           yield (d, size)
 
@@ -206,6 +206,17 @@ object Science:
   object ScienceGenerator:
 
     /**
+     * The filter's explicit read mode in time-and-count mode, else the ITC's (its
+     * choice in signal-to-noise mode, the requested `defaultReadMode` in
+     * time-and-count mode).
+     */
+    def readMode(config: Config, filter: GnirsFilter, itcReadMode: GnirsReadMode): GnirsReadMode =
+      config.filters
+        .find(f => f.filter === filter && ExposureTimeMode.timeAndCount.getOption(f.exposureTimeMode).isDefined)
+        .flatMap(_.explicitReadMode)
+        .getOrElse(itcReadMode)
+
+    /**
      * Expands each filter's smart flat up front, so the science stream stays
      * lazy. A filter without a row in the SmartGcal table gets no flats and
      * is reported, rather than failing the sequence: the red cameras (deep
@@ -237,11 +248,13 @@ object Science:
       time:          Either[OdbError, NonEmptyMap[GnirsFilter, Zipper[Result]]]
     )(using Order[GnirsFilter]): F[Either[OdbError, SequenceGenerator[GnirsDynamicConfig]]] =
 
-      // Every filter's ITC result carries the read mode its steps take.
+      // Every filter's ITC result carries the read mode its steps take, unless the
+      // filter overrides it.
       val resolved: Either[OdbError, (NonEmptyMap[GnirsFilter, Zipper[Result]], NonEmptyMap[GnirsFilter, GnirsReadMode])] =
         time.flatMap: nem =>
           nem.toNel
-            .traverse((filter, zipper) => itcReadMode(zipper.focus._2).bimap(sequenceError(observationId, _), filter -> _))
+            .traverse: (filter, zipper) =>
+              itcReadMode(zipper.focus._2).bimap(sequenceError(observationId, _), rm => filter -> readMode(config, filter, rm))
             .map(readModes => (nem, readModes.toNem))
 
       resolved.traverse: (nem, readModes) =>

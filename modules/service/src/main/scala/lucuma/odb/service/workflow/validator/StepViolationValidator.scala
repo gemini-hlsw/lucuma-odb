@@ -42,8 +42,12 @@ object StepViolationValidator extends ObservationValidator:
     info.executionDigest.foldMap: d =>
       in(SequenceType.Acquisition, d.acquisition) |+| in(SequenceType.Science, d.science)
 
+  // Science step violations that `ExplicitReadModeValidator` reports under the
+  // name of the configuration are left out, so they are not reported twice.
   override def apply(info: ObservationValidationInfo): ObservationValidationMap =
-    validations(info)((t, v) => validation(t, v).some)
+    val explicitReadMode = ExplicitReadModeValidator.violations(info)
+    validations(info): (t, v) =>
+      Option.unless(t === SequenceType.Science && explicitReadMode.contains(v))(validation(t, v))
 
   /** The one step violation observations outside a proposal are subject to. */
   val missingSmartGcal: ObservationValidator = info =>

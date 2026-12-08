@@ -56,6 +56,13 @@ object HashBytes:
       def hashBytes(a: A): Array[Byte] =
         Array.concat(f(a).hashBytes, g(a).hashBytes)
 
+  /**
+   * An optional tag, prefixed with a presence byte so that an absent value
+   * cannot hash like a present one.
+   */
+  def optionalTag(tag: Option[String]): Array[Byte] =
+    tag.fold(Array[Byte](0))(t => 1.toByte +: t.getBytes(UTF_8))
+
   def forJsonEncoder[A: Encoder]: HashBytes[A] =
     new HashBytes[A] {
       def hashBytes(a: A): Array[Byte] =

@@ -13,6 +13,8 @@ trait Flamingos2ImagingView[F[_]] extends BaseMapping[F]:
     val ObservationId: ColumnRef = col("c_observation_id", observation_id)
     val Filter: ColumnRef        = col("c_filter", flamingos_2_filter)
     val Version: ColumnRef       = col("c_version", observing_mode_row_version)
+    val ReadMode: ColumnRef      = col("c_read_mode", flamingos_2_read_mode.opt)
+    val Reads: ColumnRef         = col("c_reads", flamingos_2_reads.opt)
     val ExposureTimeModeId       = col("c_exposure_time_mode_id", exposure_time_mode_id)
     val Role: ColumnRef          = col("c_role", exposure_time_mode_role)
 
@@ -22,12 +24,6 @@ trait Flamingos2ImagingView[F[_]] extends BaseMapping[F]:
     val Variant: ColumnRef            = col("c_variant", imaging_variant)
 
     val Filters: ColumnRef            = col("c_filters", _flamingos_2_filter)
-
-    val ReadMode: ColumnRef           = col("c_read_mode", flamingos_2_read_mode.opt)
-    val ReadModeDefault: ColumnRef    = col("c_read_mode_default", flamingos_2_read_mode)
-
-    val Reads: ColumnRef              = col("c_reads", flamingos_2_reads.opt)
-    val ReadsDefault: ColumnRef       = col("c_reads_default", flamingos_2_reads)
 
     val Decker: ColumnRef             = col("c_decker", flamingos_2_decker.opt)
     val DeckerDefault: ColumnRef      = col("c_decker_default", flamingos_2_decker)

@@ -32,6 +32,8 @@ trait Flamingos2ImagingMapping[F[_]]
       SqlField("observationId",     Flamingos2ImagingFilterTable.ObservationId, key = true, hidden = true),
       SqlField("filter",            Flamingos2ImagingFilterTable.Filter, key = true),
       SqlField("version",           Flamingos2ImagingFilterTable.Version, key = true, hidden = true),
+      SqlField("explicitReadMode",  Flamingos2ImagingFilterTable.ReadMode),
+      SqlField("explicitReads",     Flamingos2ImagingFilterTable.Reads),
       SqlObject("exposureTimeMode", Join(Flamingos2ImagingFilterTable.ExposureTimeModeId, ExposureTimeModeView.Id))
     )
 
@@ -81,12 +83,6 @@ trait Flamingos2ImagingMapping[F[_]]
 
       SqlObject("filters",        Join(Flamingos2ImagingView.ObservationId, Flamingos2ImagingFilterTable.ObservationId)),
       SqlObject("initialFilters", Join(Flamingos2ImagingView.ObservationId, Flamingos2ImagingFilterTable.ObservationId)),
-
-      SqlField("defaultReadMode",  Flamingos2ImagingView.ReadModeDefault),
-      SqlField("explicitReadMode", Flamingos2ImagingView.ReadMode),
-
-      SqlField("defaultReads",     Flamingos2ImagingView.ReadsDefault),
-      SqlField("explicitReads",    Flamingos2ImagingView.Reads),
 
       explicitOrElseDefault[Flamingos2Decker]("decker", "explicitDecker", "defaultDecker"),
       SqlField("defaultDecker",  Flamingos2ImagingView.DeckerDefault),

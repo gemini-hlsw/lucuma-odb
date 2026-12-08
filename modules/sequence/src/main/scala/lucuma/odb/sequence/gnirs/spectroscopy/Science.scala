@@ -30,6 +30,7 @@ import lucuma.core.enums.SequenceType
 import lucuma.core.enums.StepGuideState
 import lucuma.core.math.Offset
 import lucuma.core.math.Wavelength
+import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.Atom
 import lucuma.core.model.sequence.StepViolation
@@ -115,9 +116,12 @@ object Science:
         // telescope configs from the observing mode in order, producing one
         // science ProtoStep per offset.  The same (science) dynamic config is
         // used for the calibration steps so the smart gcal lookup matches.
-        // The explicit read mode if set, else the ITC's (its choice in S/N mode, the
-        // requested default in time-and-count mode).
-        val resolvedReadMode = config.explicitReadMode.getOrElse(readMode)
+        // The wavelength's explicit read mode in time-and-count mode, else the ITC's
+        // (its choice in S/N mode, the requested default in time-and-count mode).
+        val resolvedReadMode =
+          sw.explicitReadMode
+            .filter(_ => ExposureTimeMode.timeAndCount.getOption(sw.exposureTimeMode).isDefined)
+            .getOrElse(readMode)
         val acqMirror        = GnirsAcquisitionMirrorMode.Out(
           config.prism,
           config.grating,

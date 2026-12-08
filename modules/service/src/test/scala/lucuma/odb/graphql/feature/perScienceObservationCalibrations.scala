@@ -3158,10 +3158,9 @@ class perScienceObservationCalibrations
                   camera: SHORT_BLUE
                   slit: { fpu: LONG_SLIT_0_30 }
                   filter: ORDER3
-                  ${explicitReadMode.fold("")(m => s"explicitReadMode: $m")}
                   centralWavelengths: [
                     ${wavelengthsNm
-                        .map(nm => s"{ centralWavelength: { nanometers: $nm } exposureTimeMode: { timeAndCount: { time: { seconds: 30.0 } count: 3 at: { nanometers: $nm } } } }")
+                        .map(nm => s"{ centralWavelength: { nanometers: $nm } exposureTimeMode: { timeAndCount: { time: { seconds: 30.0 } count: 3 at: { nanometers: $nm } } } ${explicitReadMode.fold("")(m => s"explicitReadMode: $m")} }")
                         .mkString("\n")}
                   ]
                 }
@@ -4239,6 +4238,31 @@ class perScienceObservationCalibrations
                     }""",
                     expected = {
                       case OdbError.InvalidArgument(Some(msg)) if msg.contains("coadds of telluric") => ()
+                    }
+                  )
+    yield ()
+
+  test("telluric etm override: GNIRS rejects a read mode on a telluric (sc-11587)"):
+    for
+      pid      <- createProgramAs(pi)
+      (_, tel) <- createGnirsWithTelluric(pid)
+      _        <- expectOdbError(
+                    user  = pi,
+                    query = s"""mutation {
+                      updateObservations(input: {
+                        SET: { observingMode: { gnirsSpectroscopy: { centralWavelengths: [
+                          { centralWavelength: { nanometers: 1600 }
+                            exposureTimeMode: { timeAndCount: { time: { seconds: 30 } count: 2 at: { nanometers: 1600 } } }
+                            explicitReadMode: FAINT }
+                          { centralWavelength: { nanometers: 1650 } }
+                        ] } } }
+                        WHERE: { id: { EQ: "$tel" } }
+                      }) {
+                        observations { id }
+                      }
+                    }""",
+                    expected = {
+                      case OdbError.InvalidArgument(Some(msg)) if msg.contains("read mode of telluric") => ()
                     }
                   )
     yield ()

@@ -14,6 +14,7 @@ import lucuma.core.enums.Flamingos2Filter
 import lucuma.core.enums.Flamingos2LyotWheel
 import lucuma.core.enums.Flamingos2ReadMode
 import lucuma.core.enums.Flamingos2ReadoutMode
+import lucuma.core.enums.Flamingos2Reads
 import lucuma.core.enums.StepGuideState
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.Atom
@@ -50,17 +51,23 @@ class executionSciFlamingos2Imaging extends ExecutionTestSupportForFlamingos2:
           case _                     => none
       case _                                            => none
 
-  private def imagingDynamic(filter: Flamingos2Filter, exposureTime: TimeSpan): Flamingos2DynamicConfig =
+  // The read mode and reads default to the ITC's.
+  private def imagingDynamic(
+    filter:       Flamingos2Filter,
+    exposureTime: TimeSpan,
+    readout:      Option[(Flamingos2ReadMode, Flamingos2Reads)]
+  ): Flamingos2DynamicConfig =
+    val (readMode, reads) = readout.getOrElse((itcReadMode(filter), itcReadMode(filter).readCount))
     Flamingos2DynamicConfig(
       exposureTime,
       none,
       filter,
-      itcReadMode(filter),
+      readMode,
       Flamingos2LyotWheel.F16,
       Flamingos2FpuMask.Imaging,
       Flamingos2Decker.Imaging,
       Flamingos2ReadoutMode.Science,
-      itcReadMode(filter).readCount
+      reads
     )
 
   private def sciStep(
@@ -68,11 +75,12 @@ class executionSciFlamingos2Imaging extends ExecutionTestSupportForFlamingos2:
     exposureTime: TimeSpan,
     p:            Int            = 0,
     q:            Int            = 0,
-    guiding:      StepGuideState = StepGuideState.Enabled
+    guiding:      StepGuideState = StepGuideState.Enabled,
+    readout:      Option[(Flamingos2ReadMode, Flamingos2Reads)] = None
   ): Json =
     json"""
       {
-        "instrumentConfig": ${flamingos2ExpectedInstrumentConfig(imagingDynamic(filter, exposureTime))},
+        "instrumentConfig": ${flamingos2ExpectedInstrumentConfig(imagingDynamic(filter, exposureTime, readout))},
         "stepConfig": { "stepType": "SCIENCE" },
         "telescopeConfig": ${expectedTelescopeConfig(p, q, guiding)},
         "observeClass": "SCIENCE",
@@ -127,6 +135,42 @@ class executionSciFlamingos2Imaging extends ExecutionTestSupportForFlamingos2:
     val atoms =
       List.fill(2)(sciAtom(Flamingos2Filter.JLow, 10.secondTimeSpan)) ++
       List.fill(3)(sciAtom(Flamingos2Filter.J, 20.secondTimeSpan))
+
+    setup.flatMap: oid =>
+      expect(pi, flamingos2ScienceQuery(oid, 100.some), expectedScience(atoms).asRight)
+
+  test("an explicit read mode and reads apply to their own time-and-count filter only (sc-11587)"):
+    // J sets its read mode and reads explicitly.  J-low asks for Bright, but it is
+    // in signal-to-noise mode, where the read mode is always Auto, so the ITC's applies.
+    val mode =
+      s"""
+        flamingos2Imaging: {
+          variant: { grouped: { skyCount: 0 } }
+          filters: [
+            { filter: J_LOW, explicitReadMode: BRIGHT },
+            {
+              filter: J
+              exposureTimeMode: {
+                timeAndCount: { time: { seconds: 30.0 }, count: 2, at: { nanometers: 1250.0 } }
+              }
+              explicitReadMode: FAINT
+              explicitReads: READS_16
+            }
+          ]
+        }
+      """
+
+    val setup: IO[Observation.Id] =
+      for
+        p <- createProgram
+        t <- createTargetWithProfileAs(pi, p)
+        o <- createObservationWithModeAs(pi, p, List(t), mode)
+      yield o
+
+    // The fake ITC answers with the same integration time for either exposure time mode.
+    val atoms =
+      List.fill(2)(sciAtom(Flamingos2Filter.JLow, 10.secondTimeSpan)) ++
+      List.fill(3)(sciAtomOf(sciStep(Flamingos2Filter.J, 20.secondTimeSpan, readout = (Flamingos2ReadMode.Faint, Flamingos2Reads.Reads_16).some)))
 
     setup.flatMap: oid =>
       expect(pi, flamingos2ScienceQuery(oid, 100.some), expectedScience(atoms).asRight)
