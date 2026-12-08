@@ -236,8 +236,8 @@ class configurationRequests_UniquenessKey
   test("GMOS long slit - the nod & shuffle settings reuse the request"):
     setup.flatMap: (pid, tid) =>
       for
-        r1 <- requestFor(pid, tid, gmosNorthLongSlit("{ shuffleCycles: 5 }"))
-        r2 <- requestFor(pid, tid, gmosNorthLongSlit("{ shuffleCycles: 9 }"))
+        r1 <- requestFor(pid, tid, gmosNorthLongSlit("{ explicitShuffleCycles: 5 }"))
+        r2 <- requestFor(pid, tid, gmosNorthLongSlit("{ explicitShuffleCycles: 9 }"))
         _  <- IO(assertEquals(r1, r2))
       yield ()
 
