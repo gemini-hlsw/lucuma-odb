@@ -72,9 +72,9 @@ import lucuma.core.model.UnnormalizedSED.Galaxy
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.refined.auto.*
 import lucuma.core.util.*
-import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.AsterismIntegrationTimeOutcomes
 import lucuma.itc.CloudExtinctionInput
+import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.GraphType
 import lucuma.itc.ImageQualityInput
 import lucuma.itc.IntegrationTime
