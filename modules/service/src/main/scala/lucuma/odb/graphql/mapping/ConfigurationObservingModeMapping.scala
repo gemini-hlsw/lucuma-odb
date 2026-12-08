@@ -19,7 +19,7 @@ trait ConfigurationObservingModeMappings[F[_]]
      with Flamingos2LongSlitView[F]
      with GhostIfuView[F]
      with GmosImagingView[F]
-     with GmosLongSlitView[F]
+     with GmosLongSlitConfigurationView[F]
      with Flamingos2MosView[F]
      with GmosMosView[F]
      with GnirsImagingView[F]
@@ -41,8 +41,8 @@ trait ConfigurationObservingModeMappings[F[_]]
       SqlObject("flamingos2LongSlit", Join(ObservationView.Id, Flamingos2LongSlitView.ObservationId)),
       SqlObject("flamingos2Mos", Join(ObservationView.Id, Flamingos2MosView.ObservationId)),
       SqlObject("ghostIfu", Join(ObservationView.Id, GhostIfuView.ObservationId)),
-      SqlObject("gmosNorthLongSlit", Join(ObservationView.Id, GmosNorthLongSlitView.Common.ObservationId)),
-      SqlObject("gmosSouthLongSlit", Join(ObservationView.Id, GmosSouthLongSlitView.Common.ObservationId)),
+      SqlObject("gmosNorthLongSlit", Join(ObservationView.Id, GmosNorthLongSlitConfigurationView.ObservationId)),
+      SqlObject("gmosSouthLongSlit", Join(ObservationView.Id, GmosSouthLongSlitConfigurationView.ObservationId)),
       SqlObject("gmosNorthMos", Join(ObservationView.Id, GmosNorthMosView.Common.ObservationId)),
       SqlObject("gmosSouthMos", Join(ObservationView.Id, GmosSouthMosView.Common.ObservationId)),
       SqlObject("gmosNorthIfu", Join(ObservationView.Id, GmosNorthIfuView.Common.ObservationId)),

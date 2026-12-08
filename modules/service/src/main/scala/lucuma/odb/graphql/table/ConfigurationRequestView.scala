@@ -9,6 +9,7 @@ import lucuma.odb.util.Flamingos2Codecs.*
 import lucuma.odb.util.GhostCodecs.*
 import lucuma.odb.util.GmosCodecs.*
 import lucuma.odb.util.GnirsCodecs.*
+import skunk.codec.boolean.bool
 
 trait ConfigurationRequestView[F[_]] extends BaseMapping[F]:
 
@@ -74,20 +75,24 @@ trait ConfigurationRequestView[F[_]] extends BaseMapping[F]:
     object GmosNorthLongSlit:
       val Id = col("c_gmos_north_longslit_id", configuration_request_id.embedded)
       val Grating = col("c_gmos_north_longslit_grating", gmos_north_grating.embedded)
+      val IsNodAndShuffle = col("c_gmos_nod_and_shuffle", bool.embedded)
 
     object GmosSouthLongSlit:
       val Id = col("c_gmos_south_longslit_id", configuration_request_id.embedded)
       val Grating = col("c_gmos_south_longslit_grating", gmos_south_grating.embedded)
+      val IsNodAndShuffle = col("c_gmos_nod_and_shuffle", bool.embedded)
 
     // MOS reuses the long slit grating column; only the discriminating id
     // column is distinct (see V1235).
     object GmosNorthMos:
       val Id = col("c_gmos_north_mos_id", configuration_request_id.embedded)
       val Grating = col("c_gmos_north_longslit_grating", gmos_north_grating.embedded)
+      val IsNodAndShuffle = col("c_gmos_nod_and_shuffle", bool.embedded)
 
     object GmosSouthMos:
       val Id = col("c_gmos_south_mos_id", configuration_request_id.embedded)
       val Grating = col("c_gmos_south_longslit_grating", gmos_south_grating.embedded)
+      val IsNodAndShuffle = col("c_gmos_nod_and_shuffle", bool.embedded)
 
     object GmosNorthImaging:
       val Id = col("c_gmos_north_imaging_id", configuration_request_id.embedded)

@@ -52,6 +52,7 @@ import lucuma.odb.util.GnirsCodecs.*
 import skunk.AppliedFragment
 import skunk.Query
 import skunk.Transaction
+import skunk.codec.boolean.bool
 import skunk.data.Arr
 import skunk.syntax.all.*
 
@@ -383,15 +384,19 @@ object ConfigurationService {
             mode
             gmosNorthLongSlit {
               grating
+              isNodAndShuffle
             }
             gmosSouthLongSlit {
               grating
+              isNodAndShuffle
             }
             gmosNorthMos {
               grating
+              isNodAndShuffle
             }
             gmosSouthMos {
               grating
+              isNodAndShuffle
             }
             gmosNorthImaging {
               filters
@@ -658,6 +663,14 @@ object ConfigurationService {
     private def canonicalFilters[A: Enumerated](fs: List[A]): Arr[A] =
       Arr.fromFoldable(fs.distinct.sortBy(Enumerated[A].tag))
 
+    // False for the modes that have no nod & shuffle, so that it can be part of the key of all.
+    private def gmosNodAndShuffle(cfg: Configuration): Boolean =
+      cfg.observingMode.gmosNorthLongSlit.map(_.isNodAndShuffle)
+        .orElse(cfg.observingMode.gmosSouthLongSlit.map(_.isNodAndShuffle))
+        .orElse(cfg.observingMode.gmosNorthMos.map(_.isNodAndShuffle))
+        .orElse(cfg.observingMode.gmosSouthMos.map(_.isNodAndShuffle))
+        .getOrElse(false)
+
     private def gmosNorthImagingFilters(cfg: Configuration): Option[Arr[GmosNorthFilter]] =
       cfg.observingMode.gmosNorthImaging.map(m => canonicalFilters(m.filters))
 
@@ -709,7 +722,8 @@ object ConfigurationService {
         c_ghost_ifu_resolution_mode,
         c_gnirs_imaging_camera,
         c_altair_mode,
-        c_scheduling_mode
+        c_scheduling_mode,
+        c_gmos_nod_and_shuffle
       """
 
     private val request_row: skunk.Decoder[Request] =
@@ -749,7 +763,8 @@ object ConfigurationService {
         ghost_resolution_mode.opt    *:
         gnirs_camera.opt             *:
         altair_mode.opt              *:
-        scheduling_mode
+        scheduling_mode              *:
+        bool
       ).emap:
         { case
           id                       *:
@@ -788,6 +803,7 @@ object ConfigurationService {
           gnirsImagingCamera       *:
           altairMode               *:
           schedulingMode           *:
+          gmosNodAndShuffle        *:
           EmptyTuple =>
 
             // The mode type decides which columns are read, each by name, so two columns of
@@ -812,13 +828,13 @@ object ConfigurationService {
                 case ObservingModeType.GmosSouthImaging =>
                   need(gmosSouthImagingFilters.map(fs => Configuration.ObservingMode.GmosSouthImaging(fs.toList)))
                 case ObservingModeType.GmosNorthLongSlit =>
-                  need(gmosNorthLongSlitGrating.map(Configuration.ObservingMode.GmosNorthLongSlit.apply))
+                  need(gmosNorthLongSlitGrating.map(Configuration.ObservingMode.GmosNorthLongSlit(_, gmosNodAndShuffle)))
                 case ObservingModeType.GmosSouthLongSlit =>
-                  need(gmosSouthLongSlitGrating.map(Configuration.ObservingMode.GmosSouthLongSlit.apply))
+                  need(gmosSouthLongSlitGrating.map(Configuration.ObservingMode.GmosSouthLongSlit(_, gmosNodAndShuffle)))
                 case ObservingModeType.GmosNorthMos =>
-                  need(gmosNorthLongSlitGrating.map(Configuration.ObservingMode.GmosNorthMos.apply))
+                  need(gmosNorthLongSlitGrating.map(Configuration.ObservingMode.GmosNorthMos(_, gmosNodAndShuffle)))
                 case ObservingModeType.GmosSouthMos =>
-                  need(gmosSouthLongSlitGrating.map(Configuration.ObservingMode.GmosSouthMos.apply))
+                  need(gmosSouthLongSlitGrating.map(Configuration.ObservingMode.GmosSouthMos(_, gmosNodAndShuffle)))
                 case ObservingModeType.GmosNorthIfu =>
                   need((gmosNorthIfuGrating, gmosNorthIfuFpu).mapN(Configuration.ObservingMode.GmosNorthIfu.apply))
                 case ObservingModeType.GmosSouthIfu =>
@@ -933,7 +949,8 @@ object ConfigurationService {
           c_gnirs_imaging_camera is not distinct from ${gnirs_camera.opt} AND
           c_gnirs_imaging_filters is not distinct from ${_gnirs_filter.opt} AND
           c_altair_mode IS NOT DISTINCT FROM ${altair_mode.opt} AND
-          c_scheduling_mode = $scheduling_mode
+          c_scheduling_mode = $scheduling_mode AND
+          c_gmos_nod_and_shuffle = $bool
         )
       """.query(request_row).contramap[(Observation.Id, Configuration)] { (oid, cfg) =>
         oid                                                                     *:
@@ -974,6 +991,7 @@ object ConfigurationService {
         gnirsImagingFilters(cfg)                                                *:
         cfg.altair                                                              *:
         cfg.schedulingMode                                                      *:
+        gmosNodAndShuffle(cfg)                                                  *:
         EmptyTuple
       }
 
@@ -1016,7 +1034,8 @@ object ConfigurationService {
           c_ghost_ifu_resolution_mode,
           c_gnirs_imaging_camera,
           c_altair_mode,
-          c_scheduling_mode
+          c_scheduling_mode,
+          c_gmos_nod_and_shuffle
         ) VALUES (
           (select c_program_id from t_observation where c_observation_id = $observation_id),
           ${text_nonempty.opt},
@@ -1053,7 +1072,8 @@ object ConfigurationService {
           ${ghost_resolution_mode.opt},
           ${gnirs_camera.opt},
           ${altair_mode.opt},
-          $scheduling_mode
+          $scheduling_mode,
+          $bool
         )
         ON CONFLICT DO NOTHING
         RETURNING #$RequestColumns
@@ -1099,6 +1119,7 @@ object ConfigurationService {
         cfg.observingMode.gnirsImaging.map(_.camera)                            *:
         cfg.altair                                                              *:
         cfg.schedulingMode                                                      *:
+        gmosNodAndShuffle(cfg)                                                  *:
         EmptyTuple
       }
 

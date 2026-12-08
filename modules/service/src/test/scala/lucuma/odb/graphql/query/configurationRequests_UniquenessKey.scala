@@ -217,6 +217,51 @@ class configurationRequests_UniquenessKey
   test("GMOS IFU - differing only in aperture"):
     assertDistinct(gmosNorthIfu("R831_G5302", "TWO_SLITS"), gmosNorthIfu("R831_G5302", "ONE_SLIT_RED"))
 
+  private def gmosNorthLongSlit(nodAndShuffle: String): String =
+    s"""
+      gmosNorthLongSlit: {
+        grating: R831_G5302
+        filter: R_PRIME
+        fpu: LONG_SLIT_0_50
+        centralWavelength: { nanometers: 500 }
+        nodAndShuffle: $nodAndShuffle
+      }
+    """
+
+  // Staff approve whether an observation nods and shuffles, so it is part of the configuration.
+  test("GMOS long slit - differing only in whether it nods and shuffles"):
+    assertDistinct(gmosNorthLongSlit("null"), gmosNorthLongSlit("{}"))
+
+  // None of the nod & shuffle settings are, though.
+  test("GMOS long slit - the nod & shuffle settings reuse the request"):
+    setup.flatMap: (pid, tid) =>
+      for
+        r1 <- requestFor(pid, tid, gmosNorthLongSlit("{ shuffleCycles: 5 }"))
+        r2 <- requestFor(pid, tid, gmosNorthLongSlit("{ shuffleCycles: 9 }"))
+        _  <- IO(assertEquals(r1, r2))
+      yield ()
+
+  test("GMOS long slit - the observation and its request say whether it nods and shuffles"):
+    def flags(oid: Observation.Id): IO[(Boolean, List[Boolean])] =
+      val mode: String = "configuration { observingMode { gmosNorthLongSlit { isNodAndShuffle } } }"
+      query(pi, s"""query { observation(observationId: ${oid.asJson}) { $mode configurationRequests { $mode } } }""").map: json =>
+        val obs = json.hcursor.downField("observation")
+        def flag(c: io.circe.ACursor): Boolean =
+          c.downFields("configuration", "observingMode", "gmosNorthLongSlit", "isNodAndShuffle").require[Boolean]
+        (flag(obs), obs.downField("configurationRequests").values.toList.flatten.map(j => flag(j.hcursor)))
+
+    setup.flatMap: (pid, tid) =>
+      for
+        on  <- createObservationWithModeAs(pi, pid, List(tid), gmosNorthLongSlit("{}"))
+        off <- createObservationWithModeAs(pi, pid, List(tid), gmosNorthLongSlit("null"))
+        _   <- createConfigurationRequestAs(pi, on)
+        a   <- flags(on)
+        b   <- flags(off)
+      yield
+        assertEquals(a, (true, List(true)))
+        // The request made for the nodding observation does not cover the one that does not nod.
+        assertEquals(b, (false, Nil))
+
   private val imagingRequirements: String =
     """
       exposureTimeMode: {

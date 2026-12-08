@@ -52,8 +52,11 @@ class ConfigurationRequestSuite extends FunSuite:
   // A mode with parameters is read from its own sub-object, selected by the mode.
   test("GMOS North long slit decodes from its sub-object"):
     assertEquals(
-      decode("GMOS_NORTH_LONG_SLIT", "gmosNorthLongSlit" -> json"""{ "grating": "B1200_G5301" }"""),
-      Right(ObservingMode.GmosNorthLongSlit(GmosNorthGrating.B1200_G5301))
+      decode(
+        "GMOS_NORTH_LONG_SLIT",
+        "gmosNorthLongSlit" -> json"""{ "grating": "B1200_G5301", "isNodAndShuffle": true }"""
+      ),
+      Right(ObservingMode.GmosNorthLongSlit(GmosNorthGrating.B1200_G5301, isNodAndShuffle = true))
     )
 
   test("a visitor mode decodes from the visitor sub-object"):

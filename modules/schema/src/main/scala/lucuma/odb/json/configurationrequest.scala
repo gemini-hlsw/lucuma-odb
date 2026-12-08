@@ -86,19 +86,31 @@ object configurationrequest:
       hc.downField("filters").as[List[GmosNorthFilter]].map(GmosNorthImaging(_))
 
     val DecodeGmosNorthLongSlit: Decoder[GmosNorthLongSlit] = hc =>
-      hc.downField("grating").as[GmosNorthGrating].map(GmosNorthLongSlit(_))
+      for
+        grating         <- hc.downField("grating").as[GmosNorthGrating]
+        isNodAndShuffle <- hc.downField("isNodAndShuffle").as[Boolean]
+      yield GmosNorthLongSlit(grating, isNodAndShuffle)
 
     val DecodeGmosNorthMos: Decoder[GmosNorthMos] = hc =>
-      hc.downField("grating").as[GmosNorthGrating].map(GmosNorthMos(_))
+      for
+        grating         <- hc.downField("grating").as[GmosNorthGrating]
+        isNodAndShuffle <- hc.downField("isNodAndShuffle").as[Boolean]
+      yield GmosNorthMos(grating, isNodAndShuffle)
 
     val DecodeGmosSouthImaging: Decoder[GmosSouthImaging] = hc =>
       hc.downField("filters").as[List[GmosSouthFilter]].map(GmosSouthImaging(_))
 
     val DecodeGmosSouthLongSlit: Decoder[GmosSouthLongSlit] = hc =>
-      hc.downField("grating").as[GmosSouthGrating].map(GmosSouthLongSlit(_))
+      for
+        grating         <- hc.downField("grating").as[GmosSouthGrating]
+        isNodAndShuffle <- hc.downField("isNodAndShuffle").as[Boolean]
+      yield GmosSouthLongSlit(grating, isNodAndShuffle)
 
     val DecodeGmosSouthMos: Decoder[GmosSouthMos] = hc =>
-      hc.downField("grating").as[GmosSouthGrating].map(GmosSouthMos(_))
+      for
+        grating         <- hc.downField("grating").as[GmosSouthGrating]
+        isNodAndShuffle <- hc.downField("isNodAndShuffle").as[Boolean]
+      yield GmosSouthMos(grating, isNodAndShuffle)
 
     val DecodeGmosNorthIfu: Decoder[GmosNorthIfu] = hc =>
       for
@@ -214,11 +226,11 @@ object configurationrequest:
           case Flamingos2Mos(disperser)              => "flamingos2Mos"      -> Json.obj("disperser" -> disperser.asJson)
           case GhostIfu(resolutionMode)              => "ghostIfu"           -> Json.obj("resolutionMode" -> resolutionMode.asJson)
           case GmosNorthImaging(filters)             => "gmosNorthImaging"   -> Json.obj("filters" -> filters.asJson)
-          case GmosNorthLongSlit(grating)            => "gmosNorthLongSlit"  -> Json.obj("grating" -> grating.asJson)
-          case GmosNorthMos(grating)                 => "gmosNorthMos"       -> Json.obj("grating" -> grating.asJson)
+          case GmosNorthLongSlit(grating, ns)        => "gmosNorthLongSlit"  -> Json.obj("grating" -> grating.asJson, "isNodAndShuffle" -> ns.asJson)
+          case GmosNorthMos(grating, ns)             => "gmosNorthMos"       -> Json.obj("grating" -> grating.asJson, "isNodAndShuffle" -> ns.asJson)
           case GmosSouthImaging(filters)             => "gmosSouthImaging"   -> Json.obj("filters" -> filters.asJson)
-          case GmosSouthLongSlit(grating)            => "gmosSouthLongSlit"  -> Json.obj("grating" -> grating.asJson)
-          case GmosSouthMos(grating)                 => "gmosSouthMos"       -> Json.obj("grating" -> grating.asJson)
+          case GmosSouthLongSlit(grating, ns)        => "gmosSouthLongSlit"  -> Json.obj("grating" -> grating.asJson, "isNodAndShuffle" -> ns.asJson)
+          case GmosSouthMos(grating, ns)             => "gmosSouthMos"       -> Json.obj("grating" -> grating.asJson, "isNodAndShuffle" -> ns.asJson)
           case GmosNorthIfu(grating, fpu)            => "gmosNorthIfu"       -> Json.obj("grating" -> grating.asJson, "fpu" -> fpu.asJson)
           case GmosSouthIfu(grating, fpu)            => "gmosSouthIfu"       -> Json.obj("grating" -> grating.asJson, "fpu" -> fpu.asJson)
           case GnirsLongSlit(grating, camera, prism) => "gnirsLongSlit"      -> Json.obj("grating" -> grating.asJson, "camera" -> camera.asJson, "prism" -> prism.asJson)
