@@ -200,6 +200,12 @@ object ObservationService {
       "skyPosition requires both ra and dec"
     )
 
+  val InterruptingTooBand1Constraint: DatabaseConstraint =
+    DatabaseConstraint(
+      "interrupting_too_band_1",
+      "Target of Opportunity activation INTERRUPTING requires Science Band BAND1."
+    )
+
   def GenericConstraintViolationMessage(m: String): String =
     s"Database constraint violation produced by input: $m"
 
@@ -209,7 +215,8 @@ object ObservationService {
       MissingHourAngleConstraint,
       MissingScienceBandConstraint,
       BothExplicitCoordinatesConstraint,
-      BothGhostIfuskyPositionConstraint
+      BothGhostIfuskyPositionConstraint,
+      InterruptingTooBand1Constraint
     )
 
   def constraintViolationMessage(ex: PostgresErrorException): String =
@@ -676,6 +683,33 @@ object ObservationService {
                       .combineAllOption
                       .getOrElse(Result.unit)
 
+            val touchesBandRule: Boolean =
+              SET.scienceBand.isPresent || SET.scheduling.isPresent
+
+            // Ahead of the update, as above: the CHECK behind it would abort the
+            // whole edit without saying which observation broke it.
+            val validateInterruptingBand1: ResultT[F, Unit] =
+              ResultT:
+                val af = Statements.validateInterruptingBand1(
+                  which,
+                  SET.scheduling.fold(TooActivation.None.some, none, _.tooActivation),
+                  SET.scienceBand
+                )
+                session
+                  .prepareR(af.fragment.query(observation_id *: science_band))
+                  .use: p =>
+                    p.stream(af.argument, chunkSize = 1024)
+                     .compile
+                     .toList
+                  .map: problems =>
+                    problems
+                      .map: (oid, band) =>
+                        OdbError.InvalidArgument(
+                          s"Cannot update observation $oid: Target of Opportunity activation INTERRUPTING requires Science Band BAND1; it cannot be ${band.tag.toScreamingSnakeCase}.".some
+                        ).asFailure.void
+                      .combineAllOption
+                      .getOrElse(Result.unit)
+
             // Observations in system groups (telluric, etc.) cannot be moved
             // by non-service callers.
             // doing so may introduce orphan groups, at least for tellurics.
@@ -806,6 +840,7 @@ object ObservationService {
               // to produce the better message.  An explicit mode can contradict an
               // activation set in the same edit or one already stored.
               _ <- if touchesTooAxes then validateTooActivationCompatible else ResultT.unit
+              _ <- if touchesBandRule then validateInterruptingBand1 else ResultT.unit
               _ <- ResultT.liftF(session.execute(sql"set constraints all deferred".command))
               // The group move is inside the recover: a trigger may reject it
               // (e.g. a science observation leaving its calibration group).
@@ -1817,6 +1852,22 @@ object ObservationService {
       void") AND "                                          |+| effActivation |+|
       void" <> 'none'::e_too_activation AND "               |+| effMode       |+|
       void" <> 'uninterruptible'::e_scheduling_mode"
+
+    // Interrupting observations the edit would leave in a band other than Band 1
+    // (V1455), with that band: the value being set where the edit names it, and
+    // the stored column where it does not.
+    def validateInterruptingBand1(
+      which:      AppliedFragment,
+      activation: Option[TooActivation],
+      band:       Nullable[ScienceBand]
+    ): AppliedFragment =
+      val effActivation = activation.fold(void"c_too_activation")(a => sql"$too_activation"(a))
+      val effBand       = band.fold(void"NULL::e_science_band", void"c_science_band", b => sql"$science_band"(b))
+      void"SELECT c_observation_id, "                       |+| effBand       |+|
+      void" FROM t_observation WHERE c_observation_id IN (" |+| which         |+|
+      void") AND "                                          |+| effActivation |+|
+      void" = 'interrupting'::e_too_activation AND "        |+| effBand       |+|
+      void" <> 'band1'::e_science_band"
 
     def validateUnsplittableSequence(
       which: AppliedFragment,

@@ -6,19 +6,24 @@ package query
 
 import cats.effect.IO
 import cats.syntax.either.*
+import cats.syntax.option.*
 import io.circe.Json
 import io.circe.syntax.*
 import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.SchedulingMode
+import lucuma.core.enums.ScienceBand
+import lucuma.core.enums.TimeAccountingCategory
 import lucuma.core.enums.TooActivation
 import lucuma.core.enums.TooActivation.Interrupting
 import lucuma.core.enums.TooActivation.Rapid
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.syntax.string.*
+import lucuma.core.util.TimeSpan
 import lucuma.odb.data.TooTrigger
 import lucuma.odb.data.TooTriggerStatus
 import lucuma.odb.data.TooTriggerStatus.*
+import lucuma.odb.graphql.input.AllocationInput
 
 /**
  * The activation a trigger was requested at, and what happens when the
@@ -340,3 +345,153 @@ class tooTriggerActivation extends ExecutionTestSupportForGmos with TooTriggerSe
     yield
       // Refused outright, supersession included.
       assertEquals(ts, List(Requested -> Rapid))
+
+  // Time in Bands 1 and 2, with the observation placed in `band` while it is
+  // still Defined.
+  private def allocateAndPlace(pid: Program.Id, oid: Observation.Id, band: ScienceBand): IO[Unit] =
+    for
+      _ <- setAllocationsAs(staff, pid, List(hours(ScienceBand.Band1, 1), hours(ScienceBand.Band2, 4)))
+      _ <- setScienceBandAs(pi, oid, band.some)
+      _ <- runObscalcUpdateAs(tooObscalcUser, pid, oid)
+    yield ()
+
+  private def interruptingNotBand1(oid: Observation.Id, band: ScienceBand): String =
+    s"Cannot update observation $oid: Target of Opportunity activation INTERRUPTING requires Science Band BAND1; it cannot be ${band.tag.toScreamingSnakeCase}."
+
+  private def setBandQuery(oid: Observation.Id, band: Option[ScienceBand]): String =
+    s"""
+      mutation {
+        updateObservations(input: {
+          SET: { scienceBand: ${band.fold("null")(_.tag.toScreamingSnakeCase)} }
+          WHERE: { id: { EQ: "$oid" } }
+        }) { observations { id } }
+      }
+    """
+
+  private def scienceBand(oid: Observation.Id): IO[Option[ScienceBand]] =
+    query(pi, s"""query { observation(observationId: "$oid") { scienceBand } }""").flatMap: js =>
+      js.hcursor.downFields("observation", "scienceBand").as[Option[ScienceBand]].liftTo[IO]
+
+  private def hours(band: ScienceBand, h: Int): AllocationInput =
+    AllocationInput(TimeAccountingCategory.US, band, TimeSpan.fromHours(h).get)
+
+  // An interrupting ToO may be in Band 1 or in no band, never another.  Edits
+  // that would break that are refused, whatever the workflow state.
+  test("a ToO outside Band 1 cannot be raised to INTERRUPTING"):
+    for
+      (pid, oid, _) <- createTooObservationAs(pi, staff, activation = TooActivation.Rapid)
+      _             <- setCeiling(pid, TooActivation.Interrupting)
+      _             <- allocateAndPlace(pid, oid, ScienceBand.Band2)
+      _             <- setState(oid, ObservationWorkflowState.Ready)
+      _             <- expect(
+                         pi,
+                         tooActivationQuery(oid, TooActivation.Interrupting),
+                         List(interruptingNotBand1(oid, ScienceBand.Band2)).asLeft
+                       )
+      ts            <- allTriggers(oid)
+    yield assertEquals(ts, List(Requested -> Rapid))
+
+  test("an interrupting ToO cannot leave Band 1"):
+    for
+      (pid, oid) <- createInterrupting
+      _          <- allocateAndPlace(pid, oid, ScienceBand.Band1)
+      _          <- expect(
+                      pi,
+                      setBandQuery(oid, ScienceBand.Band2.some),
+                      List(interruptingNotBand1(oid, ScienceBand.Band2)).asLeft
+                    )
+      b          <- scienceBand(oid)
+    yield assertEquals(b, ScienceBand.Band1.some)
+
+  // The whole edit is refused, naming only the observations that break the rule.
+  test("a bulk band edit names the interrupting ToO it would move out of Band 1"):
+    for
+      (pid, oid) <- createInterrupting
+      _          <- allocateAndPlace(pid, oid, ScienceBand.Band1)
+      other      <- createObservationAs(pi, pid)
+      _          <- expect(
+                      pi,
+                      s"""
+                        mutation {
+                          updateObservations(input: {
+                            SET: { scienceBand: BAND2 }
+                            WHERE: { id: { IN: ["$oid", "$other"] } }
+                          }) { observations { id } }
+                        }
+                      """,
+                      List(interruptingNotBand1(oid, ScienceBand.Band2)).asLeft
+                    )
+      b          <- scienceBand(other)
+    yield assertEquals(b, none)
+
+  test("a Ready ToO in Band 1 may be raised to INTERRUPTING"):
+    for
+      (pid, oid, _) <- createTooObservationAs(pi, staff, activation = TooActivation.Rapid)
+      _             <- setCeiling(pid, TooActivation.Interrupting)
+      _             <- allocateAndPlace(pid, oid, ScienceBand.Band1)
+      _             <- setState(oid, ObservationWorkflowState.Ready)
+      _             <- setTooActivationAs(pi, oid, TooActivation.Interrupting)
+      ts            <- allTriggers(oid)
+    yield assertEquals(ts, List(Superseded -> Rapid, Requested -> Interrupting))
+
+  // Allocating time gives observations without a band the program's only band,
+  // but an interrupting ToO only if that band is Band 1.
+  test("time in Band 2 alone gives an interrupting ToO no band"):
+    for
+      (pid, oid) <- createInterrupting
+      _          <- setAllocationsAs(staff, pid, List(hours(ScienceBand.Band2, 4)))
+      b          <- scienceBand(oid)
+    yield assertEquals(b, none)
+
+  test("time in Band 1 alone gives an interrupting ToO Band 1"):
+    for
+      (pid, oid) <- createInterrupting
+      _          <- setAllocationsAs(staff, pid, List(hours(ScienceBand.Band1, 4)))
+      b          <- scienceBand(oid)
+    yield assertEquals(b, ScienceBand.Band1.some)
+
+  // Likewise for a new observation, which is given the program's only band.
+  test("an interrupting ToO created with time in Band 2 alone has no band"):
+    def create(pid: Program.Id, activation: TooActivation): IO[Observation.Id] =
+      query(
+        pi,
+        s"""
+          mutation {
+            createObservation(input: {
+              programId: "$pid"
+              SET: { schedulingConstraints: { tooActivation: ${activation.tag.toScreamingSnakeCase} } }
+            }) { observation { id } }
+          }
+        """
+      ).flatMap: js =>
+        js.hcursor.downFields("createObservation", "observation", "id").as[Observation.Id].liftTo[IO]
+
+    for
+      (pid, _) <- createInterrupting
+      _        <- setAllocationsAs(staff, pid, List(hours(ScienceBand.Band2, 4)))
+      rapid    <- create(pid, TooActivation.Rapid).flatMap(scienceBand)
+      intr     <- create(pid, TooActivation.Interrupting).flatMap(scienceBand)
+    yield
+      assertEquals(rapid, ScienceBand.Band2.some)
+      assertEquals(intr, none)
+
+  test("an interrupting ToO cannot be created in a band other than Band 1"):
+    for
+      (pid, oid) <- createInterrupting
+      _          <- allocateAndPlace(pid, oid, ScienceBand.Band1)
+      _          <- expect(
+                      pi,
+                      s"""
+                        mutation {
+                          createObservation(input: {
+                            programId: "$pid"
+                            SET: {
+                              scienceBand: BAND2
+                              schedulingConstraints: { tooActivation: INTERRUPTING }
+                            }
+                          }) { observation { id } }
+                        }
+                      """,
+                      List("Target of Opportunity activation INTERRUPTING requires Science Band BAND1.").asLeft
+                    )
+    yield ()

@@ -124,10 +124,15 @@ object GmosSequenceService:
       private def defaultGmosNorthStatic(
         observationId: Observation.Id
       ): F[Option[StaticConfig.GmosNorth]] =
-        def toStatic(mode: ObservingModeType, variant: Option[ImagingVariantType]): Option[StaticConfig.GmosNorth] =
+        // Only the long slit sequence nods and shuffles so far.
+        def toStatic(
+          mode:          ObservingModeType,
+          variant:       Option[ImagingVariantType],
+          nodAndShuffle: Option[GmosNodAndShuffle]
+        ): Option[StaticConfig.GmosNorth] =
           mode match
             case ObservingModeType.GmosNorthLongSlit =>
-              InitialConfigs.GmosNorthStatic.some
+              InitialConfigs.GmosNorthStatic.copy(nodAndShuffle = nodAndShuffle).some
             case ObservingModeType.GmosNorthImaging  =>
               InitialConfigs.GmosNorthStatic.copy(mosPreImaging = mosPreImaging(variant)).some
             case ObservingModeType.GmosNorthMos      |
@@ -136,9 +141,10 @@ object GmosSequenceService:
             case _                                   =>
               none
 
-        session
-          .option(Statements.selectStaticParams("north"))(observationId)
-          .map(_.flatMap(toStatic(_, _)))
+        for
+          params <- session.option(Statements.selectStaticParams("north"))(observationId)
+          ns     <- session.option(GmosNodAndShuffleConfigStatements.SelectForSequence)(observationId)
+        yield params.flatMap(toStatic(_, _, ns))
 
       override def selectGmosNorthStaticOrDefault(
         observationId: Observation.Id
@@ -173,10 +179,15 @@ object GmosSequenceService:
       private def defaultGmosSouthStatic(
         observationId: Observation.Id
       ): F[Option[StaticConfig.GmosSouth]] =
-        def toStatic(mode: ObservingModeType, variant: Option[ImagingVariantType]): Option[StaticConfig.GmosSouth] =
+        // Only the long slit sequence nods and shuffles so far.
+        def toStatic(
+          mode:          ObservingModeType,
+          variant:       Option[ImagingVariantType],
+          nodAndShuffle: Option[GmosNodAndShuffle]
+        ): Option[StaticConfig.GmosSouth] =
           mode match
             case ObservingModeType.GmosSouthLongSlit =>
-              InitialConfigs.GmosSouthStatic.some
+              InitialConfigs.GmosSouthStatic.copy(nodAndShuffle = nodAndShuffle).some
             case ObservingModeType.GmosSouthImaging  =>
               InitialConfigs.GmosSouthStatic.copy(mosPreImaging = mosPreImaging(variant)).some
             case ObservingModeType.GmosSouthMos      |
@@ -185,9 +196,10 @@ object GmosSequenceService:
             case _                                   =>
               none
 
-        session
-          .option(Statements.selectStaticParams("south"))(observationId)
-          .map(_.flatMap(toStatic(_, _)))
+        for
+          params <- session.option(Statements.selectStaticParams("south"))(observationId)
+          ns     <- session.option(GmosNodAndShuffleConfigStatements.SelectForSequence)(observationId)
+        yield params.flatMap(toStatic(_, _, ns))
 
       override def selectGmosSouthStaticOrDefault(
         observationId: Observation.Id

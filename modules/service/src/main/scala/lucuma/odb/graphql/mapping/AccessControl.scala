@@ -18,8 +18,10 @@ import grackle.Type
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.ObservingModeType
+import lucuma.core.enums.ScienceBand
 import lucuma.core.enums.SequenceType
 import lucuma.core.enums.TimeAccountingCategory
+import lucuma.core.enums.TooActivation
 import lucuma.core.model.Access
 import lucuma.core.model.Observation
 import lucuma.core.model.ObservationReference
@@ -585,14 +587,17 @@ trait AccessControl[F[_]] extends Predicates[F] {
     def props(pid: Program.Id): F[Result[ObservationPropertiesInput.Create]] =
       Services.asSuperUser:
         val props = input.SET.getOrElse(ObservationPropertiesInput.Create.Default)
+        // An interrupting ToO may only be in Band 1, so it is left without a
+        // band rather than defaulted to another.
+        val interrupting = props.scheduling.flatMap(_.tooActivation).contains(TooActivation.Interrupting)
         props.scienceBand match
           case None =>
             allocationService
               .selectScienceBands(pid)
               .map(_.toList)
               .map:
-                case List(b) => Result(props.copy(scienceBand = Some(b)))
-                case _       => Result(props)
+                case List(b) if !interrupting || b === ScienceBand.Band1 => Result(props.copy(scienceBand = Some(b)))
+                case _                                                  => Result(props)
           case Some(band) =>
             allocationService.validateBand(band, List(pid)).map(_.as(props))
 

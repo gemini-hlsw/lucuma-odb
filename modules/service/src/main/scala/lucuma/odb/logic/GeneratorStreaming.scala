@@ -43,6 +43,8 @@ import lucuma.odb.sequence.ObservingMode
 import lucuma.odb.sequence.ObservingMode.Syntax.*
 import lucuma.odb.sequence.data.StreamingExecutionConfig
 import lucuma.odb.sequence.daytimecal.Config as DaytimeConfig
+import lucuma.odb.sequence.gmos.InitialConfigs as GmosInitialConfigs
+import lucuma.odb.sequence.gmos.longslit.LongSlit as GmosLongSlit
 import lucuma.odb.sequence.util.CommitHash
 import lucuma.odb.sequence.util.SequenceIds
 import lucuma.odb.service.Services
@@ -633,12 +635,15 @@ object GeneratorStreaming:
       override def selectOrGenerateGmosNorthLongSlit(
         context: GeneratorContext
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosNorthStatic, GmosNorthDynamic]]] =
-        selectOrGenerate(
-          context,
-          lucuma.odb.sequence.gmos.InitialConfigs.GmosNorthStatic,
-          sequenceService.selectGmosNorthSequence(context.oid, _, _),
-          generateGmosNorthLongSlit(context)
-        )
+        // Stored sequences run with the static config stored with them, which
+        // an edit of the nod & shuffle option since then has not changed.
+        gmosSequenceService.selectGmosNorthStatic(context.oid).flatMap: stored =>
+          selectOrGenerate(
+            context,
+            stored.getOrElse(context.params.observingMode.asGmosNorthLongSlit.fold(GmosInitialConfigs.GmosNorthStatic)(GmosLongSlit.gmosNorthStatic(_, context.params.calibrationRole))),
+            sequenceService.selectGmosNorthSequence(context.oid, _, _),
+            generateGmosNorthLongSlit(context)
+          )
 
       override def generateGmosNorthLongSlit(
         context: GeneratorContext
@@ -729,12 +734,15 @@ object GeneratorStreaming:
       override def selectOrGenerateGmosSouthLongSlit(
         context: GeneratorContext
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosSouthStatic, GmosSouthDynamic]]] =
-        selectOrGenerate(
-          context,
-          lucuma.odb.sequence.gmos.InitialConfigs.GmosSouthStatic,
-          sequenceService.selectGmosSouthSequence(context.oid, _, _),
-          generateGmosSouthLongSlit(context)
-        )
+        // Stored sequences run with the static config stored with them, which
+        // an edit of the nod & shuffle option since then has not changed.
+        gmosSequenceService.selectGmosSouthStatic(context.oid).flatMap: stored =>
+          selectOrGenerate(
+            context,
+            stored.getOrElse(context.params.observingMode.asGmosSouthLongSlit.fold(GmosInitialConfigs.GmosSouthStatic)(GmosLongSlit.gmosSouthStatic(_, context.params.calibrationRole))),
+            sequenceService.selectGmosSouthSequence(context.oid, _, _),
+            generateGmosSouthLongSlit(context)
+          )
 
       override def generateGmosSouthLongSlit(
         context: GeneratorContext

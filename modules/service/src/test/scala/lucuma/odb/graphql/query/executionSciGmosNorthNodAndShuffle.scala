@@ -1,0 +1,206 @@
+// Copyright (c) 2016-2026 Association of Universities for Research in Astronomy, Inc. (AURA)
+// For license information see LICENSE or https://opensource.org/licenses/BSD-3-Clause
+
+package lucuma.odb.graphql
+package query
+
+import cats.effect.IO
+import cats.syntax.all.*
+import eu.timepit.refined.types.numeric.PosInt
+import io.circe.Json
+import lucuma.core.model.Observation
+import lucuma.core.syntax.timespan.*
+import lucuma.itc.IntegrationTime
+
+class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
+
+  // 10 minutes on the object in each of 3 steps.
+  override def fakeItcSpectroscopyResult: IntegrationTime =
+    IntegrationTime(
+      10.minTimeSpan,
+      PosInt.unsafeFrom(3)
+    )
+
+  private def createObservation(nodAndShuffle: String): IO[Observation.Id] =
+    for
+      p <- createProgram
+      t <- createTargetWithProfileAs(pi, p)
+      o <- createObservationWithModeAs(
+             pi,
+             p,
+             List(t),
+             s"""
+               gmosNorthLongSlit: {
+                 grating: R831_G5302,
+                 filter: R_PRIME,
+                 fpu: LONG_SLIT_0_50,
+                 centralWavelength: { nanometers: 500 }
+                 nodAndShuffle: $nodAndShuffle
+               }
+             """
+           )
+    yield o
+
+  private val StepQuery: String =
+    """
+      steps {
+        instrumentConfig { exposure { seconds } }
+        stepConfig { stepType }
+        telescopeConfig {
+          offset { p { arcseconds } q { arcseconds } }
+          guiding
+        }
+        estimate { detector { selected { dataset { exposure { seconds } } } } }
+      }
+    """
+
+  private def executionConfig(oid: Observation.Id): IO[Json] =
+    query(
+      pi,
+      s"""
+        query {
+          executionConfig(observationId: "$oid") {
+            gmosNorth {
+              static {
+                nodAndShuffle {
+                  telescopeConfigB { offset { q { arcseconds } } guiding purpose }
+                  shuffleCycles
+                }
+              }
+              science {
+                nextAtom { $StepQuery }
+                possibleFuture { $StepQuery }
+              }
+            }
+          }
+        }
+      """
+    ).map(_.hcursor.downFields("executionConfig", "gmosNorth").require[Json])
+
+  private case class Step(
+    stepType:    String,
+    exposure:    BigDecimal,
+    p:           BigDecimal,
+    q:           BigDecimal,
+    guiding:     String,
+    estExposure: BigDecimal
+  )
+
+  private def step(json: Json): Step =
+    val c = json.hcursor
+    Step(
+      c.downFields("stepConfig", "stepType").require[String],
+      c.downFields("instrumentConfig", "exposure", "seconds").require[BigDecimal],
+      c.downFields("telescopeConfig", "offset", "p", "arcseconds").require[BigDecimal],
+      c.downFields("telescopeConfig", "offset", "q", "arcseconds").require[BigDecimal],
+      c.downFields("telescopeConfig", "guiding").require[String],
+      c.downFields("estimate", "detector", "selected", "dataset", "exposure", "seconds").require[BigDecimal]
+    )
+
+  private def steps(config: Json): List[Step] =
+    val science = config.hcursor.downField("science")
+    val atoms   = science.downField("nextAtom").require[Json] :: science.downField("possibleFuture").require[List[Json]]
+    atoms.flatMap(_.hcursor.downField("steps").require[List[Json]]).map(step)
+
+  private def assertSeconds(obtained: BigDecimal, expected: String): Unit =
+    assert(obtained.compare(BigDecimal(expected)) === 0, s"expected $expected s, got $obtained s")
+
+  test("the static config carries the option"):
+    for
+      o <- createObservation("{ telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 3 } } }, shuffleCycles: 5 }")
+      c <- executionConfig(o)
+    yield
+      val ns = c.hcursor.downFields("static", "nodAndShuffle")
+      assertEquals(ns.downField("shuffleCycles").require[Int], 5)
+      assertEquals(ns.downFields("telescopeConfigB", "guiding").require[String], "ENABLED")
+      assertEquals(ns.downFields("telescopeConfigB", "purpose").require[String], "OBJECT")
+      assertSeconds(ns.downFields("telescopeConfigB", "offset", "q", "arcseconds").require[BigDecimal], "3")
+
+  test("no option, no nod & shuffle in the static config"):
+    for
+      o <- createObservation("null")
+      c <- executionConfig(o)
+    yield assertEquals(c.hcursor.downFields("static", "nodAndShuffle").require[Json], Json.Null)
+
+  test("both positions on the object: the step's time is split among them and the cycles"):
+    for
+      o <- createObservation("{ telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 3 } } }, shuffleCycles: 5 }")
+      c <- executionConfig(o)
+    yield
+      val science = steps(c).filter(_.stepType === "SCIENCE")
+      assertEquals(science.size, 3)
+      science.foreach: s =>
+        // 600 s on the object / (2 positions x 5 cycles)
+        assertSeconds(s.exposure, "60")
+        // 600 s open shutter + 5 cycles x 36 s
+        assertSeconds(s.estExposure, "780")
+
+  test("one step holds every cycle, at the base position"):
+    for
+      o <- createObservation("{ shuffleCycles: 5 }")
+      c <- executionConfig(o)
+    yield
+      steps(c).filter(_.stepType === "SCIENCE").foreach: s =>
+        assertSeconds(s.p, "0")
+        assertSeconds(s.q, "0")
+        assertEquals(s.guiding, "ENABLED")
+
+  test("a sky position adds nothing to the time on the object"):
+    for
+      o <- createObservation("{ telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 60 } }, explicitPurpose: SKY }, shuffleCycles: 5 }")
+      c <- executionConfig(o)
+    yield
+      steps(c).filter(_.stepType === "SCIENCE").foreach: s =>
+        // 600 s on the object / (1 position x 5 cycles)
+        assertSeconds(s.exposure, "120")
+        // 1200 s open shutter + 5 cycles x 36 s
+        assertSeconds(s.estExposure, "1380")
+
+  test("electronic offsetting has a shorter cycle overhead"):
+    for
+      o <- createObservation("{ useElectronicOffsetting: true, shuffleCycles: 5 }")
+      c <- executionConfig(o)
+    yield
+      steps(c).filter(_.stepType === "SCIENCE").foreach: s =>
+        // 600 s open shutter + 5 cycles x 23.2 s
+        assertSeconds(s.estExposure, "716")
+
+  test("flats and arcs are taken without nod & shuffle"):
+    for
+      o <- createObservation("{ shuffleCycles: 5 }")
+      c <- executionConfig(o)
+    yield
+      val gcal = steps(c).filter(_.stepType === "GCAL")
+      assert(gcal.nonEmpty)
+      gcal.foreach(s => assertSeconds(s.estExposure, s.exposure.toString))
+
+  test("both positions on sky cannot be generated"):
+    for
+      o <- createObservation(
+             """{
+               telescopeConfigA: { offset: { p: { arcseconds: 0 }, q: { arcseconds: 60 } }, explicitPurpose: SKY }
+               telescopeConfigB: { offset: { p: { arcseconds: 0 }, q: { arcseconds: -60 } }, explicitPurpose: SKY }
+             }"""
+           )
+      r <- query(pi, s"""query { executionConfig(observationId: "$o") { gmosNorth { science { nextAtom { description } } } } }""").attempt
+    yield assert(r.left.toOption.exists(_.getMessage.contains("At least one nod position must be on the object")), r.toString)
+
+  test("a recorded visit takes the option as its static config"):
+    for
+      o <- createObservation("{ shuffleCycles: 5 }")
+      j <- query(serviceUser, s"""mutation { recordVisit(input: { observationId: "$o" }) { visit { gmosNorth { nodAndShuffle { shuffleCycles } } } } }""")
+    yield assertEquals(j.hcursor.downFields("recordVisit", "visit", "gmosNorth", "nodAndShuffle", "shuffleCycles").require[Int], 5)
+
+  test("a stored sequence keeps the static config it was stored with"):
+    for
+      o <- createObservation("null")
+      _ <- recordVisitAs(serviceUser, o)
+      _ <- query(pi, s"""mutation { updateObservations(input: { WHERE: { id: { EQ: "$o" } }, SET: { observingMode: { gmosNorthLongSlit: { nodAndShuffle: { shuffleCycles: 5 } } } } }) { observations { id } } }""")
+      c <- executionConfig(o)
+    yield assertEquals(c.hcursor.downFields("static", "nodAndShuffle").require[Json], Json.Null)
+
+  test("a step too long for the science period says so"):
+    for
+      o <- createObservation("{ shuffleCycles: 100 }")
+      r <- query(pi, s"""query { executionConfig(observationId: "$o") { gmosNorth { science { nextAtom { description } } } } }""").attempt
+    yield assert(r.left.toOption.exists(_.getMessage.contains("Nod & shuffle steps over")), r.toString)
