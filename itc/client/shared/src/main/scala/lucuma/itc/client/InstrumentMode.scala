@@ -36,6 +36,7 @@ import lucuma.core.model.GmosIfuAnalysis
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gnirs.GnirsFpu
 import lucuma.itc.AltairParameters
+import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.ItcGhostDetector
 import lucuma.itc.client.json.encoders.given
 import lucuma.itc.client.json.syntax.*
@@ -56,6 +57,12 @@ sealed trait InstrumentMode derives Eq:
 
 object InstrumentMode {
 
+  private def nodAndShuffleJson(a: GmosNodAndShuffleParameters): Json =
+    Json.obj(
+      "stepExposureTime" -> a.stepExposureTime.asJson,
+      "nodToSky"         -> a.nodToSky.asJson
+    )
+
   case class GmosNorthSpectroscopy(
     exposureTimeMode:  ExposureTimeMode,
     centralWavelength: Wavelength,
@@ -65,7 +72,8 @@ object InstrumentMode {
     ccdMode:           Option[GmosCcdMode],
     roi:               Option[GmosRoi],
     port:              PortDisposition = PortDisposition.Side,
-    ifuAnalysis:       Option[GmosIfuAnalysis] = None
+    ifuAnalysis:       Option[GmosIfuAnalysis] = None,
+    nodAndShuffle:     Option[GmosNodAndShuffleParameters] = None
   ) extends InstrumentMode derives Eq:
     override def displayName: String =
       "GMOS North Spectroscopy"
@@ -84,6 +92,7 @@ object InstrumentMode {
           "port"              -> a.port.asScreamingJson
         ) ++ a.filter.map(_.asScreamingJson).tupleLeft("filter").toList
           ++ a.ifuAnalysis.map(ifuAnalysisJson).tupleLeft("ifuAnalysis").toList
+          ++ a.nodAndShuffle.map(nodAndShuffleJson).tupleLeft("nodAndShuffle").toList
       )
 
   }
@@ -97,7 +106,8 @@ object InstrumentMode {
     ccdMode:           Option[GmosCcdMode],
     roi:               Option[GmosRoi],
     port:              PortDisposition = PortDisposition.Side,
-    ifuAnalysis:       Option[GmosIfuAnalysis] = None
+    ifuAnalysis:       Option[GmosIfuAnalysis] = None,
+    nodAndShuffle:     Option[GmosNodAndShuffleParameters] = None
   ) extends InstrumentMode derives Eq:
     override def displayName: String =
       "GMOS South Spectroscopy"
@@ -116,6 +126,7 @@ object InstrumentMode {
           "port"              -> a.port.asScreamingJson
         ) ++ a.filter.map(_.asScreamingJson).tupleLeft("filter").toList
           ++ a.ifuAnalysis.map(ifuAnalysisJson).tupleLeft("ifuAnalysis").toList
+          ++ a.nodAndShuffle.map(nodAndShuffleJson).tupleLeft("nodAndShuffle").toList
       )
 
   case class Flamingos2Spectroscopy(

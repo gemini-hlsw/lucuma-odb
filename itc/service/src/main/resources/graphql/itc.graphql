@@ -1,5 +1,5 @@
 #import PosInt, BigDecimal, TimeSpan, NonNegInt, Band, Wavelength, SignalToNoiseAt, SignalToNoise from "lucuma/odb/graphql/OdbSchema.graphql"
-#import WavelengthInput, ExposureTimeModeInput, TimeAndCountExposureTimeModeInput, PortDisposition, AngleInput from "lucuma/odb/graphql/OdbSchema.graphql"
+#import WavelengthInput, ExposureTimeModeInput, TimeAndCountExposureTimeModeInput, PortDisposition, AngleInput, TimeSpanInput from "lucuma/odb/graphql/OdbSchema.graphql"
 #import ImageQualityPreset, CloudExtinctionPreset, SkyBackground, WaterVapor, ElevationRangeInput, SourceProfileInput, RadialVelocityInput from "lucuma/odb/graphql/OdbSchema.graphql"
 #import GmosSouthGrating, GmosSouthFpuInput, GmosSouthFilter, GmosCcdModeInput, GmosRoi, GmosNorthGrating, GmosNorthFpuInput, GmosNorthFilter from "lucuma/odb/graphql/OdbSchema.graphql"
 #import Flamingos2Disperser, Flamingos2FpuMaskInput, Flamingos2Filter, Flamingos2ReadMode from "lucuma/odb/graphql/OdbSchema.graphql"
@@ -95,6 +95,13 @@ input GmosSSpectroscopyInput {
   within one lenslet pitch of the field centre.
   """
   ifuAnalysis: GmosIfuAnalysisInput
+  """
+  Nod & shuffle, when the observation uses it. A step is then what is counted: a signal to
+  noise exposure time mode gets the number of steps that reach it, and the count of a time and
+  count mode is a number of steps. The exposure time of a step is the one given here in either
+  mode, and it is the exposure time of the result.
+  """
+  nodAndShuffle: GmosNodAndShuffleParametersInput
 }
 
 input GmosSImagingInput {
@@ -165,6 +172,13 @@ input GmosNSpectroscopyInput {
   within one lenslet pitch of the field centre.
   """
   ifuAnalysis: GmosIfuAnalysisInput
+  """
+  Nod & shuffle, when the observation uses it. A step is then what is counted: a signal to
+  noise exposure time mode gets the number of steps that reach it, and the count of a time and
+  count mode is a number of steps. The exposure time of a step is the one given here in either
+  mode, and it is the exposure time of the result.
+  """
+  nodAndShuffle: GmosNodAndShuffleParametersInput
 }
 
 input GmosNImagingInput {
@@ -187,6 +201,24 @@ input GmosNImagingInput {
   Instrument port disposition
   """
   port: PortDisposition = SIDE
+}
+
+"""
+GMOS nod & shuffle as the ITC needs it. A nod & shuffle step is read out once, after all of its
+cycles.
+"""
+input GmosNodAndShuffleParametersInput {
+  """
+  Open shutter time of one step: every cycle at both nod positions. It is one exposure of
+  the calculation. Must be long enough to leave some time on the target.
+  """
+  stepExposureTime: TimeSpanInput!
+
+  """
+  Whether one of the two nod positions is on sky, which leaves the target in the aperture for
+  half of the step.
+  """
+  nodToSky: Boolean!
 }
 
 """

@@ -58,6 +58,7 @@ import lucuma.core.optics.syntax.optional.*
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
+import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.IntegrationTime
 import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.SmartGcalExpander.Calibration
@@ -158,11 +159,25 @@ object Science:
                .leftMap(_ => "The nod & shuffle step is too long.")
       yield StepTime(e, d)
 
+  private def positionsOnObject(nodAndShuffle: GmosNodAndShuffle): Int =
+    List(nodAndShuffle.telescopeConfigA, nodAndShuffle.telescopeConfigB).count(_.purpose === OffsetPurpose.Object)
+
   /**
-   * How many nod & shuffle steps to take.  A time and count exposure mode
-   * asks for `count` steps.  Otherwise `μs` x `count` is the time on the
-   * object that the ITC asks for, and only a nod position on the object
-   * delivers any, so a step with a sky position counts for half.
+   * Nod & shuffle as the ITC needs it.  A step is read out once, so it is the
+   * exposure of the calculation, and a sky position leaves the target in the
+   * aperture for half of it.
+   */
+  def nodAndShuffleItcParameters(resolved: GmosNodAndShuffleConfig.Resolved): GmosNodAndShuffleParameters =
+    GmosNodAndShuffleParameters(resolved.stepTime, nodToSky = positionsOnObject(resolved.nodAndShuffle) < 2)
+
+  /**
+   * How many nod & shuffle steps to take: the count the ITC gives.  It works
+   * with whole steps (see `nodAndShuffleItcParameters`), so that is the steps
+   * that reach a signal to noise, or the count of a time and count mode.
+   *
+   * An ITC result frozen before the ITC counted steps is told apart by its
+   * exposure time, which is not that of a step.  Its `μs` x `count` is the
+   * time on the object, which only a nod position on the object delivers.
    */
   def nodAndShuffleStepCount(
     resolved:     GmosNodAndShuffleConfig.Resolved,
@@ -170,14 +185,14 @@ object Science:
     μs:           PosLong,
     count:        PosInt
   ): Either[String, PosInt] =
-    val ns: GmosNodAndShuffle = resolved.nodAndShuffle
-    val onObject: Int         = List(ns.telescopeConfigA, ns.telescopeConfigB).count(_.purpose === OffsetPurpose.Object)
-    val perStep: BigInt       = BigInt(onObject) * resolved.timePerPosition.toMicroseconds * ns.shuffleCycles.value
-    val requested: BigInt     = BigInt(μs.value) * count.value
+    val onObject: Int     = positionsOnObject(resolved.nodAndShuffle)
+    val inSteps: Boolean  = timeAndCount || μs.value === resolved.stepTime.toMicroseconds
+    val perStep: BigInt   = BigInt(onObject) * resolved.timePerPosition.toMicroseconds * resolved.nodAndShuffle.shuffleCycles.value
+    val requested: BigInt = BigInt(μs.value) * count.value
     for
       _ <- Either.cond(onObject > 0, (), "At least one nod position must be on the object.")
       _ <- Either.cond(perStep > 0, (), "The nod & shuffle time per position must be positive.")
-      n <- if timeAndCount then count.asRight
+      n <- if inSteps then count.asRight
            else PosInt.from(((requested + perStep - 1) / perStep).min(Int.MaxValue).toInt).leftMap(_ => "The nod & shuffle step count must be positive.")
     yield n
 

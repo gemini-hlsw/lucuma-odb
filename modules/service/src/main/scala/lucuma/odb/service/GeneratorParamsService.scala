@@ -46,6 +46,7 @@ import lucuma.core.model.UnnormalizedSED
 import lucuma.core.model.User
 import lucuma.core.model.probes
 import lucuma.core.util.Timestamp
+import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.ItcGhostDetector
 import lucuma.itc.client.Flamingos2CustomMask
 import lucuma.itc.client.Flamingos2FpuMask
@@ -417,6 +418,17 @@ object GeneratorParamsService {
             case ExposureTimeMode.SignalToNoiseMode(_, _)       => Flamingos2ReadMode.Bright
             case ExposureTimeMode.TimeAndCountMode(time = time) => Flamingos2ReadMode.forExposureTime(time)
 
+        // Nod & shuffle changes what the ITC computes.  An option that does not
+        // resolve is left out: the generator reports why it does not.
+        def nodAndShuffleItcParameters[G, L, U](
+          config:  gmos.spectroscopy.Config[G, L, U],
+          calRole: Option[CalibrationRole]
+        ): Option[GmosNodAndShuffleParameters] =
+          gmos.spectroscopy.Science
+            .nodAndShuffle(config, calRole)
+            .flatMap(_.toOption)
+            .map(gmos.spectroscopy.Science.nodAndShuffleItcParameters)
+
         def gnirsAcquisitionReadMode(etm: ExposureTimeMode): GnirsReadMode =
           etm match
             case ExposureTimeMode.SignalToNoiseMode(_, _)       => GnirsReadMode.Bright
@@ -606,7 +618,8 @@ object GeneratorParamsService {
               f,
               GmosFpu.North.builtin(u),
               gn.ccdMode.some,
-              gn.roi.some
+              gn.roi.some,
+              nodAndShuffle = nodAndShuffleItcParameters(gn, obsParams.calibrationRole)
             )
             spectroscopyGeneratorParams(
               obsMode = gn,
@@ -626,7 +639,8 @@ object GeneratorParamsService {
               f,
               GmosFpu.South.builtin(u),
               gs.ccdMode.some,
-              gs.roi.some
+              gs.roi.some,
+              nodAndShuffle = nodAndShuffleItcParameters(gs, obsParams.calibrationRole)
             )
             spectroscopyGeneratorParams(
               obsMode = gs,

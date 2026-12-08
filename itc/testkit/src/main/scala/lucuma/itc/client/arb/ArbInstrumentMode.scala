@@ -25,7 +25,9 @@ import lucuma.core.model.GmosIfuAnalysis
 import lucuma.core.model.arb.ArbExposureTimeMode
 import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gmos.arb.ArbGmosCcdMode
+import lucuma.core.util.TimeSpan
 import lucuma.core.util.arb.ArbEnumerated
+import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.ItcGhostDetector
 import lucuma.itc.arb.ArbItcGhostDetector
 import org.scalacheck.*
@@ -65,6 +67,16 @@ trait ArbInstrumentMode {
       case GmosIfuAnalysis.Sum(radius)    => (0, radius.toMicroarcseconds)
       case GmosIfuAnalysis.Single(offset) => (1, offset.toMicroarcseconds)
 
+  given Arbitrary[GmosNodAndShuffleParameters] =
+    Arbitrary:
+      for
+        t <- Gen.chooseNum(2L, 3_600_000_000L).map(TimeSpan.unsafeFromMicroseconds)
+        s <- arbitrary[Boolean]
+      yield GmosNodAndShuffleParameters(t, s)
+
+  given Cogen[GmosNodAndShuffleParameters] =
+    Cogen[(Long, Boolean)].contramap(a => (a.stepExposureTime.toMicroseconds, a.nodToSky))
+
   given Arbitrary[GmosNorthSpectroscopy] =
     Arbitrary {
       for {
@@ -77,7 +89,8 @@ trait ArbInstrumentMode {
         r  <- arbitrary[Option[GmosRoi]]
         p  <- arbitrary[PortDisposition]
         ia <- arbitrary[Option[GmosIfuAnalysis]]
-      } yield GmosNorthSpectroscopy(et, cw, g, f, u, c, r, p, ia)
+        ns <- arbitrary[Option[GmosNodAndShuffleParameters]]
+      } yield GmosNorthSpectroscopy(et, cw, g, f, u, c, r, p, ia, ns)
     }
 
   given Cogen[GmosNorthSpectroscopy] =
@@ -88,7 +101,8 @@ trait ArbInstrumentMode {
         GmosNorthGrating,
         Option[GmosNorthFilter],
         GmosFpu.North,
-        PortDisposition
+        PortDisposition,
+        Option[GmosNodAndShuffleParameters]
       )
     ].contramap { a =>
       (
@@ -97,7 +111,8 @@ trait ArbInstrumentMode {
         a.grating,
         a.filter,
         a.fpu,
-        a.port
+        a.port,
+        a.nodAndShuffle
       )
     }
 
@@ -113,7 +128,8 @@ trait ArbInstrumentMode {
         r  <- arbitrary[Option[GmosRoi]]
         p  <- arbitrary[PortDisposition]
         ia <- arbitrary[Option[GmosIfuAnalysis]]
-      } yield GmosSouthSpectroscopy(et, cw, g, f, u, c, r, p, ia)
+        ns <- arbitrary[Option[GmosNodAndShuffleParameters]]
+      } yield GmosSouthSpectroscopy(et, cw, g, f, u, c, r, p, ia, ns)
     }
 
   given Cogen[GmosSouthSpectroscopy] =
@@ -124,7 +140,8 @@ trait ArbInstrumentMode {
         GmosSouthGrating,
         Option[GmosSouthFilter],
         GmosFpu.South,
-        PortDisposition
+        PortDisposition,
+        Option[GmosNodAndShuffleParameters]
       )
     ].contramap { a =>
       (
@@ -133,7 +150,8 @@ trait ArbInstrumentMode {
         a.grating,
         a.filter,
         a.fpu,
-        a.port
+        a.port,
+        a.nodAndShuffle
       )
     }
 

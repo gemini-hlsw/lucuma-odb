@@ -74,6 +74,7 @@ import lucuma.core.refined.auto.*
 import lucuma.core.util.*
 import lucuma.itc.AsterismIntegrationTimeOutcomes
 import lucuma.itc.CloudExtinctionInput
+import lucuma.itc.GmosNodAndShuffleParameters
 import lucuma.itc.GraphType
 import lucuma.itc.ImageQualityInput
 import lucuma.itc.IntegrationTime
@@ -100,6 +101,30 @@ class WiringSuite extends ClientSuite:
   test("ItcClient spectroscopy basic wiring and sanity check"):
     spectroscopy(
       WiringSuite.GmosSpectroscopyInputData,
+      ClientCalculationResult(
+        ItcVersions(
+          buildinfo.BuildInfo.itcSourceHash,
+          BuildInfo.ocslibHash.some
+        ),
+        AsterismIntegrationTimeOutcomes:
+          NonEmptyChain:
+            TargetIntegrationTimeOutcome:
+              TargetIntegrationTime(
+                Zipper.fromNel(NonEmptyList.one(selected)),
+                Band.R.asLeft,
+                SignalToNoiseAt(atWavelength,
+                                SingleSN(SignalToNoise.unsafeFromBigDecimalExact(101.0)),
+                                TotalSN(SignalToNoise.unsafeFromBigDecimalExact(102.0))
+                ).some,
+                List.empty
+              ).asRight
+      ).asRight
+    )
+
+  // The client's nod & shuffle JSON has to be what the server's input reads.
+  test("ItcClient gmos north nod & shuffle spectroscopy wiring"):
+    spectroscopy(
+      WiringSuite.GmosNodAndShuffleInputData,
       ClientCalculationResult(
         ItcVersions(
           buildinfo.BuildInfo.itcSourceHash,
@@ -670,6 +695,18 @@ object WiringSuite:
 
   val GmosSpectroscopyInputData: SpectroscopyInput =
     gmosSpectroscopyInput(defaultEtm)
+
+  val GmosNodAndShuffleInputData: SpectroscopyInput =
+    SpectroscopyInput.parameters
+      .andThen(SpectroscopyParameters.mode)
+      .andThen(InstrumentMode.gmosNorthSpectroscopy)
+      .modify(
+        _.copy(nodAndShuffle =
+          GmosNodAndShuffleParameters(TimeSpan.fromSeconds(840).get, nodToSky = true).some
+        )
+      )(
+        GmosSpectroscopyInputData
+      )
 
   val GmosMosSpectroscopyInputData: SpectroscopyInput =
     SpectroscopyInput(
