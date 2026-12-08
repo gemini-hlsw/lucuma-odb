@@ -32,6 +32,9 @@ trait Database[F[_]] {
 
   def createStandardUserSessionToken(roleId: StandardRole.Id): F[SessionToken]
 
+  /** Create a session token for `roleId` and delete `old`, in one transaction. */
+  def replaceStandardUserSessionToken(old: SessionToken, roleId: StandardRole.Id): F[SessionToken]
+
   def findGuestUserFromToken(token: SessionToken): F[Option[GuestUser]]
 
   def getGuestUserFromToken(token: SessionToken): F[GuestUser]
@@ -152,6 +155,13 @@ object Database extends Codecs {
       def createStandardUserSessionToken(roleId: StandardRole.Id): F[SessionToken] =
         T.span("createStandardUserSessionToken").surround {
           s.prepareR(InsertStandardUserSessionToken).use(_.unique(roleId))
+        }
+
+      def replaceStandardUserSessionToken(old: SessionToken, roleId: StandardRole.Id): F[SessionToken] =
+        T.span("replaceStandardUserSessionToken").surround {
+          s.transaction.use { _ =>
+            createStandardUserSessionToken(roleId) <* deleteSessionToken(old)
+          }
         }
 
       def findGuestUserFromToken(token: SessionToken): F[Option[GuestUser]] =
