@@ -26,6 +26,7 @@ import lucuma.core.math.HourAngle
 import lucuma.core.math.RightAscension
 import lucuma.core.math.SignalToNoise
 import lucuma.core.math.Wavelength
+import lucuma.core.math.WavelengthDither
 import lucuma.core.math.skycalc.ImprovedSkyCalc
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Group
@@ -485,16 +486,17 @@ trait CalibrationObservations {
       case (sciConfig, p) if CalibrationConfigMatcher.matcherFor(sciConfig, role).configsMatch(sciConfig, config) => p
 
   def gmosSpecPhotObs[F[_]: MonadThrow: Services: Transaction](
-    pid:    Program.Id,
-    gid:    Group.Id,
-    tid:    Target.Id,
-    props:  Map[CalibrationConfigSubset, CalObsProps],
-    config: CalibrationConfigSubset.Gmos
+    pid:     Program.Id,
+    gid:     Group.Id,
+    tid:     Target.Id,
+    props:   Map[CalibrationConfigSubset, CalObsProps],
+    config:  CalibrationConfigSubset.Gmos,
+    dithers: Option[List[WavelengthDither]]
   ): F[Observation.Id] =
     val matchingProps: Option[CalObsProps] = propsForConfig(props, CalibrationRole.SpectroPhotometric, config)
     val etm: ExposureTimeMode              = SpecPhotoExposureTime.forConfig(config, matchingProps.flatMap(_.wavelengthAt))
     val band: Option[ScienceBand]          = matchingProps.flatMap(_.band)
-    specPhotoObservation(pid, gid, tid, etm, band, config.toInput)
+    specPhotoObservation(pid, gid, tid, etm, band, config.withExplicitDithers(dithers).toInput)
 
   // Applied only when a calibration is created: staff edits to a standard
   // survive a re-sync, but a standard that is replaced starts from these again.

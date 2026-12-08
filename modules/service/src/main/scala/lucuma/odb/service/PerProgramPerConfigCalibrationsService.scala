@@ -18,6 +18,7 @@ import lucuma.core.enums.Site
 import lucuma.core.math.Coordinates
 import lucuma.core.math.SignalToNoise
 import lucuma.core.math.Wavelength
+import lucuma.core.math.WavelengthDither
 import lucuma.core.model.Attachment
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Group
@@ -28,6 +29,7 @@ import lucuma.odb.data.Existence
 import lucuma.odb.data.ExposureTimeModeRole
 import lucuma.odb.data.GroupTree
 import lucuma.odb.data.Nullable
+import lucuma.odb.graphql.input.GmosIfuInput
 import lucuma.odb.graphql.input.GmosLongSlitInput
 import lucuma.odb.graphql.input.GmosMosInput
 import lucuma.odb.graphql.input.GroupPropertiesInput
@@ -38,6 +40,8 @@ import lucuma.odb.graphql.input.SpectroscopyScienceRequirementsInput
 import lucuma.odb.graphql.mapping.AccessControl
 import lucuma.odb.sequence.ObservingMode
 import lucuma.odb.sequence.data.ItcInput
+import lucuma.odb.sequence.gmos.spectroscopy.Config as SpectroscopyConfig
+import lucuma.odb.sequence.gmos.spectroscopy.SpecPhotDithers
 import lucuma.odb.service.CalibrationConfigSubset.*
 import lucuma.odb.service.Services.ServiceAccess
 import lucuma.odb.service.Services.Syntax.*
@@ -94,6 +98,24 @@ object PerProgramPerConfigCalibrationsService:
           // assigned are ignored rather than dragging the result to "no band",
           // which would leave the calibration unschedulable.
           k -> CalObsProps(w, v.flatMap(_.band).minOption)
+
+      private def specPhotKey(config: CalibrationConfigSubset): CalibrationConfigSubset =
+        CalibrationConfigMatcher.matcherFor(config, CalibrationRole.SpectroPhotometric).normalize(config)
+
+      // The explicit dithers of the spectrophotometric standard for each
+      // configuration, covering the dithers of every science observation that
+      // shares it.  None when the standard's single step at 0 nm suffices, so
+      // a standard without large dithers keeps its mode as it was.
+      private def specPhotDithers(
+        sci: List[ObsExtract[ObservingMode]]
+      ): Map[CalibrationConfigSubset, Option[List[WavelengthDither]]] =
+        sci
+          .collect:
+            case ObsExtract(data = c: SpectroscopyConfig[?, ?, ?]) => specPhotKey(c.toConfigSubset) -> c
+          .groupMap(_._1)(_._2)
+          .map: (k, cs) =>
+            val ds = SpecPhotDithers(cs.flatMap(_.wavelengthDithers), cs.head.coverage)
+            k -> Option.when(ds =!= List(WavelengthDither.Zero))(ds)
 
       private def uniqueConfiguration(
         all: List[ObsExtract[ObservingMode]]
@@ -188,14 +210,17 @@ object PerProgramPerConfigCalibrationsService:
         pid:       Program.Id,
         gid:       Group.Id,
         props:     Map[CalibrationConfigSubset, CalObsProps],
+        dithers:   Map[CalibrationConfigSubset, Option[List[WavelengthDither]]],
         config:    CalibrationConfigSubset,
         tid:       Target.Id
       )(using Transaction[F], Concurrent[F]): Option[F[Observation.Id]] =
+        def specPhotDithers: Option[List[WavelengthDither]] =
+          dithers.get(specPhotKey(config)).flatten
         (site, calibRole, config) match
           case (Site.GN, CalibrationRole.SpectroPhotometric, c: (GmosNConfigs | GmosNIfuConfigs)) =>
-            gmosSpecPhotObs(pid, gid, tid, props, c).some
+            gmosSpecPhotObs(pid, gid, tid, props, c, specPhotDithers).some
           case (Site.GS, CalibrationRole.SpectroPhotometric, c: (GmosSConfigs | GmosSIfuConfigs)) =>
-            gmosSpecPhotObs(pid, gid, tid, props, c).some
+            gmosSpecPhotObs(pid, gid, tid, props, c, specPhotDithers).some
           case (Site.GN, CalibrationRole.Twilight, c: (GmosNConfigs | GmosNIfuConfigs | GmosNMosConfigs)) =>
             gmosTwilightObs(pid, gid, tid, props, c).some
           case (Site.GS, CalibrationRole.Twilight, c: (GmosSConfigs | GmosSIfuConfigs | GmosSMosConfigs)) =>
@@ -206,6 +231,7 @@ object PerProgramPerConfigCalibrationsService:
       private def generateGMOSLSCalibrations(
         pid:            Program.Id,
         propsByRole:    Map[CalibrationRole, Map[CalibrationConfigSubset, CalObsProps]],
+        dithers:        Map[CalibrationConfigSubset, Option[List[WavelengthDither]]],
         configsPerRole: Map[CalibrationRole, List[CalibrationConfigSubset]],
         gnTgt:          CalibrationIdealTargets,
         gsTgt:          CalibrationIdealTargets
@@ -215,7 +241,7 @@ object PerProgramPerConfigCalibrationsService:
           cg   <- calibrationsGroup(pid, allConfigs.size)
           oids <- cg.map(g =>
                     configsPerRole.toList.flatTraverse: (calibType, configs) =>
-                      generateCalibrationsForType(pid, g, propsByRole.getOrElse(calibType, Map.empty), configs, calibType, gnTgt, gsTgt)
+                      generateCalibrationsForType(pid, g, propsByRole.getOrElse(calibType, Map.empty), dithers, configs, calibType, gnTgt, gsTgt)
                   ).getOrElse(List.empty.pure[F])
         } yield oids
       }
@@ -224,6 +250,7 @@ object PerProgramPerConfigCalibrationsService:
         pid:       Program.Id,
         gid:       Group.Id,
         props:     Map[CalibrationConfigSubset, CalObsProps],
+        dithers:   Map[CalibrationConfigSubset, Option[List[WavelengthDither]]],
         configs:   List[CalibrationConfigSubset],
         calibType: CalibrationRole,
         gnTgt:     CalibrationIdealTargets,
@@ -234,7 +261,7 @@ object PerProgramPerConfigCalibrationsService:
             siteConfigs.flatTraverse: config =>
               for {
                 (_, tid) <- targetService.cloneTargetInto(tgtid, pid).orError
-                oid      <- calibObservation(calibType, site, pid, gid, props, config, tid).sequence
+                oid      <- calibObservation(calibType, site, pid, gid, props, dithers, config, tid).sequence
               } yield oid.toList
 
         val gnoCalibs = newCalibs(Site.GN, gnTgt, configs.collect { case g: (GmosNConfigs | GmosNIfuConfigs | GmosNMosConfigs) => g })
@@ -425,21 +452,7 @@ object PerProgramPerConfigCalibrationsService:
             .collect { case (oid, modeType, Some(props)) if props.band.isDefined || props.wavelengthAt.isDefined => (oid, modeType, props) }
         excludeOngoingAndCompleted(candidates, _._1)
 
-      // A partial GMOS Long Slit or MOS mode edit that touches only the science ETM
-      private def gmosScienceEtmEdit(modeType: ObservingModeType, etm: ExposureTimeMode): ObservingModeInput.Edit =
-        val common    = GmosLongSlitInput.Edit.Common.AllUndefined.copy(exposureTimeMode = etm.some)
-        val mosCommon = GmosMosInput.Edit.Common.AllUndefined.copy(exposureTimeMode = etm.some)
-        val (gn, gs, gnm, gsm) = modeType match
-          case ObservingModeType.GmosNorthLongSlit =>
-            (GmosLongSlitInput.Edit.North(none, Nullable.Absent, none, common, none).some, none, none, none)
-          case ObservingModeType.GmosSouthLongSlit =>
-            (none, GmosLongSlitInput.Edit.South(none, Nullable.Absent, none, common, none).some, none, none)
-          case ObservingModeType.GmosNorthMos      =>
-            (none, none, GmosMosInput.Edit.North(none, Nullable.Absent, none, none, none, mosCommon).some, none)
-          case ObservingModeType.GmosSouthMos      =>
-            (none, none, none, GmosMosInput.Edit.South(none, Nullable.Absent, none, none, none, mosCommon).some)
-          case other =>
-            sys.error(s"gmosScienceEtmEdit: unexpected observing mode type $other")
+      private val NoModeEdit: ObservingModeInput.Edit =
         ObservingModeInput.Edit(
           daytimeCalibration = none,
           exchange           = none,
@@ -449,12 +462,12 @@ object PerProgramPerConfigCalibrationsService:
           ghostIfu           = none,
           gmosNorthIfu       = none,
           gmosNorthImaging   = none,
-          gmosNorthLongSlit  = gn,
-          gmosNorthMos       = gnm,
+          gmosNorthLongSlit  = none,
+          gmosNorthMos       = none,
           gmosSouthIfu       = none,
           gmosSouthImaging   = none,
-          gmosSouthLongSlit  = gs,
-          gmosSouthMos       = gsm,
+          gmosSouthLongSlit  = none,
+          gmosSouthMos       = none,
           gnirsImaging       = none,
           gnirsSpectroscopy  = none,
           igrins2LongSlit    = none,
@@ -462,6 +475,66 @@ object PerProgramPerConfigCalibrationsService:
           scorpioLongSlit    = none,
           visitor            = none
         )
+
+      // A partial GMOS Long Slit or MOS mode edit that touches only the science ETM
+      private def gmosScienceEtmEdit(modeType: ObservingModeType, etm: ExposureTimeMode): ObservingModeInput.Edit =
+        val common    = GmosLongSlitInput.Edit.Common.AllUndefined.copy(exposureTimeMode = etm.some)
+        val mosCommon = GmosMosInput.Edit.Common.AllUndefined.copy(exposureTimeMode = etm.some)
+        modeType match
+          case ObservingModeType.GmosNorthLongSlit =>
+            NoModeEdit.copy(gmosNorthLongSlit = GmosLongSlitInput.Edit.North(none, Nullable.Absent, none, common, none).some)
+          case ObservingModeType.GmosSouthLongSlit =>
+            NoModeEdit.copy(gmosSouthLongSlit = GmosLongSlitInput.Edit.South(none, Nullable.Absent, none, common, none).some)
+          case ObservingModeType.GmosNorthMos      =>
+            NoModeEdit.copy(gmosNorthMos = GmosMosInput.Edit.North(none, Nullable.Absent, none, none, none, mosCommon).some)
+          case ObservingModeType.GmosSouthMos      =>
+            NoModeEdit.copy(gmosSouthMos = GmosMosInput.Edit.South(none, Nullable.Absent, none, none, none, mosCommon).some)
+          case other =>
+            sys.error(s"gmosScienceEtmEdit: unexpected observing mode type $other")
+
+      // A partial GMOS Long Slit or IFU mode edit that touches only the explicit dithers
+      private def gmosDithersEdit(modeType: ObservingModeType, dithers: Option[List[WavelengthDither]]): ObservingModeInput.Edit =
+        val common    = GmosLongSlitInput.Edit.Common.AllUndefined.copy(explicitλDithers = Nullable.orNull(dithers))
+        val ifuCommon = GmosIfuInput.Edit.Common.AllUndefined.copy(explicitLambdaDithers = Nullable.orNull(dithers))
+        modeType match
+          case ObservingModeType.GmosNorthLongSlit =>
+            NoModeEdit.copy(gmosNorthLongSlit = GmosLongSlitInput.Edit.North(none, Nullable.Absent, none, common, none).some)
+          case ObservingModeType.GmosSouthLongSlit =>
+            NoModeEdit.copy(gmosSouthLongSlit = GmosLongSlitInput.Edit.South(none, Nullable.Absent, none, common, none).some)
+          case ObservingModeType.GmosNorthIfu      =>
+            NoModeEdit.copy(gmosNorthIfu = GmosIfuInput.Edit.North(none, Nullable.Absent, none, none, ifuCommon).some)
+          case ObservingModeType.GmosSouthIfu      =>
+            NoModeEdit.copy(gmosSouthIfu = GmosIfuInput.Edit.South(none, Nullable.Absent, none, none, ifuCommon).some)
+          case other =>
+            sys.error(s"gmosDithersEdit: unexpected observing mode type $other")
+
+      // An unexecuted spectrophotometric standard follows the dithers of the
+      // science observations that share it.  Staff cannot edit a calibration's
+      // observing mode, so nothing else writes them.
+      private def syncSpecPhotDithers(
+        calibs:      List[ObsExtract[ObservingMode]],
+        removedOids: List[Observation.Id],
+        dithers:     Map[CalibrationConfigSubset, Option[List[WavelengthDither]]]
+      )(using Transaction[F]): F[Unit] =
+        val candidates: List[(Observation.Id, ObservingModeType, Option[List[WavelengthDither]])] =
+          calibs.flatMap:
+            case ObsExtract(id = oid, role = Some(CalibrationRole.SpectroPhotometric), data = c: SpectroscopyConfig[?, ?, ?])
+              if !removedOids.contains(oid) =>
+                val subset = c.toConfigSubset
+                dithers.get(specPhotKey(subset)).filter(_ =!= c.explicitWavelengthDithers).map((oid, subset.modeType, _))
+            case _ =>
+              none
+        excludeOngoingAndCompleted(candidates, _._1).flatMap:
+          _.traverse_ : (oid, modeType, ds) =>
+            services.observationService.updateObservations(
+              Services.asSuperUser:
+                AccessControl.unchecked(
+                  ObservationPropertiesInput.Edit.Empty.copy(
+                    observingMode = Nullable.NonNull(gmosDithersEdit(modeType, ds))
+                  ),
+                  sql"SELECT c_observation_id FROM t_observation WHERE c_observation_id = $observation_id".apply(oid)
+                )
+            ).void
 
       private val EtmSyncedModes: Set[ObservingModeType] =
         Set(
@@ -563,6 +636,7 @@ object PerProgramPerConfigCalibrationsService:
           // unique GMOS configurations
           uniqueSci       = uniqueConfiguration(activeGmosSci)
           sciPerRole      = sciencePerRole(uniqueSci)
+          dithers         = specPhotDithers(activeGmosSci)
           // Extract props from all science observations, normalized per calibration type.
           propsByRole     = ObsExtract.PerProgramPerConfigCalibrationTypes
                               .map(role => role -> calObsProps(toConfigForCalibration(allSci), role)).toMap
@@ -576,10 +650,11 @@ object PerProgramPerConfigCalibrationsService:
           removedOids    <- removeUnnecessaryCalibrations(pid, sciPerRole, gmosCalibs)
           _              <- (info"Program $pid will remove unnecessary calibrations $removedOids").whenA(removedOids.nonEmpty)
           // Generate new calibrations for each unique configuration
-          addedOids      <- generateGMOSLSCalibrations(pid, propsByRole, configsPerRole, gnTgt, gsTgt)
+          addedOids      <- generateGMOSLSCalibrations(pid, propsByRole, dithers, configsPerRole, gnTgt, gsTgt)
           _              <- (info"Program $pid added calibrations $addedOids").whenA(addedOids.nonEmpty)
           calibUpdates   <- prepareCalibrationUpdates(gmosCalibs, removedOids, propsByRole)
           _              <- updatePropsAt(calibUpdates)
+          _              <- syncSpecPhotDithers(allCalibs, removedOids, dithers)
           // Each standard keeps a daytime arc in a group of its own, synced
           // once the standard's band is final
           orphanedArcs   <- cleanupOrphanedSpecPhotGroups(pid)

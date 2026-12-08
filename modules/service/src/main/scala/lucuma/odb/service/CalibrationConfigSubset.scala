@@ -23,6 +23,7 @@ import lucuma.core.enums.GnirsFilter
 import lucuma.core.enums.GnirsPrism
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.math.Wavelength
+import lucuma.core.math.WavelengthDither
 import lucuma.core.model.MaskDefinition
 import lucuma.core.model.sequence.gmos.GmosFpuMask
 import lucuma.core.model.sequence.gnirs.GnirsFpu
@@ -94,6 +95,12 @@ object CalibrationConfigSubset:
     /** The ROI is the one field a calibration role may relax when matching. */
     def withRoi(roi: GmosRoi): Gmos
 
+    /**
+     * Sets the explicit wavelength dithers of the calibration this input creates.  Matching never
+     * sees them: a configuration read back from an observation always has `none`.
+     */
+    def withExplicitDithers(dithers: Option[List[WavelengthDither]]): Gmos
+
   case class GmosNConfigs(input: GmosLongSlitInput.Create.North) extends Gmos derives Eq:
     def modeType: ObservingModeType = ObservingModeType.GmosNorthLongSlit
 
@@ -106,6 +113,9 @@ object CalibrationConfigSubset:
     def withRoi(roi: GmosRoi): GmosNConfigs =
       GmosNConfigs(input.copy(common = input.common.copy(explicitRoi = roi.some)))
 
+    def withExplicitDithers(dithers: Option[List[WavelengthDither]]): GmosNConfigs =
+      GmosNConfigs(input.copy(common = input.common.copy(explicitλDithers = dithers)))
+
   case class GmosSConfigs(input: GmosLongSlitInput.Create.South) extends Gmos derives Eq:
     def modeType: ObservingModeType = ObservingModeType.GmosSouthLongSlit
 
@@ -117,6 +127,9 @@ object CalibrationConfigSubset:
 
     def withRoi(roi: GmosRoi): GmosSConfigs =
       GmosSConfigs(input.copy(common = input.common.copy(explicitRoi = roi.some)))
+
+    def withExplicitDithers(dithers: Option[List[WavelengthDither]]): GmosSConfigs =
+      GmosSConfigs(input.copy(common = input.common.copy(explicitλDithers = dithers)))
 
   /**
    * These modes are calibrated through the IFU, so the calibration repeats the science aperture
@@ -134,6 +147,9 @@ object CalibrationConfigSubset:
     def withRoi(roi: GmosRoi): GmosNIfuConfigs =
       GmosNIfuConfigs(input.copy(common = input.common.copy(explicitRoi = roi.some)))
 
+    def withExplicitDithers(dithers: Option[List[WavelengthDither]]): GmosNIfuConfigs =
+      GmosNIfuConfigs(input.copy(common = input.common.copy(explicitLambdaDithers = dithers)))
+
   case class GmosSIfuConfigs(input: GmosIfuInput.Create.South) extends Gmos derives Eq:
     def modeType: ObservingModeType = ObservingModeType.GmosSouthIfu
 
@@ -145,6 +161,9 @@ object CalibrationConfigSubset:
 
     def withRoi(roi: GmosRoi): GmosSIfuConfigs =
       GmosSIfuConfigs(input.copy(common = input.common.copy(explicitRoi = roi.some)))
+
+    def withExplicitDithers(dithers: Option[List[WavelengthDither]]): GmosSIfuConfigs =
+      GmosSIfuConfigs(input.copy(common = input.common.copy(explicitLambdaDithers = dithers)))
 
   /**
    * A MOS Twilight is taken through the science observation's own Custom Mask, so the Mask
@@ -170,6 +189,9 @@ object CalibrationConfigSubset:
     def withRoi(roi: GmosRoi): GmosNMosConfigs =
       GmosNMosConfigs(input.copy(common = input.common.copy(explicitRoi = roi.some)), toLongSlit.withRoi(roi))
 
+    def withExplicitDithers(dithers: Option[List[WavelengthDither]]): GmosNMosConfigs =
+      GmosNMosConfigs(input.copy(common = input.common.copy(explicitλDithers = dithers)), toLongSlit.withExplicitDithers(dithers))
+
     def customMask: GmosFpuMask.Custom =
       input.customMask
 
@@ -184,6 +206,9 @@ object CalibrationConfigSubset:
 
     def withRoi(roi: GmosRoi): GmosSMosConfigs =
       GmosSMosConfigs(input.copy(common = input.common.copy(explicitRoi = roi.some)), toLongSlit.withRoi(roi))
+
+    def withExplicitDithers(dithers: Option[List[WavelengthDither]]): GmosSMosConfigs =
+      GmosSMosConfigs(input.copy(common = input.common.copy(explicitλDithers = dithers)), toLongSlit.withExplicitDithers(dithers))
 
     def customMask: GmosFpuMask.Custom =
       input.customMask

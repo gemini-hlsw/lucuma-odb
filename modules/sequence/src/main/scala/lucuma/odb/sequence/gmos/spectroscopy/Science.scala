@@ -531,12 +531,22 @@ object Science:
 
   private object ScienceGenerator:
 
+    // A spectrophotometric standard, and the daytime arc that copies its mode,
+    // takes the steps SpecPhotDithers picks from its dithers.  The calibration
+    // sync stores those steps on the standard, so this normally leaves them as
+    // they are.  A twilight keeps a single step unless one of its dithers is
+    // over a tenth of the coverage.
     private def calibrationObservationConfig[G, L, U](
-      c: Config[G, L, U]
+      c:       Config[G, L, U],
+      calRole: CalibrationRole
     ): Config[G, L, U] =
-      val limit   = c.coverage.toPicometers.value.value / 10.0
-      val dithers = if c.wavelengthDithers.exists(_.toPicometers.value.abs > limit) then c.wavelengthDithers
-                    else List(WavelengthDither.Zero)
+      val dithers = calRole match
+        case CalibrationRole.SpectroPhotometric | CalibrationRole.DaytimeArc =>
+          SpecPhotDithers(c.wavelengthDithers, c.coverage)
+        case _                                                               =>
+          val limit = c.coverage.toPicometers.value.value / 10.0
+          if c.wavelengthDithers.exists(_.toPicometers.value.abs > limit) then c.wavelengthDithers
+          else List(WavelengthDither.Zero)
       c.withWavelengthDithers(dithers.some)
        .withTelescopeConfigs(NonEmptyList.one(TelescopeConfig(Offset.Zero, StepGuideState.Enabled, OffsetPurpose.Object)))
 
@@ -554,7 +564,7 @@ object Science:
     ): F[Either[OdbError, SequenceGenerator[D]]] =
       // A daytime arc has no ITC: its exposures come from SmartGcal.
       if calRole.contains(CalibrationRole.DaytimeArc) then
-        DaytimeSmartGcal.sequence(oid, estimator, static, namespace, expander, Calibration.Arc, stepDef.daytimeArcs(calibrationObservationConfig(config)))
+        DaytimeSmartGcal.sequence(oid, estimator, static, namespace, expander, Calibration.Arc, stepDef.daytimeArcs(calibrationObservationConfig(config, CalibrationRole.DaytimeArc)))
       else if calRole.contains(CalibrationRole.DaytimeMaskImage) then
         DaytimeSmartGcal.sequence(oid, estimator, static, namespace, expander, Calibration.ImagingFlat, stepDef.mosMaskFlat(config))
       else
@@ -576,12 +586,12 @@ object Science:
             extractTime.tupleLeft(config)
 
           case Some(CalibrationRole.SpectroPhotometric) =>
-            val configʹ = calibrationObservationConfig(config)
+            val configʹ = calibrationObservationConfig(config, CalibrationRole.SpectroPhotometric)
             extractTime.map: (μs, _) =>
               (configʹ, (μs, PosInt.unsafeFrom(configʹ.wavelengthDithers.length.max(1))))
 
           case Some(CalibrationRole.Twilight)           =>
-            val configʹ = calibrationObservationConfig(config)
+            val configʹ = calibrationObservationConfig(config, CalibrationRole.Twilight)
             val μs      = PosLong.unsafeFrom(TwilightExposureTime.toMicroseconds)
             val n       = PosInt.unsafeFrom(configʹ.wavelengthDithers.length.max(1))
             (configʹ, (μs, n)).asRight[OdbError]
