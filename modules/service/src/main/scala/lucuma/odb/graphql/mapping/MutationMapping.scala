@@ -106,10 +106,6 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
       LinkUser,
       UnfreezeTimeAccounting,
       RecordDataset,
-      RecordFlamingos2Visit,
-      RecordGmosNorthVisit,
-      RecordGmosSouthVisit,
-      RecordIgrins2Visit,
       RecordVisit,
       RedeemUserInvitation,
       RefreshArchiveDuplication,
@@ -801,46 +797,6 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
   ): F[Result[Query]] =
     ResultT(response).map(vid => Unique(Filter(predicate.eql(vid), child))).value
 
-
-  private lazy val RecordFlamingos2Visit: MutationField =
-    MutationField("recordFlamingos2Visit", RecordVisitInput.Flamingos2Binding): (input, child) =>
-      services.useNonTransactionally:
-        requireServiceAccess:
-          recordVisit(
-            visitService.lookupOrInsertForObserve(input),
-            Predicates.visit.id,
-            child
-          )
-
-  private lazy val RecordGmosNorthVisit: MutationField =
-    MutationField("recordGmosNorthVisit", RecordVisitInput.GmosNorthBinding): (input, child) =>
-      services.useNonTransactionally:
-        requireServiceAccess:
-          recordVisit(
-            visitService.lookupOrInsertForObserve(input),
-            Predicates.visit.id,
-            child
-          )
-
-  private lazy val RecordGmosSouthVisit: MutationField =
-    MutationField("recordGmosSouthVisit", RecordVisitInput.GmosSouthBinding): (input, child) =>
-      services.useNonTransactionally:
-        requireServiceAccess:
-          recordVisit(
-            visitService.lookupOrInsertForObserve(input),
-            Predicates.visit.id,
-            child
-          )
-
-  private lazy val RecordIgrins2Visit: MutationField =
-    MutationField("recordIgrins2Visit", RecordVisitInput.Igrins2Binding): (input, child) =>
-      services.useNonTransactionally:
-        requireServiceAccess:
-          recordVisit(
-            visitService.lookupOrInsertForObserve(input),
-            Predicates.visit.id,
-            child
-          )
 
   private lazy val RecordVisit: MutationField =
     MutationField("recordVisit", RecordVisitInput.Binding): (input, child) =>

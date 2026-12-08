@@ -4,7 +4,6 @@
 package lucuma.odb.graphql.input
 
 import cats.syntax.parallel.*
-import grackle.Result
 import lucuma.core.model.Observation
 import lucuma.core.util.IdempotencyKey
 import lucuma.core.util.Timestamp
@@ -17,31 +16,6 @@ case class RecordVisitInput(
 )
 
 object RecordVisitInput:
-
-  private def binding[A](
-    instrumentName: String,
-    staticMatcher:  Matcher[A]
-  ): Matcher[RecordVisitInput] =
-    ObjectFieldsBinding.rmap:
-      case List(
-        ObservationIdBinding("observationId", rObservationId),
-        staticMatcher(`instrumentName`, rStatic),
-        TimestampBinding.Option("clientTime", rClientTime),
-        IdempotencyKeyBinding.Option("idempotencyKey", rIdm)
-      ) =>
-        (rObservationId, rStatic, rClientTime, rIdm).parMapN((obs, _, clientTime, idm) => RecordVisitInput(obs, clientTime, idm))
-
-  val Flamingos2Binding: Matcher[RecordVisitInput] =
-    binding("flamingos2", Flamingos2StaticInput.Binding)
-
-  val GmosNorthBinding: Matcher[RecordVisitInput] =
-    binding("gmosNorth", GmosNorthStaticInput.Binding)
-
-  val GmosSouthBinding: Matcher[RecordVisitInput] =
-    binding("gmosSouth", GmosSouthStaticInput.Binding)
-
-  val Igrins2Binding: Matcher[RecordVisitInput] =
-    binding("igrins2", Igrins2StaticInput.Binding)
 
   val Binding: Matcher[RecordVisitInput] =
     ObjectFieldsBinding.rmap:
