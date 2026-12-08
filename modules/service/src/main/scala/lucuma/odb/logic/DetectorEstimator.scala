@@ -4,16 +4,13 @@
 package lucuma.odb.logic
 
 import cats.syntax.either.*
-import cats.syntax.eq.*
 import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.Flamingos2ReadMode
 import lucuma.core.enums.GmosNorthDetector
 import lucuma.core.enums.GmosSouthDetector
-import lucuma.core.enums.ObserveClass
 import lucuma.core.model.sequence.DatasetEstimate
 import lucuma.core.model.sequence.DetectorEstimate
-import lucuma.core.model.sequence.StepConfig
 import lucuma.core.model.sequence.flamingos2.Flamingos2DynamicConfig
 import lucuma.core.model.sequence.flamingos2.Flamingos2StaticConfig
 import lucuma.core.model.sequence.ghost.GhostDetector
@@ -87,17 +84,17 @@ object DetectorEstimator {
         datasetEstimate(ghost.blue.value, _.blue)
     }
 
-    // Under nod & shuffle a science step takes every cycle and its overhead.
-    // Its other steps (acquisition, flats, arcs) are taken as usual.  See also
-    // `PendingExposureRules`, which draws the same line.
+    // A step that nods and shuffles takes every cycle and its overhead.  The
+    // other steps of the observation (acquisition, flats, arcs) are taken as
+    // usual.
     private def gmosExposure[D](
       step:          ProtoStep[D],
       exposure:      TimeSpan,
       nodAndShuffle: Option[GmosNodAndShuffle]
     ): TimeSpan =
-      val isScience: Boolean        = step.stepConfig === StepConfig.Science
-      val isAcquisition: Boolean    = step.observeClass === ObserveClass.Acquisition
-      nodAndShuffle.filter(_ => isScience && !isAcquisition).fold(exposure)(_.elapsedTime(exposure))
+      nodAndShuffle
+        .filter(_ => GmosNodAndShuffle.appliesTo(step.stepConfig, step.observeClass))
+        .fold(exposure)(_.elapsedTime(exposure))
 
     extension (step: ProtoStep[DynamicConfig.GmosNorth]) {
       def readoutKey(detector: GmosNorthDetector): GmosReadoutTime.Key =
