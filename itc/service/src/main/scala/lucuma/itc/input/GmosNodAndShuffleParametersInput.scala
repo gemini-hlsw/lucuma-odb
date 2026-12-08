@@ -13,9 +13,13 @@ import lucuma.odb.graphql.input.TimeSpanInput
 
 object GmosNodAndShuffleParametersInput:
 
-  private def positive(time: TimeSpan): Result[TimeSpan] =
-    if time > TimeSpan.Zero then Result.success(time)
-    else Matcher.validationFailure("The nod & shuffle step exposure time must be positive.")
+  // Each of the two images of a step has to be exposed.
+  private def valid(parameters: GmosNodAndShuffleParameters): Result[GmosNodAndShuffleParameters] =
+    if parameters.imageExposureTime > TimeSpan.Zero then Result.success(parameters)
+    else
+      Matcher.validationFailure(
+        "The nod & shuffle step exposure time is too short to expose its two images."
+      )
 
   val Binding: Matcher[GmosNodAndShuffleParameters] =
     ObjectFieldsBinding.rmap:
@@ -23,4 +27,4 @@ object GmosNodAndShuffleParametersInput:
             TimeSpanInput.Binding("stepExposureTime", rStepExposureTime),
             BooleanBinding("nodToSky", rNodToSky)
           ) =>
-        (rStepExposureTime.flatMap(positive), rNodToSky).parMapN(GmosNodAndShuffleParameters(_, _))
+        (rStepExposureTime, rNodToSky).parMapN(GmosNodAndShuffleParameters(_, _)).flatMap(valid)

@@ -43,6 +43,7 @@ import lucuma.core.enums.StepGuideState
 import lucuma.core.math.Offset
 import lucuma.core.math.Wavelength
 import lucuma.core.math.WavelengthDither
+import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.Atom
 import lucuma.core.model.sequence.StepViolation
@@ -173,12 +174,27 @@ object Science:
    * How many nod & shuffle steps to take: the count the ITC gives.  It works
    * with whole steps (see `nodAndShuffleItcParameters`), so that is the steps
    * that reach a signal to noise, or the count of a time and count mode.
+   *
+   * An ITC result frozen before the ITC counted steps is told apart by its
+   * exposure time, which is not that of a step.  Its `μs` x `count` is the
+   * time on the object, which only a nod position on the object delivers.
    */
   def nodAndShuffleStepCount(
-    resolved: GmosNodAndShuffleConfig.Resolved,
-    count:    PosInt
+    resolved:     GmosNodAndShuffleConfig.Resolved,
+    timeAndCount: Boolean,
+    μs:           PosLong,
+    count:        PosInt
   ): Either[String, PosInt] =
-    Either.cond(positionsOnObject(resolved.nodAndShuffle) > 0, count, "At least one nod position must be on the object.")
+    val onObject: Int     = positionsOnObject(resolved.nodAndShuffle)
+    val inSteps: Boolean  = timeAndCount || μs.value === resolved.stepTime.toMicroseconds
+    val perStep: BigInt   = BigInt(onObject) * resolved.timePerPosition.toMicroseconds * resolved.nodAndShuffle.shuffleCycles.value
+    val requested: BigInt = BigInt(μs.value) * count.value
+    for
+      _ <- Either.cond(onObject > 0, (), "At least one nod position must be on the object.")
+      _ <- Either.cond(perStep > 0, (), "The nod & shuffle time per position must be positive.")
+      n <- if inSteps then count.asRight
+           else PosInt.from(((requested + perStep - 1) / perStep).min(Int.MaxValue).toInt).leftMap(_ => "The nod & shuffle step count must be positive.")
+    yield n
 
   // Lens from the step to its telescope offset.
   private def protoStepOffset[D]: Lens[ProtoStep[D], Offset] =
@@ -582,10 +598,11 @@ object Science:
                 case None     =>
                   (configʹ, StepTime.plain(μs), n).asRight
                 case Some(ns) =>
+                  val timeAndCount: Boolean = ExposureTimeMode.timeAndCount.getOption(config.exposureTimeMode).isDefined
                   (for
                     resolved <- ns
                     stepTime <- StepTime.nodAndShuffle(resolved)
-                    steps    <- nodAndShuffleStepCount(resolved, n)
+                    steps    <- nodAndShuffleStepCount(resolved, timeAndCount, μs, n)
                   yield (configʹ.withTelescopeConfigs(NonEmptyList.one(TelescopeConfig.Default)), stepTime, steps))
                     .leftMap(sequenceUnavailable)
 

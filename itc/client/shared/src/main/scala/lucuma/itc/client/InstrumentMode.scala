@@ -59,7 +59,7 @@ object InstrumentMode {
 
   private def nodAndShuffleJson(a: GmosNodAndShuffleParameters): Json =
     Json.obj(
-      "stepExposureTime" -> Json.obj("microseconds" -> a.stepExposureTime.toMicroseconds.asJson),
+      "stepExposureTime" -> a.stepExposureTime.asJson,
       "nodToSky"         -> a.nodToSky.asJson
     )
 

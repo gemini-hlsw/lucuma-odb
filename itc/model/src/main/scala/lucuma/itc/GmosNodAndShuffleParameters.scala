@@ -9,20 +9,24 @@ import lucuma.core.util.TimeSpan
 
 /**
  * GMOS nod & shuffle as the ITC needs it. A nod & shuffle step is read out once, after all of its
- * cycles, so the step is the exposure of the calculation and the number of exposures is the number
- * of steps.
+ * cycles, so the step is what is counted. The detector then holds two images, one for each nod
+ * position, each exposed for half of the step.
  *
  * @param stepExposureTime
  *   open shutter time of one step: every cycle at both nod positions
  * @param nodToSky
- *   whether one of the two nod positions is on sky, which leaves the target in the aperture for
- *   half of the step
+ *   whether one of the two nod positions is on sky, which leaves the target in one of the two
+ *   images
  */
 case class GmosNodAndShuffleParameters(
   stepExposureTime: TimeSpan,
   nodToSky:         Boolean
 ) derives Eq:
 
-  /** The part of a step of `stepTime` that observes the target. */
-  def timeOnTarget(stepTime: TimeSpan): TimeSpan =
-    if nodToSky then TimeSpan.unsafeFromMicroseconds(stepTime.toMicroseconds / 2) else stepTime
+  /** The exposure of each of the two images of a step. */
+  def imageExposureTime: TimeSpan =
+    TimeSpan.unsafeFromMicroseconds(stepExposureTime.toMicroseconds / 2)
+
+  /** The images of a step that hold the target. */
+  def imagesOnTarget: Int =
+    if nodToSky then 1 else 2

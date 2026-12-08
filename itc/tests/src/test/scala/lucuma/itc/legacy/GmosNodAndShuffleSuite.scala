@@ -33,10 +33,19 @@ class GmosNodAndShuffleSuite extends munit.FunSuite:
     )
 
   test("the signal to noise grows as the square root of the steps"):
-    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal(10)).value, 1)
-    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal(20)).value, 1)
-    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal(5)).value, 4)
-    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal(4)).value, 7)
+    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal(10), 1).map(_.value), 1.some)
+    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal(20), 1).map(_.value), 1.some)
+    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal(5), 1).map(_.value), 4.some)
+    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal(4), 1).map(_.value), 7.some)
+
+  test("an estimate from more steps than one scales with their count"):
+    // 40 steps reach 9.9: 40 x (10 / 9.9)^2 = 40.8
+    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal("9.9"), 40).map(_.value), 41.some)
+    // 50 steps reach 11: 50 x (10 / 11)^2 = 41.3
+    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal(11), 50).map(_.value), 42.some)
+
+  test("a signal to noise that takes more steps than an observation can hold is out of reach"):
+    assertEquals(ItcImpl.stepCount(BigDecimal(10), BigDecimal("0.01"), 1), none)
 
   test("a long slit takes its sky from five times the target aperture"):
     assertEquals(mode(none).analysisMethod, AnalysisMethod.Aperture.Auto(skyAperture = 5.0))
@@ -48,8 +57,10 @@ class GmosNodAndShuffleSuite extends munit.FunSuite:
         AnalysisMethod.Aperture.Auto(skyAperture = 1.0)
       )
 
-  test("the target is observed for the whole step, or for half of it when nodding to sky"):
-    assertEquals(GmosNodAndShuffleParameters(Step, nodToSky = false).timeOnTarget(Step), Step)
-    assertEquals(GmosNodAndShuffleParameters(Step, nodToSky = true).timeOnTarget(Step),
-                 TimeSpan.fromSeconds(420).get
-    )
+  test("a step holds two images of half its time, with the target in both or in one"):
+    val alongSlit: GmosNodAndShuffleParameters = GmosNodAndShuffleParameters(Step, nodToSky = false)
+    val toSky: GmosNodAndShuffleParameters     = GmosNodAndShuffleParameters(Step, nodToSky = true)
+    assertEquals(alongSlit.imageExposureTime, TimeSpan.fromSeconds(420).get)
+    assertEquals(toSky.imageExposureTime, TimeSpan.fromSeconds(420).get)
+    assertEquals(alongSlit.imagesOnTarget, 2)
+    assertEquals(toSky.imagesOnTarget, 1)

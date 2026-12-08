@@ -70,9 +70,12 @@ trait ArbInstrumentMode {
   given Arbitrary[GmosNodAndShuffleParameters] =
     Arbitrary:
       for
-        t <- Gen.chooseNum(1L, 3_600_000_000L).map(TimeSpan.unsafeFromMicroseconds)
+        t <- Gen.chooseNum(2L, 3_600_000_000L).map(TimeSpan.unsafeFromMicroseconds)
         s <- arbitrary[Boolean]
       yield GmosNodAndShuffleParameters(t, s)
+
+  given Cogen[GmosNodAndShuffleParameters] =
+    Cogen[(Long, Boolean)].contramap(a => (a.stepExposureTime.toMicroseconds, a.nodToSky))
 
   given Arbitrary[GmosNorthSpectroscopy] =
     Arbitrary {
@@ -98,7 +101,8 @@ trait ArbInstrumentMode {
         GmosNorthGrating,
         Option[GmosNorthFilter],
         GmosFpu.North,
-        PortDisposition
+        PortDisposition,
+        Option[GmosNodAndShuffleParameters]
       )
     ].contramap { a =>
       (
@@ -107,7 +111,8 @@ trait ArbInstrumentMode {
         a.grating,
         a.filter,
         a.fpu,
-        a.port
+        a.port,
+        a.nodAndShuffle
       )
     }
 
@@ -135,7 +140,8 @@ trait ArbInstrumentMode {
         GmosSouthGrating,
         Option[GmosSouthFilter],
         GmosFpu.South,
-        PortDisposition
+        PortDisposition,
+        Option[GmosNodAndShuffleParameters]
       )
     ].contramap { a =>
       (
@@ -144,7 +150,8 @@ trait ArbInstrumentMode {
         a.grating,
         a.filter,
         a.fpu,
-        a.port
+        a.port,
+        a.nodAndShuffle
       )
     }
 

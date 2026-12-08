@@ -55,16 +55,21 @@ class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
   private def brightness(value: BigDecimal) =
     BrightnessValue.unsafeFrom(value).withUnit[VegaMagnitude].toMeasureTagged
 
-  private lazy val target: TargetData =
+  private def targetOf(rMagnitude: BigDecimal): TargetData =
     TargetData(
       SourceProfile.Point(
         SpectralDefinition.BandNormalized(
           UnnormalizedSED.StellarLibrary(StellarLibrarySpectrum.B5_7V).some,
-          SortedMap(Band.R -> brightness(22.5))
+          SortedMap(Band.R -> brightness(rMagnitude))
         )
       ),
       RadialVelocity.fromMetersPerSecond.getOption(BigDecimal(0)).flatMap(_.toRedshift).get
     )
+
+  private lazy val target: TargetData = targetOf(19)
+
+  // Faint enough for a single step to have a signal to noise of a few tenths.
+  private lazy val faint: TargetData = targetOf(22.5)
 
   // 7 cycles of 60 s at each of the two nod positions.
   private val Step: TimeSpan = TimeSpan.fromSeconds(840).get
@@ -157,9 +162,12 @@ class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
       along <- calculate(AlongSlit.some, signalToNoise)
       sky   <- calculate(ToSky.some, signalToNoise)
     yield
-      // At least twice the steps, give or take the rounding to whole ones: half the signal in
-      // each, read out as often.
+      // Twice the steps, give or take the rounding to whole ones: the target is in one of the
+      // two images of a step and not in both.
       assert(steps(sky) >= 2 * steps(along) - 1,
+             s"${steps(sky)} to sky, ${steps(along)} along the slit"
+      )
+      assert(steps(sky) <= 2 * steps(along),
              s"${steps(sky)} to sky, ${steps(along)} along the slit"
       )
       assertEquals(sky.times.focus.exposureTime, Step)
@@ -173,3 +181,41 @@ class LegacyITCGmosNodAndShuffleSuite extends munit.CatsEffectSuite:
       plain <- calculate(none, timeAndCount(3))
       nod   <- calculate(AlongSlit.some, timeAndCount(3))
     yield assert(total(nod) < total(plain), s"${total(nod)} nodding, ${total(plain)} not")
+
+  private def stepsFor(t: TargetData, goal: BigDecimal): IO[TargetIntegrationTime] =
+    itc.calculate(
+      t,
+      mode(AlongSlit.some),
+      conditions,
+      ExposureTimeMode.SignalToNoiseMode(SignalToNoise.unsafeFromBigDecimalExact(goal), At)
+    )
+
+  test(
+    "a faint target, whose single step is rounded coarsely, still gets steps that reach it".tag(
+      LegacyITCTest
+    )
+  ):
+    stepsFor(faint, Target).map: reached =>
+      assert(steps(reached) > 100, s"expected many steps, got ${steps(reached)}")
+      assert(total(reached) >= Target, s"${total(reached)} with ${steps(reached)} steps")
+
+  test(
+    "a signal to noise out of reach is an error, not a sequence that falls short".tag(LegacyITCTest)
+  ):
+    stepsFor(faint, BigDecimal(1000)).attempt.map: result =>
+      assert(result.left.exists(_.getMessage.contains("out of reach")), result.toString)
+
+  test(
+    "a time and count mode counts steps of the nod & shuffle step time, whatever its own time".tag(
+      LegacyITCTest
+    )
+  ):
+    val other: ExposureTimeMode =
+      ExposureTimeMode.TimeAndCountMode(TimeSpan.fromSeconds(60).get, PosInt.unsafeFrom(3), At)
+    for
+      a <- calculate(AlongSlit.some, timeAndCount(3))
+      b <- calculate(AlongSlit.some, other)
+    yield
+      assertEquals(b.times.focus.exposureTime, Step)
+      assertEquals(steps(b), 3)
+      assertEquals(total(b), total(a))

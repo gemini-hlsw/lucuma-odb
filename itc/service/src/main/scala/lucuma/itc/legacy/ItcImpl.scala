@@ -36,20 +36,34 @@ import scala.math.*
 object ItcImpl {
   opaque type ExposureCount = Int
 
-  // Far more steps than an observation can take: a bound for a target too faint to reach the
-  // signal to noise.
+  // Far more steps than an observation can take: beyond it the signal to noise is out of reach.
   private val MaxNodAndShuffleSteps: Int = 100000
 
-  /** The steps whose combined signal to noise reaches `target`, given that of a single step. */
-  private[legacy] def stepCount(target: BigDecimal, single: BigDecimal): PosInt =
-    val ratio: Double = (target / single).toDouble
-    PosInt.unsafeFrom(ceil(ratio * ratio).min(MaxNodAndShuffleSteps.toDouble).toInt.max(1))
+  // The estimate of the steps converges in two or three calculations.  More than these means
+  // that it is not converging.
+  private val MaxNodAndShuffleEstimates: Int = 6
 
-  private def withExposureTime(
-    time:         TargetIntegrationTime,
-    exposureTime: TimeSpan
+  /**
+   * The steps whose combined signal to noise reaches `target`, estimated from the `reached` of
+   * `count` steps: the signal to noise grows as the square root of the number of steps. Empty when
+   * that is more steps than an observation can take.
+   */
+  private[legacy] def stepCount(
+    target:  BigDecimal,
+    reached: BigDecimal,
+    count:   Int
+  ): Option[PosInt] =
+    val ratio: Double = (target / reached).toDouble
+    val steps: Double = ceil(count * ratio * ratio)
+    Option.when(steps <= MaxNodAndShuffleSteps.toDouble)(PosInt.unsafeFrom(steps.toInt.max(1)))
+
+  // A result for the images of nod & shuffle steps, restated as one for the steps.
+  private def inSteps(
+    time:     TargetIntegrationTime,
+    stepTime: TimeSpan,
+    steps:    PosInt
   ): TargetIntegrationTime =
-    time.copy(times = time.times.map(_.copy(exposureTime = exposureTime)))
+    time.copy(times = time.times.map(_.copy(exposureTime = stepTime, frameCount = steps)))
 
   /** The total signal to noise a result reaches at the requested wavelength. */
   private def totalSignalToNoise(time: TargetIntegrationTime): Option[BigDecimal] =
@@ -87,7 +101,7 @@ object ItcImpl {
       ): F[TargetIntegrationTime] =
         nodAndShuffle[TargetIntegrationTime](observingMode, exposureTimeMode)(
           totalSignalToNoise,
-          withExposureTime
+          inSteps
         ).fold(
           calculateOnce(target, observingMode, constraints, exposureTimeMode)
         ): calculation =>
@@ -95,58 +109,103 @@ object ItcImpl {
 
       /**
        * A nod & shuffle step is read out once, however many cycles it holds, so its exposure time
-       * is fixed and only the number of steps is free. The legacy calculation is given the part of
-       * a step that observes the target as its exposure: all of it when nodding along the slit,
-       * half when nodding to sky. The result is reported for the whole step.
+       * is fixed and only the number of steps is free. The detector then holds two images, one for
+       * each nod position and each exposed for half of the step, so the legacy calculation is given
+       * the images that hold the target as its exposures: both when nodding along the slit, one
+       * when nodding to sky. The result is reported for whole steps.
        *
        * A signal to noise mode is answered by the steps that reach it. The total signal to noise
-       * grows as the square root of the number of steps, which gives that number from the
-       * calculation of a single step.
+       * grows as the square root of the number of steps, which gives an estimate of that number
+       * from the calculation of any other. It fails where the signal to noise is out of reach.
        *
        * Defined for a nod & shuffle mode. It takes the calculation of a time and count mode;
-       * `total` reads the signal to noise that a result reaches and `relabel` sets its exposure
-       * time.
+       * `total` reads the signal to noise that a result reaches and `inSteps` restates it for a
+       * number of steps.
        */
       private def nodAndShuffle[A](
         observingMode:    ObservingMode,
         exposureTimeMode: ExposureTimeMode
       )(
         total:            A => Option[BigDecimal],
-        relabel:          (A, TimeSpan) => A
+        inSteps:          (A, TimeSpan, PosInt) => A
       ): Option[(ExposureTimeMode => F[A]) => F[A]] =
         observingMode.nodAndShuffle.map: ns =>
           calculate =>
-            def steps(stepTime: TimeSpan, count: PosInt, at: Wavelength): F[A] =
-              calculate(ExposureTimeMode.TimeAndCountMode(ns.timeOnTarget(stepTime), count, at))
-                .map(relabel(_, stepTime))
+            def failed[B](message: String): F[B] =
+              F.raiseError(CalculationError(message))
+
+            def calculation(steps: PosInt, at: Wavelength): F[A] =
+              val image: TimeSpan = ns.imageExposureTime
+              if image > TimeSpan.Zero then
+                calculate(
+                  ExposureTimeMode.TimeAndCountMode(
+                    image,
+                    PosInt.unsafeFrom(steps.value * ns.imagesOnTarget),
+                    at
+                  )
+                )
+                  .map(inSteps(_, ns.stepExposureTime, steps))
+              else failed("The nod & shuffle step is too short to expose its two images.")
 
             def reached(a: A): F[BigDecimal] =
-              total(a)
-                .filter(_ > 0)
-                .liftTo[F]:
-                  CalculationError:
-                    "A nod & shuffle step has no signal at the requested wavelength."
+              total(a).fold(
+                failed[BigDecimal](
+                  "A nod & shuffle step has no signal to noise at the requested wavelength."
+                )
+              ): t =>
+                if t > 0 then t.pure
+                else
+                  failed(
+                    "The target is too faint: a nod & shuffle step has no measurable signal to noise."
+                  )
 
             exposureTimeMode match
-              case ExposureTimeMode.TimeAndCountMode(time, count, at) =>
-                steps(time, count, at)
+              // The step is `stepExposureTime` in either mode, so that it is the one the
+              // sequence takes whatever the time of this mode stands for.
+              case ExposureTimeMode.TimeAndCountMode(_, count, at) =>
+                calculation(count, at)
 
               case ExposureTimeMode.SignalToNoiseMode(signalToNoise, at) =>
                 val target: BigDecimal = signalToNoise.toBigDecimal
 
-                // The reported signal to noise is rounded, so the count may fall one step short.
-                def reaching(count: PosInt): F[A] =
-                  steps(ns.stepExposureTime, count, at).flatMap: a =>
-                    reached(a).flatMap: t =>
-                      if t >= target || count.value >= MaxNodAndShuffleSteps then a.pure
-                      else reaching(PosInt.unsafeFrom(count.value + 1))
+                def outOfReach[B]: F[B] =
+                  failed(
+                    s"The signal to noise is out of reach: it takes more than $MaxNodAndShuffleSteps nod & shuffle steps."
+                  )
 
-                for
-                  one <- steps(ns.stepExposureTime, PosInt.unsafeFrom(1), at)
-                  t   <- reached(one)
-                  n    = stepCount(target, t)
-                  a   <- if n.value === 1 then one.pure else reaching(n)
-                yield a
+                // The reported signal to noise is rounded to three decimals, which for a faint
+                // step leaves the first estimate well off.  Each calculation of more steps gives
+                // a better one, until the count reaches the signal to noise.
+                def reaching(count: PosInt, estimates: Int): F[(PosInt, A, BigDecimal)] =
+                  calculation(count, at).flatMap: a =>
+                    reached(a).flatMap: t =>
+                      if t >= target then (count, a, t).pure
+                      else if estimates <= 0 then
+                        failed(
+                          "The number of nod & shuffle steps for the signal to noise could not be worked out."
+                        )
+                      else
+                        stepCount(target, t, count.value).fold(outOfReach[(PosInt, A, BigDecimal)]):
+                          next =>
+                            reaching(PosInt.unsafeFrom(next.value.max(count.value + 1)),
+                                     estimates - 1
+                            )
+
+                // The same rounding may leave the count over by a step or a few: fewer are taken
+                // where they also reach the signal to noise.
+                def fewest(count: PosInt, a: A, t: BigDecimal): F[A] =
+                  val fewer: Int = stepCount(target, t, count.value)
+                    .map(_.value)
+                    .filter(_ < count.value)
+                    .getOrElse(count.value - 1)
+                  PosInt
+                    .from(fewer)
+                    .toOption
+                    .fold(a.pure[F]): candidate =>
+                      calculation(candidate, at).flatMap: b =>
+                        reached(b).map(u => if u >= target then b else a)
+
+                reaching(PosInt.unsafeFrom(1), MaxNodAndShuffleEstimates).flatMap(fewest.tupled)
 
       private def calculateOnce(
         target:           TargetData,
@@ -237,7 +296,8 @@ object ItcImpl {
                   SpectroscopyMode.GnirsSpectroscopy(centralWavelength = _)) =>
                 nodAndShuffle[TargetTimeAndGraphs](observingMode, exposureTimeMode)(
                   a => totalSignalToNoise(a.integrationTime),
-                  (a, time) => a.copy(integrationTime = withExposureTime(a.integrationTime, time))
+                  (a, time, steps) =>
+                    a.copy(integrationTime = inSteps(a.integrationTime, time, steps))
                 ).fold(
                   spectroscopyTimeAndGraphs(target, observingMode, constraints, exposureTimeMode)
                 ): calculation =>
