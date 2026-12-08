@@ -10,7 +10,6 @@ import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import grackle.syntax.*
 import lucuma.core.enums.GnirsCamera
-import lucuma.core.enums.GnirsReadMode
 import lucuma.core.enums.GnirsWellDepth
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.WavelengthOrder
@@ -52,7 +51,6 @@ object GnirsImagingInput extends ImagingFilterCheck:
   case class Create(
     filters:           NonEmptyList[GnirsImagingFilterInput],
     camera:            GnirsCamera,
-    explicitReadMode:  Option[GnirsReadMode]    = None,
     explicitWellDepth: Option[GnirsWellDepth]   = None,
     variant:           ImagingVariantInput      = DefaultVariant,
     acquisition:       Option[AcquisitionInput] = None
@@ -68,7 +66,6 @@ object GnirsImagingInput extends ImagingFilterCheck:
           ImagingVariantInput.Binding.Option("variant", rVariant),
           GnirsImagingFilterInput.Binding.List("filters", rFilters),
           GnirsCameraBinding.Option("camera", rCamera),
-          GnirsReadModeBinding.Option("explicitReadMode", rReadMode),
           GnirsWellDepthBinding.Option("explicitWellDepth", rWellDepth),
           AcquisitionInput.ImagingBinding.Option("acquisition", rAcq)
         ) =>
@@ -76,19 +73,17 @@ object GnirsImagingInput extends ImagingFilterCheck:
             rVariant,
             notEmpty("GNIRS", rFilters),
             rCamera,
-            rReadMode,
             rWellDepth,
             rAcq
-          ).parFlatMapN: (variant, filters, camera, readMode, wellDepth, acq) =>
+          ).parFlatMapN: (variant, filters, camera, wellDepth, acq) =>
             camera.fold(OdbError.InvalidArgument("A 'camera' is required on creation.".some).asFailure): c =>
-              Create(filters, c, readMode, wellDepth, variant.getOrElse(DefaultVariant), acq).success
+              Create(filters, c, wellDepth, variant.getOrElse(DefaultVariant), acq).success
 
   end Create
 
   case class Edit(
     filters:           Option[NonEmptyList[GnirsImagingFilterInput]],
     camera:            Option[GnirsCamera],
-    explicitReadMode:  Nullable[GnirsReadMode],
     explicitWellDepth: Nullable[GnirsWellDepth],
     variant:           Option[ImagingVariantInput],
     acquisition:       Option[AcquisitionInput]
@@ -103,7 +98,6 @@ object GnirsImagingInput extends ImagingFilterCheck:
       access <= Access.Pi        ||
         filters.isDefined           ||
         camera.isDefined            ||
-        explicitReadMode.isDefined  ||
         explicitWellDepth.isDefined ||
         variant.isDefined
 
@@ -115,7 +109,6 @@ object GnirsImagingInput extends ImagingFilterCheck:
         Create(
           fs,
           c,
-          explicitReadMode.toOption,
           explicitWellDepth.toOption,
           variant.getOrElse(DefaultVariant),
           acquisition
@@ -129,7 +122,6 @@ object GnirsImagingInput extends ImagingFilterCheck:
           ImagingVariantInput.Binding.Option("variant", rVariant),
           GnirsImagingFilterInput.Binding.List.Option("filters", rFilters),
           GnirsCameraBinding.Option("camera", rCamera),
-          GnirsReadModeBinding.Nullable("explicitReadMode", rReadMode),
           GnirsWellDepthBinding.Nullable("explicitWellDepth", rWellDepth),
           AcquisitionInput.ImagingBinding.Option("acquisition", rAcq)
         ) =>
@@ -137,11 +129,10 @@ object GnirsImagingInput extends ImagingFilterCheck:
             rVariant,
             notEmptyIfPresent("GNIRS", rFilters),
             rCamera,
-            rReadMode,
             rWellDepth,
             rAcq
-          ).parMapN: (variant, filters, camera, readMode, wellDepth, acq) =>
-            Edit(filters, camera, readMode, wellDepth, variant, acq)
+          ).parMapN: (variant, filters, camera, wellDepth, acq) =>
+            Edit(filters, camera, wellDepth, variant, acq)
 
   end Edit
 

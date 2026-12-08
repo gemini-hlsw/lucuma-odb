@@ -1826,7 +1826,6 @@ trait DatabaseOperations { this: OdbSuite =>
               { filter: J_LOW },
               { filter: J }
             ]
-            explicitReadMode: BRIGHT
             explicitDecker: IMAGING
             explicitReadoutMode: SCIENCE
             variant: {

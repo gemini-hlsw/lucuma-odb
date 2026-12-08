@@ -1739,8 +1739,6 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                   flamingos2Imaging {
                     ${filtersQuery("filters")}
                     ${filtersQuery("initialFilters")}
-                    defaultReadMode
-                    explicitReadMode
                     decker
                     defaultDecker
                     explicitDecker
@@ -1785,8 +1783,6 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                         ${filterJson(Flamingos2Filter.J, 100, 1210)},
                         ${filterJson(Flamingos2Filter.JLow, 100, 1210)}
                       ],
-                      "defaultReadMode": "BRIGHT",
-                      "explicitReadMode": "BRIGHT",
                       "decker": "IMAGING",
                       "defaultDecker": "IMAGING",
                       "explicitDecker": "IMAGING",
@@ -1833,6 +1829,77 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                 """
               )
             )
+
+  test("clone carries each configuration's read mode (sc-11587)"):
+    val timeAndCount: String =
+      "exposureTimeMode: { timeAndCount: { time: { seconds: 30.0 }, count: 2, at: { nanometers: 1250.0 } } }"
+
+    val f2Imaging: String =
+      s"""
+        flamingos2Imaging: {
+          filters: [ { filter: J, $timeAndCount, explicitReadMode: FAINT, explicitReads: READS_8 } ]
+        }
+      """
+
+    val gnirsImaging: String =
+      s"""
+        gnirsImaging: {
+          camera: SHORT_BLUE
+          filters: [ { filter: J, $timeAndCount, explicitReadMode: FAINT } ]
+        }
+      """
+
+    val gnirsWavelengths: String =
+      """
+        observingMode: {
+          gnirsSpectroscopy: {
+            centralWavelengths: [
+              {
+                centralWavelength: { nanometers: 2200 }
+                exposureTimeMode: { timeAndCount: { time: { seconds: 30.0 }, count: 3, at: { nanometers: 2200 } } }
+                explicitReadMode: VERY_FAINT
+              }
+            ]
+          }
+        }
+      """
+
+    def readModes(oid: Observation.Id): IO[Json] =
+      query(
+        pi,
+        s"""
+          query {
+            observation(observationId: "$oid") {
+              observingMode {
+                flamingos2Imaging { filters { explicitReadMode explicitReads } initialFilters { explicitReadMode explicitReads } }
+                gnirsImaging { filters { explicitReadMode } initialFilters { explicitReadMode } }
+                gnirsSpectroscopy { centralWavelengths { explicitReadMode } initialCentralWavelengths { explicitReadMode } }
+              }
+            }
+          }
+        """
+      ).map(_.hcursor.downFields("observation", "observingMode").focus.get)
+
+    for
+      pid  <- createProgramAs(pi)
+      tid  <- createTargetAs(pi, pid)
+      f2   <- createObservationWithModeAs(pi, pid, List(tid), f2Imaging)
+      gi   <- createObservationWithModeAs(pi, pid, List(tid), gnirsImaging)
+      gs   <- createGnirsLongSlitObservationAs(pi, pid, tid)
+      _    <- query(pi, s"""mutation { updateObservations(input: { SET: { $gnirsWavelengths } WHERE: { id: { EQ: "$gs" } } }) { observations { id } } }""")
+      obs   = List(f2, gi, gs)
+      orig <- obs.traverse(readModes)
+      cln  <- obs.traverse(cloneObservationAs(pi, _)).flatMap(_.traverse(readModes))
+    yield
+      assertEquals(cln, orig)
+      assertEquals(
+        orig.map(_.deepDropNullValues),
+        List(
+          json"""{ "flamingos2Imaging": { "filters": [ { "explicitReadMode": "FAINT", "explicitReads": "READS_8" } ], "initialFilters": [ { "explicitReadMode": "FAINT", "explicitReads": "READS_8" } ] } }""",
+          json"""{ "gnirsImaging": { "filters": [ { "explicitReadMode": "FAINT" } ], "initialFilters": [ { "explicitReadMode": "FAINT" } ] } }""",
+          json"""{ "gnirsSpectroscopy": { "centralWavelengths": [ { "explicitReadMode": "VERY_FAINT" } ], "initialCentralWavelengths": [ { } ] } }"""
+        )
+      )
 
   test("clone Flamingos2 imaging observation has independent filters and ETMs"):
     createProgramAs(pi).flatMap: pid =>

@@ -7,6 +7,7 @@ import cats.data.NonEmptyList
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.GnirsCamera
 import lucuma.core.enums.GnirsFilter
+import lucuma.core.enums.GnirsReadMode
 import lucuma.core.enums.GnirsWellDepth
 import lucuma.core.math.Wavelength
 import lucuma.core.model.ExposureTimeMode
@@ -29,14 +30,13 @@ class ConfigSuite extends FunSuite:
       variant           = Variant.Interleaved.Default,
       filters           = filters,
       camera            = GnirsCamera.ShortBlue,
-      explicitReadMode  = None,
       defaultWellDepth  = GnirsWellDepth.Shallow,
       explicitWellDepth = None,
       acquisition       = AcquisitionConfig(None, None, etm(10.0), true, PosInt.unsafeFrom(1))
     )
 
-  private val j      = Filter(GnirsFilter.J, etm(10.0), PosInt.unsafeFrom(2))
-  private val order4 = Filter(GnirsFilter.Order4, etm(25.0), PosInt.unsafeFrom(5))
+  private val j      = Filter(GnirsFilter.J, etm(10.0), PosInt.unsafeFrom(2), None)
+  private val order4 = Filter(GnirsFilter.Order4, etm(25.0), PosInt.unsafeFrom(5), None)
 
   test("changing a filter's coadds changes the hash"):
     val a = config(NonEmptyList.of(j, order4))
@@ -46,4 +46,14 @@ class ConfigSuite extends FunSuite:
   test("dropping a filter changes the hash"):
     val a = config(NonEmptyList.of(j, order4))
     val b = config(NonEmptyList.one(j))
+    assert(!java.util.Arrays.equals(a.hashBytes, b.hashBytes))
+
+  test("setting a filter's read mode changes the hash"):
+    val a = config(NonEmptyList.of(j, order4))
+    val b = config(NonEmptyList.of(j.copy(explicitReadMode = Some(GnirsReadMode.Faint)), order4))
+    assert(!java.util.Arrays.equals(a.hashBytes, b.hashBytes))
+
+  test("moving a read mode to another filter changes the hash"):
+    val a = config(NonEmptyList.of(j.copy(explicitReadMode = Some(GnirsReadMode.Faint)), order4))
+    val b = config(NonEmptyList.of(j, order4.copy(explicitReadMode = Some(GnirsReadMode.Faint))))
     assert(!java.util.Arrays.equals(a.hashBytes, b.hashBytes))

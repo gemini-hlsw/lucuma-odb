@@ -264,14 +264,30 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
     setup.flatMap: oid =>
       expect(pi, gnirsScienceQuery(oid, 100.some), expectedScience(atoms).asRight)
 
-  test("an explicit read mode overrides the ITC's"):
+  test("an explicit read mode applies to its own time-and-count filter only (sc-11587)"):
+    // J sets Faint explicitly.  ORDER4 asks for Very Faint too, but it is in
+    // signal-to-noise mode, where the read mode is always Auto, so the ITC's applies.
     val mode =
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
           variant: { grouped: { skyCount: 0 } }
-          explicitReadMode: BRIGHT
-          filters: [ { filter: J }, { filter: ORDER4 } ]
+          filters: [
+            {
+              filter: J
+              exposureTimeMode: {
+                timeAndCount: { time: { seconds: 25.0 }, count: 2, at: { nanometers: 1250.0 } }
+              }
+              explicitReadMode: FAINT
+            },
+            {
+              filter: ORDER4
+              exposureTimeMode: {
+                signalToNoise: { value: 100.0, at: { nanometers: 1650.0 } }
+              }
+              explicitReadMode: VERY_FAINT
+            }
+          ]
         }
       """
 
@@ -282,11 +298,10 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
         o <- createObservationWithModeAs(pi, p, List(t), mode)
       yield o
 
-    // The flats' read mode follows their own exposure, not the explicit one.
     val atoms =
       List(
-        filterAtom(List.fill(2)(sciStep(GnirsFilter.J, 10.secondTimeSpan, readMode = GnirsReadMode.Bright.some)), GnirsFilter.J),
-        filterAtom(List.fill(3)(sciStep(GnirsFilter.Order4, 25.secondTimeSpan, readMode = GnirsReadMode.Bright.some)), GnirsFilter.Order4)
+        filterAtom(List.fill(2)(sciStep(GnirsFilter.J, 25.secondTimeSpan, readMode = GnirsReadMode.Faint.some)), GnirsFilter.J),
+        filterAtom(List.fill(3)(sciStep(GnirsFilter.Order4, 25.secondTimeSpan)), GnirsFilter.Order4)
       )
 
     setup.flatMap: oid =>

@@ -38,10 +38,15 @@ class createObservation_GnirsImaging extends OdbSuite:
                   gnirsImaging: {
                     camera: SHORT_BLUE
                     filters: [
-                      { filter: J },
-                      { filter: ORDER4 }
+                      {
+                        filter: J
+                        exposureTimeMode: {
+                          timeAndCount: { time: { seconds: 25.0 }, count: 2, at: { nanometers: 1250.0 } }
+                        }
+                        explicitReadMode: FAINT
+                      },
+                      { filter: ORDER4, explicitReadMode: BRIGHT }
                     ]
-                    explicitReadMode: BRIGHT
                   }
                 }
               }
@@ -51,10 +56,9 @@ class createObservation_GnirsImaging extends OdbSuite:
                 observingMode {
                   mode
                   gnirsImaging {
-                    filters { filter coadds }
-                    initialFilters { filter coadds }
+                    filters { filter coadds explicitReadMode }
+                    initialFilters { filter coadds explicitReadMode }
                     camera
-                    explicitReadMode
                     wellDepth
                     defaultWellDepth
                     explicitWellDepth
@@ -83,15 +87,14 @@ class createObservation_GnirsImaging extends OdbSuite:
                   "mode": "GNIRS_IMAGING",
                   "gnirsImaging": {
                     "filters": [
-                      { "filter": "ORDER4", "coadds": 1 },
-                      { "filter": "J", "coadds": 1 }
+                      { "filter": "ORDER4", "coadds": 1, "explicitReadMode": null },
+                      { "filter": "J", "coadds": 1, "explicitReadMode": "FAINT" }
                     ],
                     "initialFilters": [
-                      { "filter": "ORDER4", "coadds": 1 },
-                      { "filter": "J", "coadds": 1 }
+                      { "filter": "ORDER4", "coadds": 1, "explicitReadMode": null },
+                      { "filter": "J", "coadds": 1, "explicitReadMode": "FAINT" }
                     ],
                     "camera": "SHORT_BLUE",
-                    "explicitReadMode": "BRIGHT",
                     "wellDepth": "SHALLOW",
                     "defaultWellDepth": "SHALLOW",
                     "explicitWellDepth": null,

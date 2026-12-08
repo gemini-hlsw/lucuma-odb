@@ -843,6 +843,73 @@ class executionSciGnirsLongSlit extends ExecutionTestSupportForGnirs:
           ).asRight
       )
 
+  test("[gnirs] an explicit read mode applies to its own central wavelength only (sc-11587)"):
+    // Two otherwise identical time-and-count configurations: the second sets Very
+    // Bright, the first leaves it Auto, which picks Faint for 30 s.
+    val setup: IO[Observation.Id] =
+      for
+        oid <- gnirsObs
+        _   <- query(
+                 pi,
+                 s"""
+                   mutation {
+                     updateObservations(input: {
+                       SET: {
+                         observingMode: {
+                           gnirsSpectroscopy: {
+                             centralWavelengths: [
+                               {
+                                 centralWavelength: { nanometers: 2200 }
+                                 exposureTimeMode: { timeAndCount: { time: { seconds: 30.0 } count: 3 at: { nanometers: 2200 } } }
+                               }
+                               {
+                                 centralWavelength: { nanometers: 2200 }
+                                 exposureTimeMode: { timeAndCount: { time: { seconds: 30.0 } count: 3 at: { nanometers: 2200 } } }
+                                 explicitReadMode: VERY_BRIGHT
+                               }
+                             ]
+                           }
+                         }
+                       }
+                       WHERE: { id: { EQ: "$oid" } }
+                     }) { observations { id } }
+                   }
+                 """
+               ).void
+      yield oid
+
+    def titled(atom: Json, description: String): Json =
+      atom.deepMerge(Json.obj("description" -> description.asJson))
+
+    setup.flatMap: oid =>
+      val sci1 = titled(
+        gnirsExpectedScienceAtom(DynamicSnapshot, (0, 2, Enabled), (0, -4, Enabled), (0, -4, Enabled), (0, 2, Enabled)),
+        "Science Cycle (2200 nm #1)"
+      )
+      val cal1 = titled(calAtom(0, 2), "Nighttime Calibrations (2200 nm #1)")
+      val sci2 = titled(
+        gnirsExpectedScienceAtom(DynamicSnapshot.copy(readMode = "VERY_BRIGHT"), (0, 2, Enabled), (0, -4, Enabled), (0, -4, Enabled), (0, 2, Enabled)),
+        "Science Cycle (2200 nm #2)"
+      )
+      val cal2 = titled(calAtom(0, 2), "Nighttime Calibrations (2200 nm #2)")
+
+      expect(
+        user     = pi,
+        query    = gnirsScienceQuery(oid),
+        expected =
+          Json.obj(
+            "executionConfig" -> Json.obj(
+              "gnirs" -> Json.obj(
+                "science" -> Json.obj(
+                  "nextAtom"       -> sci1,
+                  "possibleFuture" -> List(cal1, sci2, cal2).asJson,
+                  "hasMore"        -> false.asJson
+                )
+              )
+            )
+          ).asRight
+      )
+
   test("[gnirs] S/N mode: science steps take the coadds and read mode the ITC chose"):
     val setup: IO[Observation.Id] =
       for

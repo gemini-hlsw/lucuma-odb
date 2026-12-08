@@ -7,9 +7,7 @@ import cats.Eq
 import cats.data.NonEmptyList
 import cats.derived.*
 import lucuma.core.enums.Flamingos2Decker
-import lucuma.core.enums.Flamingos2ReadMode
 import lucuma.core.enums.Flamingos2ReadoutMode
-import lucuma.core.enums.Flamingos2Reads
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.MosPreImaging
 import lucuma.core.enums.UseElectronicOffsetting
@@ -26,21 +24,11 @@ import java.io.DataOutputStream
 case class Config(
   variant:             Variant,
   filters:             NonEmptyList[Filter],
-  defaultReadMode:     Flamingos2ReadMode,
-  explicitReadMode:    Option[Flamingos2ReadMode],
-  defaultReads:        Flamingos2Reads,
-  explicitReads:       Option[Flamingos2Reads],
   defaultDecker:       Flamingos2Decker,
   explicitDecker:      Option[Flamingos2Decker],
   defaultReadoutMode:  Flamingos2ReadoutMode,
   explicitReadoutMode: Option[Flamingos2ReadoutMode]
 ) derives Eq:
-
-  def readMode: Flamingos2ReadMode =
-    explicitReadMode.getOrElse(defaultReadMode)
-
-  def reads: Flamingos2Reads =
-    explicitReads.getOrElse(defaultReads)
 
   def decker: Flamingos2Decker =
     explicitDecker.getOrElse(defaultDecker)
@@ -61,8 +49,6 @@ case class Config(
     out.write(variant.hashBytes)
     out.write(filters.hashBytes)
 
-    out.writeChars(readMode.tag)
-    out.writeChars(reads.tag)
     out.writeChars(decker.tag)
     out.writeChars(readoutMode.tag)
 

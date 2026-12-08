@@ -14,6 +14,7 @@ trait GnirsImagingView[F[_]] extends BaseMapping[F]:
     val Filter: ColumnRef        = col("c_filter", gnirs_filter)
     val Version: ColumnRef       = col("c_version", observing_mode_row_version)
     val Coadds: ColumnRef        = col("c_coadds", int4_pos)
+    val ReadMode: ColumnRef      = col("c_read_mode", gnirs_read_mode.opt)
     val ExposureTimeModeId       = col("c_exposure_time_mode_id", exposure_time_mode_id)
     val Role: ColumnRef          = col("c_role", exposure_time_mode_role)
 
@@ -25,8 +26,6 @@ trait GnirsImagingView[F[_]] extends BaseMapping[F]:
     val Filters: ColumnRef          = col("c_filters", _gnirs_filter)
 
     val Camera: ColumnRef           = col("c_camera", gnirs_camera)
-
-    val ReadMode: ColumnRef         = col("c_read_mode", gnirs_read_mode.opt)
 
     val WellDepth: ColumnRef        = col("c_well_depth", gnirs_well_depth.opt)
     val WellDepthDefault: ColumnRef = col("c_well_depth_default", gnirs_well_depth)

@@ -49,7 +49,6 @@ trait GnirsSpectroscopyView[F[_]] extends BaseMapping[F]:
     // Explicit overrides (nullable)
     val ExplicitDecker: ColumnRef   = col("c_decker", gnirs_decker.opt)
     val FocusMotorSteps: ColumnRef  = col("c_focus_motor_steps", int4.opt)
-    val ExplicitReadMode: ColumnRef = col("c_read_mode", gnirs_read_mode.opt)
     val ExplicitWellDepth: ColumnRef = col("c_well_depth", gnirs_well_depth.opt)
 
     // Slit telescope configs: explicit overrides (both nullable)
@@ -94,4 +93,5 @@ trait GnirsSpectroscopyView[F[_]] extends BaseMapping[F]:
     val CentralWavelength: ColumnRef = col("c_central_wavelength", wavelength_pm)
     val Version: ColumnRef           = col("c_version", observing_mode_row_version)
     val Coadds: ColumnRef            = col("c_coadds", int4_pos)
+    val ReadMode: ColumnRef          = col("c_read_mode", gnirs_read_mode.opt)
     val ExposureTimeModeId: ColumnRef = col("c_exposure_time_mode_id", exposure_time_mode_id)

@@ -13,8 +13,6 @@ import grackle.ResultT
 import grackle.syntax.*
 import lucuma.core.enums.GnirsAcquisitionType
 import lucuma.core.enums.GnirsCamera
-import lucuma.core.enums.GnirsFilter
-import lucuma.core.enums.GnirsReadMode
 import lucuma.core.enums.GnirsWellDepth
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.OffsetPurpose
@@ -120,7 +118,6 @@ object GnirsImagingService:
                 vf.toVariant(og, sg),
                 fs,
                 mf.camera,
-                mf.explicitReadMode,
                 mf.defaultWellDepth,
                 mf.explicitWellDepth,
                 mf.acquisition
@@ -128,26 +125,31 @@ object GnirsImagingService:
             }.toMap
 
       private def stripAcquisition[E](
-        m: Map[Observation.Id, (E, NonEmptyList[(GnirsFilter, E)])]
-      ): Map[Observation.Id, NonEmptyList[(GnirsFilter, E)]] =
+        m: Map[Observation.Id, (E, NonEmptyList[(GnirsImagingFilterInput, E)])]
+      ): Map[Observation.Id, NonEmptyList[(GnirsImagingFilterInput, E)]] =
         m.view.mapValues(_._2).toMap
 
+      // Drops the explicit read mode of any filter whose resolved exposure time
+      // mode is signal-to-noise, where it doesn't apply.
+      private def forResolvedExposureTimeModes(
+        r: Map[Observation.Id, (ExposureTimeMode, NonEmptyList[(GnirsImagingFilterInput, ExposureTimeMode)])]
+      ): Map[Observation.Id, (ExposureTimeMode, NonEmptyList[(GnirsImagingFilterInput, ExposureTimeMode)])] =
+        r.view.mapValues: (acq, sci) =>
+          (acq, sci.map((f, etm) => (f.forResolvedExposureTimeMode(etm), etm)))
+        .toMap
+
       /**
-       * Writes the filter rows for one row version.  The ETM resolution carries
-       * only the filter, so the coadds are re-attached here from the input.
+       * Writes the filter rows for one row version.
        */
       private def insertFilters(
-        input:   NonEmptyList[GnirsImagingFilterInput],
-        etms:    Map[Observation.Id, NonEmptyList[(GnirsFilter, ExposureTimeModeId)]],
+        etms:    Map[Observation.Id, NonEmptyList[(GnirsImagingFilterInput, ExposureTimeModeId)]],
         version: ObservingModeRowVersion
       ): F[Unit] =
-        val coaddsFor: Map[GnirsFilter, PosInt] =
-          input.toList.map(f => f.filter -> f.coadds.getOrElse(GnirsImagingInput.DefaultCoadds)).toMap
         NonEmptyList
           .fromList:
             etms.toList.flatMap: (oid, fs) =>
               fs.toList.map: (filter, eid) =>
-                (oid, filter, coaddsFor.getOrElse(filter, GnirsImagingInput.DefaultCoadds), eid)
+                (oid, filter, eid)
           .traverse_ : rs =>
             session.exec(Statements.insertFilters(rs, version))
 
@@ -186,19 +188,19 @@ object GnirsImagingService:
               r   <- ResultT(services.exposureTimeModeService.resolve(
                        "GNIRS Imaging",
                        acqEtm(input),
-                       input.filters.map(f => (f.filter, f.exposureTimeMode)),
+                       input.filters.map(f => (f, f.exposureTimeMode)),
                        reqEtm,
                        which,
                        gnirs.derivedAcquisitionExposureTimeMode(acqType(input), _)
-                     ))
+                     )).map(forResolvedExposureTimeModes)
 
               ids <- ResultT.liftF(services.exposureTimeModeService.insertResolvedAcquisitionAndScience(r, acquisitionIsExplicit = acqEtm(input).isDefined))
               ini  = stripAcquisition(ids)
-              _   <- ResultT.liftF(insertFilters(input.filters, ini, ObservingModeRowVersion.Initial))
+              _   <- ResultT.liftF(insertFilters(ini, ObservingModeRowVersion.Initial))
 
               // Insert the science filters
               cur <- ResultT.liftF(services.exposureTimeModeService.insertResolvedScienceOnly(stripAcquisition(r)))
-              _   <- ResultT.liftF(insertFilters(input.filters, cur, ObservingModeRowVersion.Current))
+              _   <- ResultT.liftF(insertFilters(cur, ObservingModeRowVersion.Current))
 
               // Insert the offset generators
               _   <- ResultT.liftF(services.telescopeConfigGeneratorService.insert(oids, offsets, OffsetPurpose.Object))
@@ -238,9 +240,9 @@ object GnirsImagingService:
               for
                 _   <- ResultT.liftF(session.exec(ImagingStatements.deleteCurrentScienceFiltersAndEtms(GnirsImagingService.FilterTableName, oids)))
                 // Insert the science filters (current / mutable version)
-                r   <- ResultT(services.exposureTimeModeService.resolve("GNIRS Imaging", none, fs.map(f => (f.filter, f.exposureTimeMode)), none, which))
+                r   <- ResultT(services.exposureTimeModeService.resolve("GNIRS Imaging", none, fs.map(f => (f, f.exposureTimeMode)), none, which)).map(forResolvedExposureTimeModes)
                 cur <- ResultT.liftF(services.exposureTimeModeService.insertResolvedScienceOnly(stripAcquisition(r)))
-                _   <- ResultT.liftF(insertFilters(fs, cur, ObservingModeRowVersion.Current))
+                _   <- ResultT.liftF(insertFilters(cur, ObservingModeRowVersion.Current))
               yield ()
 
           // Absent leaves the acquisition ETM alone, an explicit mode replaces it, and
@@ -308,7 +310,6 @@ object GnirsImagingService:
     // GNIRS imaging properties including overrides
     case class ModeFields(
       camera:            GnirsCamera,
-      explicitReadMode:  Option[GnirsReadMode],
       defaultWellDepth:  GnirsWellDepth,
       explicitWellDepth: Option[GnirsWellDepth],
       acquisition:       AcquisitionConfig
@@ -337,7 +338,6 @@ object GnirsImagingService:
 
     val modeFields: Decoder[ModeFields] =
       (gnirs_camera         *:
-       gnirs_read_mode.opt  *:
        gnirs_well_depth     *:
        gnirs_well_depth.opt *:
        acquisition
@@ -351,10 +351,11 @@ object GnirsImagingService:
       (gnirs_filter                                *: // c_filter
        exposure_time_mode                          *: // the filter's science ETM
        int4_pos                                    *: // c_coadds
+       gnirs_read_mode.opt                         *: // c_read_mode
        GmosImagingService.Statements.variant_fields *:
        modeFields
-      ).map: (filter, etm, coadds, variantFields, mode) =>
-        (Filter(filter, etm, coadds), variantFields, mode)
+      ).map: (filter, etm, coadds, readMode, variantFields, mode) =>
+        (Filter(filter, etm, coadds, readMode), variantFields, mode)
 
     def select(
       oids: NonEmptyList[Observation.Id]
@@ -369,9 +370,9 @@ object GnirsImagingService:
           sci.c_exposure_time,
           sci.c_exposure_count,
           f.c_coadds,
+          f.c_read_mode,
           #${ImagingStatements.variantColumns("v.")},
           v.c_camera,
-          v.c_read_mode,
           v.c_well_depth_default,
           v.c_well_depth,
           v.c_acq_type,
@@ -409,7 +410,6 @@ object GnirsImagingService:
             $observation_id,
             (SELECT c_program_id FROM t_observation WHERE c_observation_id = $observation_id),
             $gnirs_camera,
-            ${gnirs_read_mode.opt},
             ${gnirs_well_depth.opt},
             ${gnirs_acquisition_type.opt},
             $int4,
@@ -428,7 +428,6 @@ object GnirsImagingService:
             oid,
             oid,
             input.camera,
-            input.explicitReadMode,
             input.explicitWellDepth,
             input.acquisition.flatMap(_.explicitAcqType.toOption),
             input.acquisition.flatMap(_.coadds).getOrElse(GnirsImagingInput.DefaultCoadds).value,
@@ -450,7 +449,6 @@ object GnirsImagingService:
           c_observation_id,
           c_program_id,
           c_camera,
-          c_read_mode,
           c_well_depth,
           c_acq_type,
           c_acq_coadds,
@@ -463,11 +461,11 @@ object GnirsImagingService:
 
     /**
      * Inserts the filter rows for one row version.  Unlike the other imaging
-     * modes, GNIRS carries coadds per filter, so this doesn't use the shared
-     * `ImagingStatements.insertFilters`.
+     * modes, GNIRS carries coadds and a read mode per filter, so this doesn't
+     * use the shared `ImagingStatements.insertFilters`.
      */
     def insertFilters(
-      rows:    NonEmptyList[(Observation.Id, GnirsFilter, PosInt, ExposureTimeModeId)],
+      rows:    NonEmptyList[(Observation.Id, GnirsImagingFilterInput, ExposureTimeModeId)],
       version: ObservingModeRowVersion
     ): AppliedFragment =
       val insertInto: AppliedFragment =
@@ -477,21 +475,22 @@ object GnirsImagingService:
             c_filter,
             c_version,
             c_coadds,
+            c_read_mode,
             c_exposure_time_mode_id
           ) VALUES
         """
 
       val values =
-        rows.map: (oid, filter, coadds, eid) =>
-          sql"($observation_id, $gnirs_filter, $observing_mode_row_version, $int4_pos, $exposure_time_mode_id)"(
-            oid, filter, version, coadds, eid
+        rows.map: (oid, f, eid) =>
+          sql"($observation_id, $gnirs_filter, $observing_mode_row_version, $int4_pos, ${gnirs_read_mode.opt}, $exposure_time_mode_id)"(
+            oid, f.filter, version, f.coadds.getOrElse(GnirsImagingInput.DefaultCoadds), f.explicitReadMode, eid
           )
 
       insertInto |+| values.intercalate(void", ")
 
     /**
      * Copies the filter rows to a cloned observation, remapping each to its
-     * cloned exposure time mode row.  Carries the coadds that the shared
+     * cloned exposure time mode row.  Carries the coadds and read mode that the shared
      * `ImagingStatements.cloneFiltersAndEtms` doesn't know about.
      */
     def cloneFiltersAndEtms(
@@ -516,6 +515,7 @@ object GnirsImagingService:
           c_filter,
           c_version,
           c_coadds,
+          c_read_mode,
           c_role
         )
         SELECT
@@ -524,6 +524,7 @@ object GnirsImagingService:
           f.c_filter,
           f.c_version,
           f.c_coadds,
+          f.c_read_mode,
           f.c_role
         FROM t_gnirs_imaging_filter f
         JOIN etm_map e ON f.c_exposure_time_mode_id = e.old_exposure_time_mode_id
@@ -543,7 +544,6 @@ object GnirsImagingService:
       input: GnirsImagingInput.Edit
     ): List[AppliedFragment] =
       val upCamera    = sql"c_camera     = $gnirs_camera"
-      val upReadMode  = sql"c_read_mode  = ${gnirs_read_mode.opt}"
       val upWellDepth = sql"c_well_depth = ${gnirs_well_depth.opt}"
 
       // Acquisition inline (non-ETM) column updates
@@ -576,7 +576,6 @@ object GnirsImagingService:
 
       List(
         input.camera.map(upCamera),
-        input.explicitReadMode.toOptionOption.map(upReadMode),
         input.explicitWellDepth.toOptionOption.map(upWellDepth)
       ).flatten ++ acqUpdates
 
@@ -589,7 +588,6 @@ object GnirsImagingService:
           c_observation_id,
           c_program_id,
           c_camera,
-          c_read_mode,
           c_well_depth,
           c_acq_type,
           c_acq_coadds,
@@ -602,7 +600,6 @@ object GnirsImagingService:
           $observation_id,
           (SELECT c_program_id FROM t_observation WHERE c_observation_id = $observation_id),
           c_camera,
-          c_read_mode,
           c_well_depth,
           c_acq_type,
           c_acq_coadds,

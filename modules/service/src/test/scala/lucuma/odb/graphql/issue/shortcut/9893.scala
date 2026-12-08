@@ -238,12 +238,8 @@ class ShortCut_9893 extends OdbSuite {
           }
           flamingos2Imaging {
             variant { $variantFields }
-            filters { filter $exposureTimeModeFields }
-            initialFilters { filter $exposureTimeModeFields }
-            explicitReadMode
-            defaultReadMode
-            explicitReads
-            defaultReads
+            filters { filter $exposureTimeModeFields explicitReadMode explicitReads }
+            initialFilters { filter $exposureTimeModeFields explicitReadMode explicitReads }
             decker
             explicitDecker
             defaultDecker
@@ -253,10 +249,9 @@ class ShortCut_9893 extends OdbSuite {
           }
           gnirsImaging {
             variant { $variantFields }
-            filters { filter $exposureTimeModeFields coadds }
-            initialFilters { filter $exposureTimeModeFields coadds }
+            filters { filter $exposureTimeModeFields coadds explicitReadMode }
+            initialFilters { filter $exposureTimeModeFields coadds explicitReadMode }
             camera
-            explicitReadMode
             wellDepth
             explicitWellDepth
             defaultWellDepth
@@ -303,11 +298,13 @@ class ShortCut_9893 extends OdbSuite {
               centralWavelength { nanometers }
               $exposureTimeModeFields
               coadds
+              explicitReadMode
             }
             initialCentralWavelengths {
               centralWavelength { nanometers }
               $exposureTimeModeFields
               coadds
+              explicitReadMode
             }
             camera
             initialCamera
@@ -331,7 +328,6 @@ class ShortCut_9893 extends OdbSuite {
             decker
             explicitDecker
             defaultDecker
-            explicitReadMode
             wellDepth
             explicitWellDepth
             defaultWellDepth
