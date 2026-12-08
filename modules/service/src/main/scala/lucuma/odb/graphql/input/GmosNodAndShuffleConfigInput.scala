@@ -34,9 +34,16 @@ final case class GmosNodAndShuffleConfigInput(
 
 object GmosNodAndShuffleConfigInput:
 
-  private def positive(time: TimeSpan): Result[TimeSpan] =
-    if time > TimeSpan.Zero then Result.success(time)
-    else Matcher.validationFailure("The nod & shuffle time per position must be positive.")
+  private val MicrosecondsPerSecond: Long = 1_000_000L
+
+  // GMOS exposes for whole seconds only: its detector controller rounds a
+  // fraction down.
+  private def wholeSeconds(time: TimeSpan): Result[TimeSpan] =
+    if time <= TimeSpan.Zero then
+      Matcher.validationFailure("The nod & shuffle time per position must be positive.")
+    else if time.toMicroseconds % MicrosecondsPerSecond =!= 0L then
+      Matcher.validationFailure("The nod & shuffle time per position must be a whole number of seconds.")
+    else Result.success(time)
 
   val Binding: Matcher[GmosNodAndShuffleConfigInput] =
     ObjectFieldsBinding.rmap:
@@ -53,6 +60,6 @@ object GmosNodAndShuffleConfigInput:
           rTelescopeConfigB,
           rUseElectronicOffsetting.map(_.map(UseElectronicOffsetting(_))),
           rShuffleOffset,
-          rTimePerPosition.flatMap(_.traverse(positive)),
+          rTimePerPosition.flatMap(_.traverse(wholeSeconds)),
           rShuffleCycles
         ).parMapN(apply)

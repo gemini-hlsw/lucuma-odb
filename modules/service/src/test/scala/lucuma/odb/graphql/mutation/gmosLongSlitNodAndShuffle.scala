@@ -220,6 +220,12 @@ class gmosLongSlitNodAndShuffle extends OdbSuite:
       r   <- set(oid, North, "{ explicitTimePerPosition: { seconds: 0 } }").attempt
     yield assert(r.left.toOption.exists(_.getMessage.contains("time per position must be positive")), r.toString)
 
+  test("the time per position must be a whole number of seconds"):
+    for
+      oid <- setupNorth
+      r   <- set(oid, North, "{ explicitTimePerPosition: { milliseconds: 60500 } }").attempt
+    yield assert(r.left.toOption.exists(_.getMessage.contains("whole number of seconds")), r.toString)
+
   test("turned off with null"):
     for
       oid <- setupNorth

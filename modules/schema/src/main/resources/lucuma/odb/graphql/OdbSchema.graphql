@@ -2375,7 +2375,8 @@ input GmosNodAndShuffleConfigInput {
   explicitShuffleOffset: PosInt
 
   """
-  Exposure at each nod position of each cycle, which must be positive.
+  Exposure at each nod position of each cycle, which must be a positive whole
+  number of seconds.
   """
   explicitTimePerPosition: TimeSpanInput
 
