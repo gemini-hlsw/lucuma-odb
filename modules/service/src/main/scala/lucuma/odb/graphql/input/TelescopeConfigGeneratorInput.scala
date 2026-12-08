@@ -28,7 +28,6 @@ sealed trait TelescopeConfigGeneratorInput:
   def _shape:         FixedGridShape = FixedGridShape.ThreeByThree
   def _stepP:         Angle          = Angle.Angle0
   def _stepQ:         Angle          = Angle.Angle0
-  def _includeCenter: Boolean        = false
 
 object TelescopeConfigGeneratorInput:
 
@@ -121,20 +120,18 @@ object TelescopeConfigGeneratorInput:
         UniformInput(a, b)
 
   case class FixedGridInput(
-    shape:         FixedGridShape,
-    stepP:         Angle,
-    stepQ:         Angle,
-    center:        Option[Offset],
-    includeCenter: Option[Boolean]
+    shape:  FixedGridShape,
+    stepP:  Angle,
+    stepQ:  Angle,
+    center: Option[Offset]
   ) extends TelescopeConfigGeneratorInput:
     override def generatorType: TelescopeConfigGeneratorType =
       TelescopeConfigGeneratorType.FixedGrid
 
-    override def _shape: FixedGridShape  = shape
-    override def _stepP: Angle           = stepP
-    override def _stepQ: Angle           = stepQ
-    override def _center: Offset         = center.getOrElse(Offset.Zero)
-    override def _includeCenter: Boolean = includeCenter.getOrElse(false)
+    override def _shape: FixedGridShape = shape
+    override def _stepP: Angle          = stepP
+    override def _stepQ: Angle          = stepQ
+    override def _center: Offset        = center.getOrElse(Offset.Zero)
 
   private val FixedGridShapeBinding: Matcher[FixedGridShape] =
     enumeratedBinding[FixedGridShape]
@@ -150,9 +147,8 @@ object TelescopeConfigGeneratorInput:
         FixedGridShapeBinding("shape", rShape),
         AngleInput.Binding("stepP", rStepP),
         AngleInput.Binding("stepQ", rStepQ),
-        OffsetInput.Binding.Option("center", rCenter),
-        BooleanBinding.Option("includeCenter", rIncludeCenter)
-      ) => (rShape, positiveStep("stepP", rStepP), positiveStep("stepQ", rStepQ), rCenter, rIncludeCenter).parMapN:
+        OffsetInput.Binding.Option("center", rCenter)
+      ) => (rShape, positiveStep("stepP", rStepP), positiveStep("stepQ", rStepQ), rCenter).parMapN:
         FixedGridInput.apply
 
   val Binding: Matcher[TelescopeConfigGeneratorInput] =

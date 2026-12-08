@@ -66,8 +66,7 @@ trait ArbTelescopeConfigGeneratorInput:
         sp <- step
         sq <- step
         c  <- arbitrary[Option[Offset]]
-        ic <- arbitrary[Option[Boolean]]
-      yield TelescopeConfigGeneratorInput.FixedGridInput(sh, sp, sq, c, ic)
+      yield TelescopeConfigGeneratorInput.FixedGridInput(sh, sp, sq, c)
 
   given Arbitrary[TelescopeConfigGeneratorInput] =
     Arbitrary:

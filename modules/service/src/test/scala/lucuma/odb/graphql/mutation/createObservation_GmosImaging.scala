@@ -1161,7 +1161,6 @@ class createObservation_GmosImaging extends OdbSuite:
                     p { arcseconds }
                     q { arcseconds }
                   }
-                  includeCenter
                 }
               }
               skyOffsets {
@@ -1174,7 +1173,6 @@ class createObservation_GmosImaging extends OdbSuite:
                     p { arcseconds }
                     q { arcseconds }
                   }
-                  includeCenter
                 }
               }
             }
@@ -1214,7 +1212,7 @@ class createObservation_GmosImaging extends OdbSuite:
               pid,
               tid,
               "{ shape: THREE_BY_THREE, stepP: { arcseconds: 15.0 }, stepQ: { arcseconds: 10.0 } }",
-              "{ shape: TWO_BY_TWO, stepP: { arcseconds: 30.0 }, stepQ: { arcseconds: 30.0 }, center: { p: { arcseconds: 270.0 }, q: { arcseconds: 270.0 } }, includeCenter: true }"
+              "{ shape: TWO_BY_TWO_CENTER, stepP: { arcseconds: 30.0 }, stepQ: { arcseconds: 30.0 }, center: { p: { arcseconds: 270.0 }, q: { arcseconds: 270.0 } } }"
             )}) {
               observation { $fixedGridSelection }
             }
@@ -1231,20 +1229,18 @@ class createObservation_GmosImaging extends OdbSuite:
                     "center": {
                       "p": { "arcseconds": 0 },
                       "q": { "arcseconds": 0 }
-                    },
-                    "includeCenter": false
+                    }
                   }
                 """,
                 json"""
                   {
-                    "shape": "TWO_BY_TWO",
+                    "shape": "TWO_BY_TWO_CENTER",
                     "stepP": { "arcseconds": 30 },
                     "stepQ": { "arcseconds": 30 },
                     "center": {
                       "p": { "arcseconds": 270 },
                       "q": { "arcseconds": 270 }
-                    },
-                    "includeCenter": true
+                    }
                   }
                 """
               )}
