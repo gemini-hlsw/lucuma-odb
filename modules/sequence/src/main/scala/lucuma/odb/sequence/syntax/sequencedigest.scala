@@ -25,7 +25,7 @@ trait ToSequenceDigestOps:
     nodAndShuffle
       .filter(_ => GmosNodAndShuffle.appliesTo(step.stepConfig, step.observeClass))
       .fold(List(step.telescopeConfig)): ns =>
-        List(ns.posA, ns.posB).map(TelescopeConfig.offset.modify(_ + step.telescopeConfig.offset))
+        List(ns.telescopeConfigA, ns.telescopeConfigB).map(TelescopeConfig.offset.modify(_ + step.telescopeConfig.offset))
 
   extension (self: SequenceDigest)
 
