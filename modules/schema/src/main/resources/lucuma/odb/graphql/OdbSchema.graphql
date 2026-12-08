@@ -2386,36 +2386,6 @@ input GmosNodAndShuffleConfigInput {
 }
 
 """
-Creation input parameters for GMOS nod and shuffle
-"""
-input GmosNodAndShuffleInput {
-  """
-  Offset position A
-  """
-  posA: OffsetInput!
-
-  """
-  Offset position B
-  """
-  posB: OffsetInput!
-
-  """
-  Whether to use electronic offsetting
-  """
-  useElectronicOffsetting: Boolean!
-
-  """
-  Shuffle offset
-  """
-  shuffleOffset: PosInt!
-
-  """
-  Shuffle cycles
-  """
-  shuffleCycles: PosInt!
-}
-
-"""
 GmosNorth atom, a collection of steps that should be executed in their entirety
 """
 type GmosNorthAtom {
@@ -2826,31 +2796,6 @@ type GmosNorthStatic {
   shuffle.
   """
   nodAndShuffle: GmosNodAndShuffle
-}
-
-"""
-GMOS North static configuration input parameters
-"""
-input GmosNorthStaticInput {
-  """
-  GMOS North Stage Mode (default to FOLLOW_XY)
-  """
-  stageMode: GmosNorthStageMode
-
-  """
-  GMOS North Detector option (defaults to HAMAMATSU)
-  """
-  detector: GmosNorthDetector
-
-  """
-  Whether this is a MOS pre-imaging observation (defaults to IS_NOT_MOS_PRE_IMAGING)
-  """
-  mosPreImaging: MosPreImaging
-
-  """
-  GMOS Nod And Shuffle configuration.  Warning: Currently not used or stored.
-  """
-  nodAndShuffle: GmosNodAndShuffleInput
 }
 
 """
@@ -3772,31 +3717,6 @@ type GmosSouthStatic {
 }
 
 """
-GMOS South static configuration input parameters
-"""
-input GmosSouthStaticInput {
-  """
-  GMOS South Stage Mode (defaults to FOLLOW_XYZ)
-  """
-  stageMode: GmosSouthStageMode
-
-  """
-  GMOS South Detector option (defaults to HAMAMATSU)
-  """
-  detector: GmosSouthDetector
-
-  """
-  Whether this is a MOS pre-imaging observation (defaults to IS_NOT_MOS_PRE_IMAGING)
-  """
-  mosPreImaging: MosPreImaging
-
-  """
-  GMOS Nod And Shuffle configuration.  Warning: currently not used or stored.
-  """
-  nodAndShuffle: GmosNodAndShuffleInput
-}
-
-"""
 GmosSouth step with potential breakpoint
 """
 type GmosSouthStep {
@@ -4256,16 +4176,6 @@ type Mutation {
   ): RecordDatasetResult!
 
   """
-  Record a new Flamingos 2 visit
-  """
-  recordFlamingos2Visit(
-    """
-    Visit creation parameters
-    """
-    input: RecordFlamingos2VisitInput!
-  ): RecordFlamingos2VisitResult! @deprecated(reason: "Use `recordVisit` instead.")
-
-  """
   Replaces the remaining steps in an execution sequence with the provided
   sequence.  Previously executed (or even partially executed) steps are not
   deleted.  Fails while a step of the sequence is executing, unless
@@ -4276,16 +4186,6 @@ type Mutation {
   ): ReplaceFlamingos2SequenceResult!
 
   """
-  Record a new GMOS North visit
-  """
-  recordGmosNorthVisit(
-    """
-    Visit creation parameters
-    """
-    input: RecordGmosNorthVisitInput!
-  ): RecordGmosNorthVisitResult! @deprecated(reason: "Use `recordVisit` instead.")
-
-  """
   Replaces the remaining steps in an execution sequence with the provided
   sequence.  Previously executed (or even partially executed) steps are not
   deleted.  Fails while a step of the sequence is executing, unless
@@ -4294,26 +4194,6 @@ type Mutation {
   replaceGmosNorthSequence(
     input: ReplaceGmosNorthSequenceInput!
   ): ReplaceGmosNorthSequenceResult!
-
-  """
-  Record a new GMOS South visit
-  """
-  recordGmosSouthVisit(
-    """
-    Visit creation parameters
-    """
-    input: RecordGmosSouthVisitInput!
-  ): RecordGmosSouthVisitResult! @deprecated(reason: "Use `recordVisit` instead.")
-
-  """
-  Record a new IGRINS-2 visit
-  """
-  recordIgrins2Visit(
-    """
-    Visit creation parameters
-    """
-    input: RecordIgrins2VisitInput!
-  ): RecordIgrins2VisitResult! @deprecated(reason: "Use `recordVisit` instead.")
 
   """
   Record a new visit.
@@ -6330,70 +6210,6 @@ input RecordVisitInput {
 The result of recording a new Visit.
 """
 type RecordVisitResult {
-  visit: Visit!
-}
-
-"""
-Input parameters for creating a new GmosNorthVisit
-"""
-input RecordGmosNorthVisitInput {
-  observationId: ObservationId!
-  gmosNorth: GmosNorthStaticInput!
-
-  """
-  Time the visit was created, if the client wishes to supply it.  When omitted,
-  the time the visit is recorded by the ODB is used instead.  A supplied time
-  outside the acceptable range is rejected.
-  """
-  time: Timestamp
-
-  """
-  Idempotency key, if any.  The IdempotencyKey may be provided by clients when
-  the visit is created and is used to enable problem-free retry in the case of
-  failure.
-  """
-  idempotencyKey: IdempotencyKey
-}
-
-"""
-The result of recording a GmosNorth visit.
-"""
-type RecordGmosNorthVisitResult {
-  """
-  The newly added visit record itself.
-  """
-  visit: Visit!
-}
-
-"""
-Input parameters for creating a new GmosSouthVisit
-"""
-input RecordGmosSouthVisitInput {
-  observationId: ObservationId!
-  gmosSouth: GmosSouthStaticInput!
-
-  """
-  Time the visit was created, if the client wishes to supply it.  When omitted,
-  the time the visit is recorded by the ODB is used instead.  A supplied time
-  outside the acceptable range is rejected.
-  """
-  time: Timestamp
-
-  """
-  Idempotency key, if any.  The IdempotencyKey may be provided by clients when
-  the visit is created and is used to enable problem-free retry in the case of
-  failure.
-  """
-  idempotencyKey: IdempotencyKey
-}
-
-"""
-The result of recording a GmosSouth visit.
-"""
-type RecordGmosSouthVisitResult {
-  """
-  The newly added visit record itself.
-  """
   visit: Visit!
 }
 
@@ -10738,104 +10554,6 @@ type Flamingos2Static {
   """
   useElectronicOffsetting: Boolean!
 
-}
-
-"""
-Flamingos 2 static configuration input parameters
-"""
-input Flamingos2StaticInput {
-
-  """
-  Whether this is a MOS pre-imaging observation (defaults to IS_NOT_MOS_PRE_IMAGING)
-  """
-  mosPreImaging: MosPreImaging
-
-  """
-  Whether to use electronic offsetting (defaults to false)
-  """
-  useElectronicOffsetting: Boolean
-
-}
-
-"""
-Input parameters for creating a new Flamingos 2 Visit
-"""
-input RecordFlamingos2VisitInput {
-  observationId: ObservationId!
-  flamingos2:    Flamingos2StaticInput!
-
-  """
-  Time the visit was created, if the client wishes to supply it.  When omitted,
-  the time the visit is recorded by the ODB is used instead.  A supplied time
-  outside the acceptable range is rejected.
-  """
-  time: Timestamp
-
-  """
-  Idempotency key, if any.  The IdempotencyKey may be provided by clients when
-  the visit is created and is used to enable problem-free retry in the case of
-  failure.
-  """
-  idempotencyKey: IdempotencyKey
-}
-
-"""
-Result for recordFlamingos2Visit mutation.
-"""
-type RecordFlamingos2VisitResult {
-  """
-  The newly added visit record itself.
-  """
-  visit: Visit!
-}
-
-"""
-IGRINS-2 static configuration input parameters
-"""
-input Igrins2StaticInput {
-
-  """
-  Whether to save SVC images (defaults to false)
-  """
-  saveSVCImages: Boolean
-
-  """
-  Offset mode (defaults to NOD_ALONG_SLIT)
-  """
-  offsetMode: SlitOffsetMode
-
-}
-
-"""
-Input parameters for creating a new IGRINS-2 Visit
-"""
-input RecordIgrins2VisitInput {
-  observationId: ObservationId!
-  igrins2:       Igrins2StaticInput!
-
-  """
-  Time the visit was created, if the client wishes to supply it.  When omitted,
-  the time the visit is recorded by the ODB is used instead.  A supplied time
-  outside the acceptable range is rejected.
-  """
-  time: Timestamp
-
-  """
-  Idempotency key, if any.  The IdempotencyKey may be provided by clients when
-  the visit is created and is used to enable problem-free retry in the case of
-  failure.
-  """
-  idempotencyKey: IdempotencyKey
-}
-
-"""
-Result for recordIgrins2Visit mutation.
-"""
-type RecordIgrins2VisitResult {
-  """
-  The newly added visit record itself.
-  """
-  visit: Visit!
 }
 
 """
