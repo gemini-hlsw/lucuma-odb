@@ -146,7 +146,7 @@ class createUserInvitation extends OdbSuite:
             """.asRight
           )
 
-  List(ProgramUserRole.Coi, ProgramUserRole.CoiRO, ProgramUserRole.External).foreach: pur =>
+  List(ProgramUserRole.CoiRO, ProgramUserRole.External).foreach: pur =>
     test(s"coi can invite a ${pur.toString.toLowerCase} (metadata)"):
       val pidrid = for
         pid  <- createProgramAs(pi)
@@ -209,17 +209,34 @@ class createUserInvitation extends OdbSuite:
             """.asRight
         )
 
-  List(ProgramUserRole.Coi, ProgramUserRole.CoiRO, ProgramUserRole.External).foreach: pur =>
-    test(s"readonly coi cannot invite a ${pur.toString.toLowerCase}"):
-      val mid = for
+  def invitee(role: ProgramUserRole): String =
+    role match
+      case ProgramUserRole.Coi   => "a co-investigator"
+      case ProgramUserRole.CoiRO => "a read-only co-investigator"
+      case _                     => "an external user"
+
+  // Who, among the program's own users, may invite into each kind of program
+  // user. The PI may invite anyone, a CoI only a read-only CoI or an external
+  // user, and a read-only CoI or an external user nobody. This matches the
+  // rule for linking a user directly (see linkUser).
+  val inviteRules: List[(ProgramUserRole, ProgramUserRole, Boolean)] =
+    for
+      issuer  <- List(ProgramUserRole.Coi, ProgramUserRole.CoiRO, ProgramUserRole.External)
+      target  <- List(ProgramUserRole.Coi, ProgramUserRole.CoiRO, ProgramUserRole.External)
+    yield (issuer, target, issuer === ProgramUserRole.Coi && target =!= ProgramUserRole.Coi)
+
+  inviteRules.foreach: (issuer, target, allowed) =>
+    val verb = if allowed then "can" else "cannot"
+    test(s"${issuer.toString.toLowerCase} $verb invite a ${target.toString.toLowerCase}"):
+      val setup = for
         pid  <- createProgramAs(pi)
         _    <- createProgramAs(pi2) // this creates pi2
-        rid2 <- addProgramUserAs(pi, pid, ProgramUserRole.CoiRO)
+        rid2 <- addProgramUserAs(pi, pid, issuer)
         _    <- linkUserAs(pi, rid2, pi2.id)
-        rid3 <- addProgramUserAs(pi, pid, pur)  // add as PI, try to invite as CoiRO below
+        rid3 <- addProgramUserAs(pi, pid, target)
       yield rid3
 
-      mid.flatMap: mid =>
+      setup.flatMap: mid =>
         expect(
           user = pi2,
           query = s"""
@@ -236,9 +253,17 @@ class createUserInvitation extends OdbSuite:
             }
           }
           """,
-          expected = List(
-            "Specified program does not exist, or user is not the PI or COI."
-          ).asLeft
+          expected =
+            if allowed then
+              json"""
+                {
+                  "createUserInvitation" : {
+                    "invitation" : { "status" : ${InvitationStatus.Pending} }
+                  }
+                }
+              """.asRight
+            else
+              List(s"Specified program does not exist, or user may not invite ${invitee(target)}.").asLeft
         )
 
   test("invite support (metadata)"):
@@ -325,7 +350,7 @@ class createUserInvitation extends OdbSuite:
           user     = pi2,
           query    = createUserInvitationQuery(mid),
           expected = List(
-            s"Specified program does not exist, or user is not the PI or COI."
+            s"Specified program does not exist, or user may not invite a co-investigator."
           ).asLeft
         )
 

@@ -32,6 +32,7 @@ import lucuma.odb.graphql.input.CreateUserInvitationInput
 import lucuma.odb.graphql.input.RedeemUserInvitationInput
 import lucuma.odb.graphql.input.RevokeUserInvitationInput
 import lucuma.odb.util.Codecs.*
+import skunk.AppliedFragment
 import skunk.Query
 import skunk.SqlState
 import skunk.Transaction
@@ -42,7 +43,11 @@ import Services.Syntax.*
 
 trait UserInvitationService[F[_]]:
 
-  /** Create an invitation to join a program in a specified role. This current user must be the program's PI. */
+  /**
+   * Create an invitation to join a program in a specified role. A science user
+   * must be the program's PI to invite a CoI, or its PI or a CoI to invite a
+   * read-only CoI or an external (data only) user.
+   */
   def createUserInvitation(input: CreateUserInvitationInput)(using Transaction[F]): F[Result[UserInvitation]]
 
   /**
@@ -113,17 +118,27 @@ object UserInvitationService:
 
       @annotation.nowarn("msg=unused implicit parameter")
       def createInvitationAsPi(
-        input: CreateUserInvitationInput,
-        pid:   Program.Id
+        input:      CreateUserInvitationInput,
+        pid:        Program.Id,
+        targetRole: ProgramUserRole
       )(using Transaction[F]): F[Result[UserInvitation]] =
-        session
-          .prepareR(Statements.createInvitationAsPi)
-          .use: pq =>
-            pq.option(user, pid, input)
-              .map(Result.fromOption(_, OdbError.InvalidProgram(pid, "Specified program does not exist, or user is not the PI or COI.".some).asProblem))
-              .recoverWith:
-                case SqlState.UniqueViolation(ex) =>
-                  OdbError.UpdateFailed(s"There is already a pending invitation for program user '${input.programUserId}'.".some).asFailureF
+        val invitee = targetRole match
+          case ProgramUserRole.Coi   => "a co-investigator"
+          case ProgramUserRole.CoiRO => "a read-only co-investigator"
+          case _                     => "an external user"
+
+        ProgramUserService.Statements
+          .accessCheck("invite", targetRole, pid, user)
+          .map(Statements.createInvitationAsPi(user, pid, input, _))
+          .flatTraverse: af =>
+            session
+              .prepareR(af.fragment.query(user_invitation))
+              .use: pq =>
+                pq.option(af.argument)
+                  .map(Result.fromOption(_, OdbError.InvalidProgram(pid, s"Specified program does not exist, or user may not invite $invitee.".some).asProblem))
+                  .recoverWith:
+                    case SqlState.UniqueViolation(ex) =>
+                      OdbError.UpdateFailed(s"There is already a pending invitation for program user '${input.programUserId}'.".some).asFailureF
 
       @annotation.nowarn("msg=unused implicit parameter")
       def createInvitationAsSuperUser(
@@ -158,12 +173,15 @@ object UserInvitationService:
           case StandardRole.Ngo(_, p) =>
             OdbError.NotAuthorized(user.id, "NGO users can't create invitations.".some).asFailureF
 
-          // Science users can only create CoI or Observer invitations, and only if they're the PI
+          // Science users can only create CoI, read-only CoI and external
+          // invitations, following the same rule as linking a user directly:
+          // only the PI may invite a CoI, while the PI or a CoI may invite a
+          // read-only CoI or an external user.
           case StandardRole.Pi(_)     =>
             targetRole match
               case ProgramUserRole.Coi      |
                    ProgramUserRole.CoiRO    |
-                   ProgramUserRole.External => createInvitationAsPi(input, targetPid)
+                   ProgramUserRole.External => createInvitationAsPi(input, targetPid, targetRole)
               case _                        => OdbError.NotAuthorized(user.id, "Science users can only create co-investigator and external (data only) invitations.".some).asFailureF
 
       def createUserInvitation(input: CreateUserInvitationInput)(using Transaction[F]): F[Result[UserInvitation]] =
@@ -310,7 +328,17 @@ object UserInvitationService:
         .query(user_invitation)
         .contramap((u, pid, input) => (input.programUserId, u.id, pid, input.recipientEmail, pid))
 
-    val createInvitationAsPi: Query[(User, Program.Id, CreateUserInvitationInput), UserInvitation] =
+    /**
+     * Inserts the invitation provided the issuer passes `accessCheck`, the
+     * same check that `ProgramUserService` applies when linking a user to the
+     * program user directly.
+     */
+    def createInvitationAsPi(
+      user:        User,
+      pid:         Program.Id,
+      input:       CreateUserInvitationInput,
+      accessCheck: Option[AppliedFragment]
+    ): AppliedFragment =
       sql"""
         select insert_invitation(
           $program_user_id,
@@ -320,16 +348,8 @@ object UserInvitationService:
           null
         ) from t_program
         where c_program_id = $program_id
-        and EXISTS (
-          SELECT 1
-          FROM t_program_user u
-          WHERE u.c_program_id = $program_id
-          AND   u.c_user_id    = $user_id
-          AND   (u.c_role = 'pi' OR u.c_role = 'coi')
-        )
-      """
-        .query(user_invitation)
-        .contramap((u, pid, input) => (input.programUserId, u.id, pid, input.recipientEmail, pid, pid, u.id))
+      """(input.programUserId, user.id, pid, input.recipientEmail, pid) |+|
+        accessCheck.foldMap(void" and " |+| _)
 
     val redeemUserInvitation: Query[(User, InvitationStatus, UserInvitation), ProgramUser.Id] =
       sql"""
