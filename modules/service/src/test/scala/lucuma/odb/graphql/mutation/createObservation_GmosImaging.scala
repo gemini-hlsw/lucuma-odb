@@ -1388,3 +1388,49 @@ class createObservation_GmosImaging extends OdbSuite:
           }
         """.asRight
       )
+  test("an edit or a clone without a seed draws a new one"):
+    def seed(oid: Observation.Id): IO[Long] =
+      query(pi, s"""
+        query {
+          observation(observationId: "$oid") {
+            observingMode { gmosSouthImaging { variant { grouped { offsets { spiral { seed } } } } } }
+          }
+        }
+      """).map:
+        _.hcursor
+         .downFields("observation", "observingMode", "gmosSouthImaging", "variant", "grouped", "offsets", "spiral", "seed")
+         .require[Long]
+
+    for
+      pid <- createProgramAs(pi)
+      tid <- createTargetAs(pi, pid)
+      oid <- query(pi, s"""
+               mutation {
+                 createObservation(input: ${spiralImagingInput(pid, tid, "{ size: { arcseconds: 14.0 } }")}) {
+                   observation { id }
+                 }
+               }
+             """).map(_.hcursor.downFields("createObservation", "observation", "id").require[Observation.Id])
+      s0  <- seed(oid)
+      _   <- query(pi, s"""
+               mutation {
+                 updateObservations(input: {
+                   SET: {
+                     observingMode: {
+                       gmosSouthImaging: {
+                         variant: { grouped: { offsets: { spiral: { size: { arcseconds: 20.0 } } } } }
+                       }
+                     }
+                   }
+                   WHERE: { id: { EQ: "$oid" } }
+                 }) {
+                   observations { id }
+                 }
+               }
+             """)
+      s1  <- seed(oid)
+      cid <- cloneObservationAs(pi, oid)
+      s2  <- seed(cid)
+    yield
+      assertNotEquals(s1, s0)
+      assertNotEquals(s2, s1)
