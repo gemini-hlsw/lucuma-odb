@@ -170,6 +170,12 @@ object TelescopeConfigGeneratorService:
 
   object Statements:
 
+    // The object generator is the first in an observation's list, sky the second.
+    private def generatorIndex(role: OffsetPurpose): Int =
+      role match
+        case OffsetPurpose.Object => 0
+        case OffsetPurpose.Sky    => 1
+
     val offset_generator: Codec[Either[Unit, TelescopeConfigGenerator]] =
       (
         telescope_config_generator_type *:
@@ -238,7 +244,7 @@ object TelescopeConfigGeneratorService:
           c_fixed_grid_step_q
         FROM t_offset_generator
         WHERE
-      """ |+| observationIdIn(oids) |+| sql" AND c_role = $offset_purpose"(role)
+      """ |+| observationIdIn(oids) |+| sql" AND c_generator_index = $int4"(generatorIndex(role))
 
     def selectEnumeratedOffsets(
       oids: NonEmptyList[Observation.Id],
@@ -250,11 +256,11 @@ object TelescopeConfigGeneratorService:
           c_offset_p,
           c_offset_q,
           c_guide_state,
-          c_role
+          $offset_purpose
         FROM t_enumerated_offset
         WHERE
-         c_role = $offset_purpose AND
-       """.apply(role) |+| observationIdIn(oids) |+| void" ORDER BY c_observation_id, c_index"
+         c_generator_index = $int4 AND
+       """.apply(role, generatorIndex(role)) |+| observationIdIn(oids) |+| void" ORDER BY c_observation_id, c_index"
 
     def insert(
       which: NonEmptyList[Observation.Id],
@@ -265,7 +271,7 @@ object TelescopeConfigGeneratorService:
         which.map: oid =>
           sql"""(
             $observation_id,
-            $offset_purpose,
+            $int4,
             $telescope_config_generator_type,
             $angle_µas,
             $angle_µas,
@@ -279,7 +285,7 @@ object TelescopeConfigGeneratorService:
             $angle_µas,
           """(
             oid,
-            role,
+            generatorIndex(role),
             ogi.generatorType,
             ogi._cornerA.p.toAngle,
             ogi._cornerA.q.toAngle,
@@ -296,7 +302,7 @@ object TelescopeConfigGeneratorService:
       void"""
         INSERT INTO t_offset_generator (
           c_observation_id,
-          c_role,
+          c_generator_index,
           c_type,
           c_uniform_corner_a_p,
           c_uniform_corner_a_q,
@@ -334,7 +340,7 @@ object TelescopeConfigGeneratorService:
           c_fixed_grid_shape          = $fixed_grid_shape,
           c_fixed_grid_step_p         = $angle_µas,
           c_fixed_grid_step_q         = $angle_µas
-        WHERE og.c_role = $offset_purpose
+        WHERE og.c_generator_index = $int4
           AND og.c_observation_id IN ${observation_id.list(which.length).values}
           AND EXISTS (
             SELECT 1
@@ -354,7 +360,7 @@ object TelescopeConfigGeneratorService:
         input._shape,
         input._stepP,
         input._stepQ,
-        role,
+        generatorIndex(role),
         which.toList,
         newVariant
       )
@@ -369,14 +375,14 @@ object TelescopeConfigGeneratorService:
           offs.zipWithIndex.map: (off, idx) =>
             sql"""(
               $observation_id,
-              $offset_purpose,
+              $int4,
               $int4,
               $angle_µas,
               $angle_µas,
               $guide_state
             )"""(
               oid,
-              role,
+              generatorIndex(role),
               idx,
               off.offset.p.toAngle,
               off.offset.q.toAngle,
@@ -386,7 +392,7 @@ object TelescopeConfigGeneratorService:
       void"""
         INSERT INTO t_enumerated_offset (
           c_observation_id,
-          c_role,
+          c_generator_index,
           c_index,
           c_offset_p,
           c_offset_q,
@@ -401,9 +407,9 @@ object TelescopeConfigGeneratorService:
       sql"""
         DELETE FROM t_offset_generator
         WHERE
-          c_role = $offset_purpose AND
+          c_generator_index = $int4 AND
           c_observation_id IN ${observation_id.list(which.length).values}
-      """.apply(role, which.toList)
+      """.apply(generatorIndex(role), which.toList)
 
     // TODO: The random generator seed, is not cloned.  Should it be?
     // If so, the cloned observation would have the same "random" offsets.
@@ -411,7 +417,7 @@ object TelescopeConfigGeneratorService:
       sql"""
         INSERT INTO t_offset_generator (
           c_observation_id,
-          c_role,
+          c_generator_index,
           c_type,
           c_uniform_corner_a_p,
           c_uniform_corner_a_q,
@@ -426,7 +432,7 @@ object TelescopeConfigGeneratorService:
         )
         SELECT
           $observation_id,
-          c_role,
+          c_generator_index,
           c_type,
           c_uniform_corner_a_p,
           c_uniform_corner_a_q,
@@ -447,7 +453,7 @@ object TelescopeConfigGeneratorService:
       sql"""
         INSERT INTO t_enumerated_offset (
           c_observation_id,
-          c_role,
+          c_generator_index,
           c_index,
           c_offset_p,
           c_offset_q,
@@ -455,7 +461,7 @@ object TelescopeConfigGeneratorService:
         )
         SELECT
           $observation_id,
-          c_role,
+          c_generator_index,
           c_index,
           c_offset_p,
           c_offset_q,
