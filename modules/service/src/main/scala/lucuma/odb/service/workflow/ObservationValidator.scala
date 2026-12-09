@@ -60,8 +60,7 @@ object ObservationValidator:
 
     val engValidator: ObservationValidator =
       StepViolationValidator.missingSmartGcal |+|
-      MosMaskValidator                        |+|
-      UnsupportedModeValidator
+      MosMaskValidator
 
     val calibrationValidator: ObservationValidator = info =>
       val own =
@@ -85,8 +84,7 @@ object ObservationValidator:
       OtherConfigErrorValidator                |+|
       PosAngleValidator                        |+|
       MosMaskValidator                         |+|
-      ConditionsProbabilityValidator           |+|
-      UnsupportedModeValidator
+      ConditionsProbabilityValidator
 
     // Checks downstream of the ITC.  The steps checked come from the sequence,
     // which is generated from the ITC result.

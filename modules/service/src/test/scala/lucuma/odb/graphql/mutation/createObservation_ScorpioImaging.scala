@@ -17,7 +17,6 @@ import lucuma.core.model.Program
 import lucuma.core.model.StandardUser
 import lucuma.core.model.User
 import lucuma.core.syntax.timespan.*
-import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.scorpio.imaging.Config
 
@@ -372,53 +371,5 @@ class createObservation_ScorpioImaging extends OdbSuite:
                  }
                }
              """.asRight
-           )
-    yield ()
-
-  test("the unsupported sequence is reported as a configuration error"):
-    for
-      p <- createProgramAs(pi)
-      t <- createTargetAs(pi, p)
-      o <- createObservationAs(pi, p, Some(ScorpioImaging), t)
-      _ <- runObscalcUpdateAs(serviceUser, p, o)
-      _ <- expect(
-             user  = pi,
-             query = s"""
-               query {
-                 observation(observationId: "$o") {
-                   workflow { value { validationErrors { code messages } } }
-                 }
-               }
-             """,
-             expected = json"""
-               {
-                 "observation": {
-                   "workflow": {
-                     "value": {
-                       "validationErrors": [
-                         {
-                           "code": "CONFIGURATION_ERROR",
-                           "messages": [ "Sequences are not supported for SCORPIO Imaging yet." ]
-                         }
-                       ]
-                     }
-                   }
-                 }
-               }
-             """.asRight
-           )
-    yield ()
-
-  test("the sequence is reported as unavailable"):
-    for
-      p <- createProgramAs(pi)
-      t <- createTargetAs(pi, p)
-      o <- createObservationAs(pi, p, Some(ScorpioImaging), t)
-      _ <- expectOdbError(
-             user     = pi,
-             query    = s"""query { executionConfig(observationId: "$o") { instrument } }""",
-             expected = {
-               case OdbError.SequenceUnavailable(`o`, Some(m)) if m.contains("Sequences are not supported for SCORPIO Imaging") => // ok
-             }
            )
     yield ()

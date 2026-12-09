@@ -195,6 +195,14 @@ sealed trait GeneratorStreaming[F[_]]:
     context: GeneratorContext
   ): F[Either[OdbError, StreamingExecutionConfig[F, ScorpioStatic, ScorpioDynamic]]]
 
+  def selectOrGenerateScorpioImaging(
+    context: GeneratorContext
+  )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, ScorpioStatic, ScorpioDynamic]]]
+
+  def generateScorpioImaging(
+    context: GeneratorContext
+  ): F[Either[OdbError, StreamingExecutionConfig[F, ScorpioStatic, ScorpioDynamic]]]
+
   def selectOrGenerateGnirsSpectroscopy(
     context: GeneratorContext
   )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GnirsStatic, GnirsDynamic]]]
@@ -511,22 +519,53 @@ object GeneratorStreaming:
         context: GeneratorContext
       ): F[Either[OdbError, StreamingExecutionConfig[F, ScorpioStatic, ScorpioDynamic]]] =
         import lucuma.odb.sequence.scorpio.longslit.LongSlit
-        import lucuma.odb.service.ScorpioSequenceService.checkDynamic
-        import lucuma.odb.service.ScorpioSequenceService.checkStatic
-
-        def supported(dynamic: ScorpioDynamic): Either[OdbError, Unit] =
-          checkStatic(LongSlit.Static).flatMap(_ => checkDynamic(dynamic))
-            .toProblems
-            .headOption
-            .map(p => GeneratorError.sequenceUnavailable(context.oid, p.message))
-            .toLeft(())
-
         (for
           cfg <- extractMode(ObservingMode.ScorpioLongSlitName, context)(_.asScorpioLongSlit)
           rol  = context.params.calibrationRole
           _   <- EitherT.cond[F](cfg.repeats.value <= Generator.SequenceAtomLimit, (), GeneratorError.sequenceTooLong(context.oid))
-          _   <- EitherT.fromEither(LongSlit.dynamicFrom(context.oid, cfg).flatMap(supported))
+          _   <- EitherT.fromEither(LongSlit.dynamicFrom(context.oid, cfg).flatMap(scorpioSupported(context, LongSlit.Static, _)))
           gen <- EitherT.fromEither(LongSlit.instantiate(context.oid, calculator.scorpioStep, context.namespace, cfg, rol))
+          res <- collapseIfNecessary(context, gen)
+        yield res).value
+
+      // Only what the ODB can store is generated.
+      private def scorpioSupported(
+        context: GeneratorContext,
+        static:  ScorpioStatic,
+        dynamic: ScorpioDynamic
+      ): Either[OdbError, Unit] =
+        import lucuma.odb.service.ScorpioSequenceService.checkDynamic
+        import lucuma.odb.service.ScorpioSequenceService.checkStatic
+        checkStatic(static).flatMap(_ => checkDynamic(dynamic))
+          .toProblems
+          .headOption
+          .map(p => GeneratorError.sequenceUnavailable(context.oid, p.message))
+          .toLeft(())
+
+      override def selectOrGenerateScorpioImaging(
+        context: GeneratorContext
+      )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, ScorpioStatic, ScorpioDynamic]]] =
+        (for
+          _   <- extractMode(ObservingMode.ScorpioImagingName, context)(_.asScorpioImaging)
+          stc <- EitherT.liftF(sequenceService.selectOrComputeScorpioStatic(context.oid))
+          res <- EitherT(selectOrGenerate(
+                   context,
+                   stc,
+                   sequenceService.selectScorpioSequence(context.oid, _, _),
+                   generateScorpioImaging(context)
+                 ))
+        yield res).value
+
+      override def generateScorpioImaging(
+        context: GeneratorContext
+      ): F[Either[OdbError, StreamingExecutionConfig[F, ScorpioStatic, ScorpioDynamic]]] =
+        import lucuma.odb.sequence.scorpio.imaging.Imaging
+        (for
+          cfg <- extractMode(ObservingMode.ScorpioImagingName, context)(_.asScorpioImaging)
+          rol  = context.params.calibrationRole
+          _   <- EitherT.cond[F](cfg.stepCount.value <= Generator.SequenceAtomLimit, (), GeneratorError.sequenceTooLong(context.oid))
+          _   <- EitherT.fromEither(Imaging.dynamicFrom(context.oid, cfg).flatMap(scorpioSupported(context, Imaging.Static, _)))
+          gen <- EitherT(Imaging.instantiate(context.oid, calculator.scorpioStep, context.namespace, cfg, rol))
           res <- collapseIfNecessary(context, gen)
         yield res).value
 
