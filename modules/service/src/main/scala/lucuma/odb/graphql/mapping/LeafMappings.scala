@@ -54,6 +54,7 @@ import lucuma.core.util.Timestamp
 import lucuma.odb.data.ArchiveDuplication
 import lucuma.odb.data.AtomExecutionState
 import lucuma.odb.data.BlindOffsetType
+import lucuma.odb.data.ScorpioFpuMaskType
 import lucuma.odb.data.DatabaseOperation
 import lucuma.odb.data.EditType
 import lucuma.odb.data.ExecutionEventType
@@ -242,6 +243,7 @@ trait LeafMappings[F[_]] extends BaseMapping[F]:
       LeafMapping[ScorpioChannelSelection](ScorpioChannelSelectionType),
       LeafMapping[ScorpioDisperser](ScorpioDisperserType),
       LeafMapping[ScorpioFpu](ScorpioFpuType),
+      LeafMapping[ScorpioFpuMaskType](ScorpioFpuMaskTypeType),
       LeafMapping[ScorpioVisReadoutMode](ScorpioVisReadoutModeType),
       LeafMapping[ScienceMode](ScienceModeType),
       LeafMapping[ScienceSubtype](ScienceSubtypeType),

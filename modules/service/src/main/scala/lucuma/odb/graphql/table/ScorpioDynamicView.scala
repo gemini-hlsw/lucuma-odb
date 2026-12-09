@@ -12,7 +12,8 @@ trait ScorpioDynamicView[F[_]] extends BaseMapping[F]:
   object ScorpioDynamicView extends TableDef("v_scorpio_dynamic"):
     val Id: ColumnRef         = col("c_step_id",    step_id)
     val Instrument: ColumnRef = col("c_instrument", instrument)
-    val Fpu: ColumnRef        = col("c_fpu",        scorpio_fpu)
+    val FpuMask: ColumnRef    = col("c_fpu_mask",   scorpio_fpu_mask_type)
+    val Fpu: ColumnRef        = col("c_fpu",        scorpio_fpu.opt)
     val Disperser: ColumnRef  = col("c_disperser",  scorpio_disperser)
 
     abstract class Channel(val name: String):
