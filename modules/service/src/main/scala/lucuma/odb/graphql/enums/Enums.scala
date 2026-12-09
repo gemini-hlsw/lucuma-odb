@@ -108,6 +108,8 @@ final class Enums(
     case OffsetDistance             extends TimeEstimate("offset_distance")
     case ScienceFold                extends TimeEstimate("science_fold")
 
+    case ScorpioImagingMaxVisit     extends TimeEstimate("scorpio_imaging_max_visit")
+    case ScorpioImagingSetup        extends TimeEstimate("scorpio_imaging_setup")
     case ScorpioLongslitMaxVisit    extends TimeEstimate("scorpio_longslit_max_visit")
     case ScorpioLongslitSetup       extends TimeEstimate("scorpio_longslit_setup")
     case ScorpioReacquisition       extends TimeEstimate("scorpio_reacquisition")

@@ -173,6 +173,15 @@ object TimeEstimateCalculatorImplementation:
         ctx.enums.TimeEstimate.Igrins2LongslitMaxVisit.time
       )
 
+    lazy val scorpioImagingSetup: SetupTimeEstimateCalculator =
+      setupCalculatorfromEstimation(
+        SetupTime(
+          ctx.enums.TimeEstimate.ScorpioImagingSetup.time,
+          ctx.enums.TimeEstimate.ScorpioReacquisition.time
+        ),
+        ctx.enums.TimeEstimate.ScorpioImagingMaxVisit.time
+      )
+
     lazy val scorpioLongSlitSetup: SetupTimeEstimateCalculator =
       setupCalculatorfromEstimation(
         SetupTime(
