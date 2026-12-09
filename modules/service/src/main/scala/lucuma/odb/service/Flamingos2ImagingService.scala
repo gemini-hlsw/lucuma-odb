@@ -175,6 +175,7 @@ object Flamingos2ImagingService:
               // Insert the offset generators
               _   <- ResultT.liftF(services.telescopeConfigGeneratorService.insert(oids, offsets, OffsetPurpose.Object))
               _   <- ResultT.liftF(services.telescopeConfigGeneratorService.insert(oids, skyOffsets, OffsetPurpose.Sky))
+              _   <- ResultT.liftF(services.telescopeConfigGeneratorService.syncSkyBracket(oids))
             yield ()
           .value
 
@@ -243,6 +244,7 @@ object Flamingos2ImagingService:
           (for
             _ <- ResultT.liftF(offsetUpdates)
             _ <- ResultT.liftF(modeUpdates)
+            _ <- ResultT.liftF(services.telescopeConfigGeneratorService.syncSkyBracket(oids))
             _ <- filterUpdates
           yield ()).value
 

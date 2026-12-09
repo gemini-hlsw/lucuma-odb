@@ -211,6 +211,8 @@ object GmosImagingService:
               _  <- ResultT.liftF:
                       services.telescopeConfigGeneratorService.insert(oids, skyOffsets, OffsetPurpose.Sky)
 
+              _  <- ResultT.liftF(services.telescopeConfigGeneratorService.syncSkyBracket(oids))
+
             yield ()
           .value
 
@@ -334,6 +336,7 @@ object GmosImagingService:
           (for
             _ <- ResultT.liftF(offsetUpdates)
             _ <- ResultT.liftF(modeUpdates)
+            _ <- ResultT.liftF(services.telescopeConfigGeneratorService.syncSkyBracket(oids))
             _ <- filterUpdates
           yield ()).value
 

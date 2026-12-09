@@ -75,6 +75,11 @@ sealed trait TelescopeConfigGeneratorService[F[_]]:
     newId:      Observation.Id
   ): F[Unit]
 
+  /** Rewrites the segments of each observation from its sky count. */
+  def syncSkyBracket(
+    oids: NonEmptyList[Observation.Id]
+  ): F[Unit]
+
 object TelescopeConfigGeneratorService:
 
   def instantiate[F[_]: Concurrent](using Services[F]): TelescopeConfigGeneratorService[F] =
@@ -166,7 +171,14 @@ object TelescopeConfigGeneratorService:
         newId:      Observation.Id
       ): F[Unit] =
         session.execute(Statements.CloneOffsetGenerator)(newId, originalId) *>
-        session.execute(Statements.CloneEnumeratedOffsets)(newId, originalId).void
+        session.execute(Statements.CloneEnumeratedOffsets)(newId, originalId) *>
+        syncSkyBracket(NonEmptyList.one(newId))
+
+      override def syncSkyBracket(
+        oids: NonEmptyList[Observation.Id]
+      ): F[Unit] =
+        val af = Statements.syncSkyBracket(oids)
+        session.prepareR(af.fragment.query(skunk.codec.text.text)).use(_.stream(af.argument, 64).compile.drain)
 
   object Statements:
 
@@ -399,6 +411,12 @@ object TelescopeConfigGeneratorService:
           c_guide_state
         ) VALUES
       """ |+| values.intercalate(void", ")
+
+    def syncSkyBracket(which: NonEmptyList[Observation.Id]): AppliedFragment =
+      sql"""
+        SELECT imaging_sync_sky_bracket(o)::text
+          FROM unnest(ARRAY[${observation_id.list(which.length)}]) AS o
+      """.apply(which.toList)
 
     def deleteOffsetGenerator(
       which: NonEmptyList[Observation.Id],
