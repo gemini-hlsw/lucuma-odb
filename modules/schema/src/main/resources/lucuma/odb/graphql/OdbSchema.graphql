@@ -5043,13 +5043,19 @@ input UniformTelescopeConfigGeneratorInput {
 }
 
 enum FixedGridShape {
+  "2×2 grid without the center."
   TWO_BY_TWO
+
+  "2×2 grid with the center observed first."
+  TWO_BY_TWO_CENTER
+
+  "3×3 grid, center first."
   THREE_BY_THREE
 }
 
 """
 A fixed 2×2 or 3×3 grid of offsets spaced by `stepP` and `stepQ` around
-`center`.  The center comes first when `includeCenter` is set, then the outer
+`center`.  The center, when the shape includes it, comes first, then the outer
 ring clockwise from the largest p and q corner.  If the integration time
 calculator prescribes more steps than grid positions the pattern repeats; if
 fewer, it is truncated.
@@ -5059,7 +5065,6 @@ type FixedGridTelescopeConfigGenerator {
   stepP: Angle!
   stepQ: Angle!
   center: Offset!
-  includeCenter: Boolean!
 }
 
 input FixedGridTelescopeConfigGeneratorInput {
@@ -5073,9 +5078,6 @@ input FixedGridTelescopeConfigGeneratorInput {
 
   "Center of the grid.  Defaults to (0, 0)."
   center: OffsetInput
-
-  "Whether the center is observed first.  Defaults to false."
-  includeCenter: Boolean
 }
 
 """

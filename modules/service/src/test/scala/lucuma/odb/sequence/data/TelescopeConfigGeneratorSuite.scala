@@ -99,7 +99,7 @@ class TelescopeConfigGeneratorSuite extends CatsEffectSuite with ScalaCheckEffec
 
   test("fixed grid"):
     val gen = TelescopeConfigGenerator.FixedGrid(
-      OffsetGenerator.FixedGrid(FixedGridShape.TwoByTwo, Angle.fromMicroarcseconds(2_000_000), Angle.fromMicroarcseconds(2_000_000), offset(10, 0), includeCenter = true)
+      OffsetGenerator.FixedGrid(FixedGridShape.TwoByTwoCenter, Angle.fromMicroarcseconds(2_000_000), Angle.fromMicroarcseconds(2_000_000), offset(10, 0))
     )
 
     val all = List(
@@ -119,8 +119,8 @@ class TelescopeConfigGeneratorSuite extends CatsEffectSuite with ScalaCheckEffec
       og.copy(shape = FixedGridShape.TwoByTwo),
       og.copy(stepP = Angle.fromMicroarcseconds(2)),
       og.copy(stepQ = Angle.fromMicroarcseconds(2)),
-      og.copy(center = offset(1, 0)),
-      og.copy(includeCenter = true)
+      og.copy(shape = FixedGridShape.TwoByTwoCenter),
+      og.copy(center = offset(1, 0))
     ).map(g => (TelescopeConfigGenerator.FixedGrid(g): TelescopeConfigGenerator).md5.toList)
     assertEquals(hashes.distinct.size, hashes.size)
 

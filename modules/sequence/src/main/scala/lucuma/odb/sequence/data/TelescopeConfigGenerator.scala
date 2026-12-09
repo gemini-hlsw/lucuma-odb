@@ -188,8 +188,7 @@ object TelescopeConfigGenerator:
           g.offsetGenerator.shape.tag.hashBytes,
           g.offsetGenerator.stepP.hashBytes,
           g.offsetGenerator.stepQ.hashBytes,
-          g.offsetGenerator.center.hashBytes,
-          g.offsetGenerator.includeCenter.hashBytes
+          g.offsetGenerator.center.hashBytes
         )
 
     val offsetGenerator: Lens[FixedGrid, OffsetGenerator.FixedGrid] =

@@ -1376,7 +1376,6 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
               p: { arcseconds: 24.0 }
               q: { arcseconds: 25.0 }
             }
-            includeCenter: true
           }
         }
       """ -> json"""
@@ -1392,8 +1391,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
             "center": {
               "p": { "arcseconds": 24 },
               "q": { "arcseconds": 25 }
-            },
-            "includeCenter": true
+            }
           }
         }
       """,
@@ -1527,7 +1525,6 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                       p { arcseconds }
                                       q { arcseconds }
                                     }
-                                    includeCenter
                                   }
                                 }
                                 skyOffsets {
@@ -1572,7 +1569,6 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                       p { arcseconds }
                                       q { arcseconds }
                                     }
-                                    includeCenter
                                   }
                                 }
                               }

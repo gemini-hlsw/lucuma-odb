@@ -68,8 +68,7 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
       SqlField("shape",         TelescopeConfigGeneratorView.FixedGrid.Shape),
       SqlObject("stepP"),
       SqlObject("stepQ"),
-      SqlObject("center"),
-      SqlField("includeCenter", TelescopeConfigGeneratorView.FixedGrid.IncludeCenter)
+      SqlObject("center")
     )
 
   lazy val TelescopeConfigGeneratorMapping: ObjectMapping =
