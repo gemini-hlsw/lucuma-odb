@@ -7,14 +7,17 @@ package imaging
 import cats.Order
 import cats.data.NonEmptyList
 import cats.syntax.all.*
+import eu.timepit.refined.types.numeric.PosInt
 import fs2.Pure
 import fs2.Stream
 import lucuma.core.enums.SequenceType
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Wavelength
 import lucuma.core.model.sequence.Atom
+import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.odb.sequence.data.ProtoAtom
 import lucuma.odb.sequence.data.ProtoStep
+import lucuma.odb.sequence.imaging.pattern.Expansion
 import lucuma.odb.sequence.util.AtomBuilder
 
 import java.util.UUID
@@ -63,6 +66,25 @@ object ImagingSequence:
           .collect { case (_, Some(atom)) => atom }
 
     ImagingGenerator(Map.empty)
+
+  /**
+   * The exposures of a science sequence in order, each a filter and a
+   * position, grouped into atoms.
+   *
+   * @param filters filters in the order they are visited, each with the object
+   *                exposures it requires
+   */
+  def exposures[A](
+    variant: Variant,
+    filters: NonEmptyList[(A, PosInt)]
+  ): List[NonEmptyList[(A, TelescopeConfig)]] =
+    Expansion
+      .expand(variant.expansionInput(filters))
+      .flatMap(s => List.fill(s.exposures)(s))
+      .foldRight(List.empty[NonEmptyList[Expansion.Stop[A]]]):
+        case (s, h :: t) if s.atom.isDefined && h.head.atom === s.atom => (s :: h) :: t
+        case (s, acc)                                                  => NonEmptyList.one(s) :: acc
+      .map(_.map(s => (s.filter, s.telescopeConfig)))
 
   def wavelengthOrder[L](variant: Variant)(f: L => Wavelength): Order[L] =
     import WavelengthOrder.*

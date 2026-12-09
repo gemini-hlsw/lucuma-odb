@@ -23,6 +23,7 @@ import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
 import lucuma.core.model.sequence.TelescopeConfig
+import lucuma.odb.sequence.imaging.pattern.PatternGenerator
 import lucuma.odb.sequence.syntax.hash.*
 import lucuma.odb.sequence.util.HashBytes
 import monocle.Iso
@@ -44,6 +45,15 @@ sealed trait TelescopeConfigGenerator:
       case Spiral(_, _)  => TelescopeConfigGeneratorType.Spiral
       case Uniform(_)    => TelescopeConfigGeneratorType.Uniform
       case FixedGrid(_)  => TelescopeConfigGeneratorType.FixedGrid
+
+  def toPatternGenerator: PatternGenerator =
+    this match
+      case NoGenerator        => PatternGenerator.NoOffsets
+      case Enumerated(values) => PatternGenerator.Enumerated(values)
+      case Random(og, seed)   => PatternGenerator.Computed(og, seed, none)
+      case Spiral(og, seed)   => PatternGenerator.Computed(og, seed, none)
+      case Uniform(og)        => PatternGenerator.Computed(og, 0L, none)
+      case FixedGrid(og)      => PatternGenerator.Computed(og, 0L, none)
 
   /**
    * Generates `count` positions, all with the given `purpose`: whether a

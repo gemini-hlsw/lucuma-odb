@@ -7,15 +7,11 @@ package imaging
 
 import cats.Monad
 import cats.Order
-import cats.Order.catsKernelOrderingForOrder
 import cats.data.NonEmptyList
 import cats.data.NonEmptyMap
 import cats.data.State
 import cats.effect.Sync
 import cats.syntax.all.*
-import eu.timepit.refined.types.numeric.NonNegInt
-import eu.timepit.refined.types.numeric.PosInt
-import fs2.Chunk
 import fs2.Pure
 import fs2.Stream
 import lucuma.core.data.Zipper
@@ -29,7 +25,6 @@ import lucuma.core.enums.StepGuideState
 import lucuma.core.math.Offset
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
-import lucuma.core.model.sequence.StepConfig
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.flamingos2.Flamingos2DynamicConfig as F2
 import lucuma.core.model.sequence.flamingos2.Flamingos2StaticConfig
@@ -41,10 +36,7 @@ import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.SmartGcalExpander.Calibration
 import lucuma.odb.sequence.data.ProtoAtom
 import lucuma.odb.sequence.data.ProtoStep
-import lucuma.odb.sequence.data.TelescopeConfigGenerator
-import lucuma.odb.sequence.imaging.ExposuresPerOffset
 import lucuma.odb.sequence.imaging.ImagingSequence
-import lucuma.odb.sequence.imaging.Variant
 import lucuma.odb.sequence.util.DaytimeSmartGcal
 import lucuma.odb.sequence.util.definitionError
 
@@ -60,9 +52,6 @@ object Science:
         _ <- F2.readoutMode := config.readoutMode
       yield ()
 
-    def runSetup(config: Config): F2 =
-      setup(config).runS(initialDynamicConfig).value
-
     // The read mode and reads come from `ScienceGenerator.readout`.
     def setFilter(filter: Flamingos2Filter, time: IntegrationTime, readout: Readout): State[F2, Unit] =
       for
@@ -72,99 +61,18 @@ object Science:
         _ <- F2.reads    := readout.reads
       yield ()
 
-    def grouped(
-      config:             Config,
-      time:               NonEmptyMap[Flamingos2Filter, Zipper[Result]],
-      readouts:           NonEmptyMap[Flamingos2Filter, Readout],
-      offsets:            List[TelescopeConfig],
-      skyOffsets:         List[TelescopeConfig],
-      exposuresPerOffset: PosInt
-    )(using Order[Flamingos2Filter]): Stream[Pure, ProtoAtom[ProtoStep[F2]]] =
+    def protoAtoms(
+      config:    Config,
+      time:      NonEmptyMap[Flamingos2Filter, Zipper[Result]],
+      readouts:  NonEmptyMap[Flamingos2Filter, Readout],
+      atoms:     List[NonEmptyList[(Flamingos2Filter, TelescopeConfig)]]
+    ): Stream[Pure, ProtoAtom[ProtoStep[F2]]] =
+      val steps = atoms.traverse: atom =>
+        atom.traverse: (filter, telescopeConfig) =>
+          setFilter(filter, time(filter).get.focus._2, readouts(filter).get) *>
+            scienceStep(telescopeConfig, ObserveClass.Science)
 
-      def oneFilter(filter: Flamingos2Filter): State[F2, Stream[Pure, ProtoAtom[ProtoStep[F2]]]] =
-        val integrationTime = time(filter).get.focus._2
-        for
-          _   <- setFilter(filter, integrationTime, readouts(filter).get)
-          sky <- skyOffsets
-                   .traverse: offset =>
-                     scienceStep(offset, ObserveClass.Science)
-          obj <- ExposuresPerOffset.repeat(offsets, exposuresPerOffset, integrationTime.frameCount)
-                   .traverse: offset =>
-                     scienceStep(offset, ObserveClass.Science)
-        yield
-          // If there are no sky positions, then each exposure is an atom.
-          // If there are sky positions, then we group them into a single atom.
-          if sky.isEmpty then Stream.emits(obj.map(ProtoAtom.one(none, _)))
-          else Stream.emit(ProtoAtom(none, NonEmptyList.fromListUnsafe(sky ++ obj ++ sky)))
-
-      Stream
-        .emits(time.keys.toNonEmptyList.toList.sorted)
-        .mapAccumulate(runSetup(config)): (cur, filter) =>
-          oneFilter(filter).run(cur).value
-        .map(_._2)
-        .flatten
-
-    def interleaved(
-      config:             Config,
-      time:               NonEmptyMap[Flamingos2Filter, Zipper[Result]],
-      readouts:           NonEmptyMap[Flamingos2Filter, Readout],
-      offsets:            List[TelescopeConfig],
-      skyOffsets:         List[TelescopeConfig],
-      exposuresPerOffset: PosInt
-    )(using Order[Flamingos2Filter]): Stream[Pure, ProtoAtom[ProtoStep[F2]]] =
-
-      val filterTimes: Map[Flamingos2Filter, IntegrationTime] =
-        time.toNel.toList.map((filter, zipper) => filter -> zipper.focus._2).toMap
-
-      val filters = filterTimes.keys.toList.sorted
-
-      val skyList: List[(Flamingos2Filter, TelescopeConfig)] =
-        val n = skyOffsets.size / filters.size
-        filters.flatMap(f => List.fill(n)(f)).zip(skyOffsets)
-
-      def skySteps(skyList: List[(Flamingos2Filter, TelescopeConfig)]): State[F2, List[ProtoStep[F2]]] =
-        skyList.traverse: (filter, offset) =>
-          for
-            _ <- setFilter(filter, filterTimes(filter), readouts(filter).get)
-            s <- scienceStep(offset, ObserveClass.Science)
-          yield s
-
-      val plan: List[List[(Flamingos2Filter, Int)]] =
-        ExposuresPerOffset.interleave(filters.fproduct(filterTimes(_).frameCount), exposuresPerOffset)
-
-      // the dynamic config and size of each stop in a group
-      def oneGroup(group: List[(Flamingos2Filter, Int)]): State[F2, List[(F2, Int)]] =
-        group.traverse: (filter, size) =>
-          for
-            _ <- setFilter(filter, filterTimes(filter), readouts(filter).get)
-            d <- State.get
-          yield (d, size)
-
-      val groups: State[F2, Stream[Pure, Chunk[ProtoStep[F2]]]] =
-        plan
-          .traverse(oneGroup)
-          .map: lst =>
-            Stream
-              .emits(lst.zipWithIndex.flatMap((g, i) => g.tupleRight(i)))
-              .zip(Stream.emits(offsets)) // one offset per stop
-              .flatMap:
-                case (((d, size), i), tc) =>
-                  Stream.emits(List.fill(size)(ProtoStep(d, StepConfig.Science, tc, ObserveClass.Science) -> i))
-              .groupAdjacentBy(_._2)
-              .map(_._2.map(_._1))
-
-      val prog = for
-        _ <- setup(config)
-        b <- skySteps(skyList)
-        g <- groups
-        a <- skySteps(skyList.reverse)
-      yield g.flatMap: chunk =>
-        if skyList.isEmpty then
-          Stream.emits(chunk.toList.map(ProtoAtom.one(none, _)))
-        else
-          Stream.emit(ProtoAtom(none, NonEmptyList.fromListUnsafe(b ++ chunk.toList ++ a)))
-
-      prog.runA(initialDynamicConfig).value
+      Stream.emits((setup(config) *> steps).runA(initialDynamicConfig).value.map(ProtoAtom(none, _)))
 
   /** The read mode and reads of a filter's science steps. */
   case class Readout(readMode: Flamingos2ReadMode, reads: Flamingos2Reads)
@@ -202,52 +110,10 @@ object Science:
             .map(readouts => (nem, readouts.toNem))
 
       resolved.traverse: (nem, readouts) =>
+        val filters = nem.keys.toNonEmptyList.sorted.map(f => f -> nem(f).get.focus._2.frameCount)
+        val atoms   = ImagingSequence.exposures(config.variant, filters)
+        ImagingSequence.makeGenerator(estimator, static, namespace, ProtoSequences.protoAtoms(config, nem, readouts, atoms)).pure[F]
 
-        // Pre-generate enough object and sky offsets to cover the sequence.
-        def generateOffsets(
-          offsets0:   TelescopeConfigGenerator,
-          skyCount:   NonNegInt,
-          skyOffsets: TelescopeConfigGenerator
-        )(f: NonEmptyList[PosInt] => Int): F[(List[TelescopeConfig], List[TelescopeConfig])] =
-
-          val cnt     = NonNegInt.unsafeFrom(f(nem.toNel.map((_, zipper) => zipper.focus._2.frameCount)))
-          val offsets = offsets0 match
-            case TelescopeConfigGenerator.NoGenerator =>
-              TelescopeConfigGenerator.Enumerated(NonEmptyList.fromListUnsafe(List.fill(cnt.value)(TelescopeConfig.Default)))
-            case g                                    =>
-              g
-
-          for
-            o <- offsets.generate(cnt, OffsetPurpose.Object)
-            s <- skyOffsets.generate(skyCount, OffsetPurpose.Sky, StepGuideState.Disabled)
-          yield (o, s)
-
-        val protoAtoms = config.variant match
-          case Variant.Grouped(_, offsets, skyCount, skyOffsets, exposuresPerOffset) =>
-            // The same pattern is repeated for each filter so we need enough
-            // offsets to cover the filter with the most stops.
-            generateOffsets(offsets, skyCount, skyOffsets)(ExposuresPerOffset.groupedOffsetCount(_, exposuresPerOffset)).map: (o, s) =>
-              ProtoSequences.grouped(config, nem, readouts, o, s, exposuresPerOffset)
-
-          case Variant.Interleaved(offsets, skyCount, skyOffsets, exposuresPerOffset) =>
-            // The offset pattern is applied to the sequence as a whole so we
-            // need an offset per stop. Also there are skyCount sky positions
-            // per filter.
-            val sc = NonNegInt.unsafeFrom(skyCount.value * nem.length)
-            generateOffsets(offsets, sc, skyOffsets)(ExposuresPerOffset.interleavedOffsetCount(_, exposuresPerOffset)).map: (o, s) =>
-              ProtoSequences.interleaved(config, nem, readouts, o, s, exposuresPerOffset)
-
-          case Variant.PreImaging(o1, o2, o3, o4, exposuresPerOffset) =>
-            // Pre-imaging is grouped imaging over the four named positions,
-            // cycled as needed.
-            val offsets    = TelescopeConfigGenerator.Enumerated:
-              NonEmptyList.of(o1, o2, o3, o4).map(o => TelescopeConfig(o, StepGuideState.Enabled, OffsetPurpose.Object))
-            val skyOffsets = TelescopeConfigGenerator.NoGenerator
-            generateOffsets(offsets, NonNegInt.MinValue, skyOffsets)(ExposuresPerOffset.groupedOffsetCount(_, exposuresPerOffset)).map: (o, s) =>
-              ProtoSequences.grouped(config, nem, readouts, o, s, exposuresPerOffset)
-
-        protoAtoms.map: v =>
-          ImagingSequence.makeGenerator(estimator, static, namespace, v)
 
   /**
    * The sequence of a daytime flat calibration: one smart GCAL flat per distinct
