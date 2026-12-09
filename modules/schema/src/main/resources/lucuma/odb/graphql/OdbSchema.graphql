@@ -17687,6 +17687,12 @@ type ScorpioImaging {
   channelSelection: ScorpioChannelSelection!
 
   """
+  Number of science object steps, one at each offset.  Each step takes the
+  exposure count of every channel.  Sky steps are not included.
+  """
+  stepCount: PosInt!
+
+  """
   Exposure time mode of the g channel.  It has the same exposure time and count
   as r, which shares its detector controller.
   """
@@ -17742,6 +17748,12 @@ input ScorpioImagingInput {
   the value used when skipped.  It cannot be unset with a null value.
   """
   channelSelection: ScorpioChannelSelection
+
+  """
+  Number of science object steps, one at each offset.  Defaults to 1 on create.
+  It cannot be unset with a null value.
+  """
+  stepCount: PosInt
 
   """
   Exposure time mode of the g channel.  It cannot be unset with a null value.

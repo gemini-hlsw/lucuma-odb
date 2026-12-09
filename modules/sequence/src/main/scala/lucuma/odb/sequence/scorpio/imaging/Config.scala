@@ -8,6 +8,7 @@ import cats.data.NonEmptyList
 import cats.derived.*
 import eu.timepit.refined.cats.*
 import eu.timepit.refined.types.numeric.NonNegInt
+import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.ScorpioFilter
 import lucuma.core.model.ExposureTimeMode
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
@@ -18,9 +19,11 @@ import java.io.DataOutputStream
 
 /**
  * Only the visible arm is configured, one exposure time mode per channel.  All
- * channels are exposed at once, so the offsets apply to every channel.
+ * channels are exposed at once, so the offsets apply to every channel.  There
+ * are `stepCount` object steps, one per offset.
  */
 case class Config(
+  stepCount:  PosInt,
   g:          ExposureTimeMode,
   r:          ExposureTimeMode,
   i:          ExposureTimeMode,
@@ -38,9 +41,9 @@ case class Config(
       ScorpioFilter.Z -> z
     )
 
-  /** The offsets alone, without the exposure time modes. */
+  /** The positions alone, without the exposure time modes. */
   def offsetHashBytes: Array[Byte] =
-    Array.concat(offsets.hashBytes, skyCount.hashBytes, skyOffsets.hashBytes)
+    Array.concat(stepCount.hashBytes, offsets.hashBytes, skyCount.hashBytes, skyOffsets.hashBytes)
 
   def hashBytes: Array[Byte] =
     val bao = new ByteArrayOutputStream(256)

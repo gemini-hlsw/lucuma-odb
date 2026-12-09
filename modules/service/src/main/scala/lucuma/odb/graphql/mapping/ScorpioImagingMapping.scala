@@ -29,6 +29,8 @@ trait ScorpioImagingMapping[F[_]]
       // Only the visible arm is supported, so it is not stored.
       CursorField("channelSelection", _ => Result(ScorpioChannelSelection.VisOnly), List("observationId")),
 
+      SqlField("stepCount", ScorpioImagingView.StepCount),
+
       SqlObject("g", Join(ScorpioImagingView.ObservationId, ScorpioGExposureTimeModeView.ObservationId)),
       SqlObject("r", Join(ScorpioImagingView.ObservationId, ScorpioRExposureTimeModeView.ObservationId)),
       SqlObject("i", Join(ScorpioImagingView.ObservationId, ScorpioIExposureTimeModeView.ObservationId)),
