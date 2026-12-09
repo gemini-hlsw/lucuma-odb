@@ -4412,8 +4412,10 @@ type Mutation {
   """
   Accepts one violation of a group's constraints, so that it no longer counts
   against the group.  The violation must have happened: it must be one the
-  group's progress lists among its `violations`.  Anyone who may edit the
-  group may waive its violations.
+  group's progress lists among its `violations` or `permitted`.  Waiving a
+  permitted violation only acknowledges it, and keeps it accepted should the
+  group's intervals later become strict.  Anyone who may edit the group may
+  waive its violations.
   """
   waiveGroupConstraint(input: WaiveGroupConstraintInput!): WaiveGroupConstraintResult!
 
@@ -16265,6 +16267,16 @@ type Group {
   maximumInterval: TimeSpan
 
   """
+  Whether a violation of `minimumInterval` or `maximumInterval` makes the group
+  unschedulable until it is waived.  When false, the default, the violation is
+  reported in the group's `GroupProgress.permitted` and the group carries on,
+  and the intervals limit only when the next element is preferred, not when it
+  is allowed (see `GroupWindow`).  Violations of the group's other constraints
+  always make it unschedulable until waived.
+  """
+  strictIntervals: Boolean!
+
+  """
   If true, all observations in this group must be scheduled on the same night.
   Mutually exclusive with `maximumInterval`.
   Only valid for AND groups.
@@ -16452,28 +16464,52 @@ enum GroupConstraintViolationCode {
 }
 
 """
+One of a `GroupWindow`'s intervals.  Fitting an observation into it (say, by
+its time estimate) is left to the scheduler.
+"""
+type GroupWindowInterval {
+  "The earliest time the next element may start."
+  start: Timestamp!
+
+  "The latest time the next element may finish.  Null if nothing limits it."
+  end: Timestamp
+}
+
+"""
 When the next element of a group may be observed, given the completions so far.
+
+The window distinguishes a preferred interval from an allowed one.  `allowed`
+is when the element may be observed without making the group unschedulable.
+`preferred` is `allowed` trimmed to fit the group's `minimumInterval` and
+`maximumInterval`, and so always lies within it.  When `strictIntervals` is
+true, the intervals limit `allowed` too, and the two are the same.  Otherwise
+`allowed` ignores them.  A waiver that accepts an interval's violation lifts
+that interval from `allowed` alone, as if it weren't strict.
+
 The window reflects only the group's own constraints.  The program's active
 period and each observation's timing windows also apply, and are left to the
 scheduler to combine with it.
 """
 type GroupWindow {
   """
-  The earliest time the next element may start, per the minimum interval, or
-  the end of the night in progress once it holds the group's maximum
-  observations per night.
+  `allowed`, trimmed to start no earlier than `minimumInterval` after the last
+  completion, and to end no later than `maximumInterval` after it.  The element
+  is late once this has ended, by the time since.  Null when trimming leaves
+  nothing, as when the night ends before the minimum interval has passed, or
+  the next night starts after the maximum.
   """
-  start: Timestamp!
+  preferred: GroupWindowInterval
 
   """
-  The latest time the next element may finish, per the maximum interval, the
-  end of the night for a same-night group, or the end of the night in progress
-  while it is short of the group's minimum observations per night.  Null if
-  there is no such limit.
-  Fitting an observation into the window (say, by its time estimate) is left to
-  the scheduler.
+  When the next element may be observed without making the group
+  unschedulable.  It starts at the last completion, or later: after a strict
+  minimum interval, or at the end of the night in progress once it holds the
+  group's maximum observations per night.  It ends at the earliest of: after a
+  strict maximum interval, the end of the night for a same-night group, and the
+  end of the night in progress while it is short of the group's minimum
+  observations per night.
   """
-  end: Timestamp
+  allowed: GroupWindowInterval!
 }
 
 """
@@ -16533,8 +16569,8 @@ type GroupProgress {
 
   """
   Why the group can no longer be completed: the violations of its constraints
-  that no waiver accepts.  Empty unless unschedulable.  A subgroup's own
-  violations are on its own `progress`.
+  that are neither waived nor permitted.  Empty unless unschedulable.  A
+  subgroup's own violations are on its own `progress`.
   """
   violations: [GroupConstraintViolation!]!
 
@@ -16544,6 +16580,16 @@ type GroupProgress {
   may have them.
   """
   waived: [GroupConstraintWaiver!]!
+
+  """
+  The violations of the group's constraints that its own settings permit, so
+  that they don't make it unschedulable and need no waiver: for now, the
+  `MINIMUM_INTERVAL` and `MAXIMUM_INTERVAL` violations of a group whose
+  intervals aren't strict (see `Group.strictIntervals`).  A violation that a
+  waiver accepts is listed by its waiver in `waived` instead.  An ongoing,
+  complete or unschedulable group may have them.
+  """
+  permitted: [GroupConstraintViolation!]!
 }
 
 """
@@ -16811,6 +16857,16 @@ input GroupPropertiesInput {
 
   "If specified, elements will be separated by at most `maximumInterval`."
   maximumInterval: TimeSpanInput
+
+  """
+  If true, a violation of the minimum or maximum interval makes the group
+  unschedulable until it is waived.  If false, the violation is permitted and
+  the group carries on.  Defaults to false if left unspecified.  A change
+  applies to the violations that have already happened: turning it on makes
+  every permitted interval violation that isn't waived count against the
+  group, and turning it off permits them.
+  """
+  strictIntervals: Boolean
 
   """
   If true, all observations in this group must be scheduled on the same night.
@@ -25554,6 +25610,9 @@ input WhereGroup {
 
   "Matches the group's maximum interval between elements, if any."
   maximumInterval: WhereOptionOrderTimeSpan
+
+  "Matches whether violations of the group's intervals make it unschedulable."
+  strictIntervals: WhereBoolean
 
   "Matches whether the group's elements must all be observed in one night."
   sameNight: WhereBoolean

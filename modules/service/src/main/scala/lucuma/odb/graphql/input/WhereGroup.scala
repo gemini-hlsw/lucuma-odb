@@ -34,6 +34,7 @@ object WhereGroup {
     val OrderedBinding = WhereBoolean.binding(path / "ordered", BooleanBinding)
     val MinimumIntervalBinding = WhereOptionOrder.binding[TimeSpan](path / "minimumIntervalValue", TimeSpanInput.Binding)
     val MaximumIntervalBinding = WhereOptionOrder.binding[TimeSpan](path / "maximumIntervalValue", TimeSpanInput.Binding)
+    val StrictIntervalsBinding = WhereBoolean.binding(path / "strictIntervals", BooleanBinding)
     val SameNightBinding = WhereBoolean.binding(path / "sameNight", BooleanBinding)
     val MinimumPerNightBinding = WhereOptionOrder.binding[PosShort](path / "minimumObservationsPerNight", PosShortBinding)
     val MaximumPerNightBinding = WhereOptionOrder.binding[PosShort](path / "maximumObservationsPerNight", PosShortBinding)
@@ -56,14 +57,15 @@ object WhereGroup {
         OrderedBinding.Option("ordered", rOrdered),
         MinimumIntervalBinding.Option("minimumInterval", rMinimumInterval),
         MaximumIntervalBinding.Option("maximumInterval", rMaximumInterval),
+        StrictIntervalsBinding.Option("strictIntervals", rStrictIntervals),
         SameNightBinding.Option("sameNight", rSameNight),
         MinimumPerNightBinding.Option("minimumObservationsPerNight", rMinimumPerNight),
         MaximumPerNightBinding.Option("maximumObservationsPerNight", rMaximumPerNight),
       ) =>
         (rAND, rOR, rNOT, rId, rName, rDescription, rProgram, rStanding, rWaivers, rHasWaiver, rHasActiveWaiver,
-         rSystem, rMinimumRequired, rOrdered, rMinimumInterval, rMaximumInterval, rSameNight, rMinimumPerNight, rMaximumPerNight).parMapN {
+         rSystem, rMinimumRequired, rOrdered, rMinimumInterval, rMaximumInterval, rStrictIntervals, rSameNight, rMinimumPerNight, rMaximumPerNight).parMapN {
           (AND, OR, NOT, id, name, description, program, standing, waivers, hasWaiver, hasActiveWaiver,
-           system, minimumRequired, ordered, minimumInterval, maximumInterval, sameNight, minimumPerNight, maximumPerNight) =>
+           system, minimumRequired, ordered, minimumInterval, maximumInterval, strictIntervals, sameNight, minimumPerNight, maximumPerNight) =>
           and(List(
             AND.map(and),
             OR.map(or),
@@ -81,6 +83,7 @@ object WhereGroup {
             ordered,
             minimumInterval,
             maximumInterval,
+            strictIntervals,
             sameNight,
             minimumPerNight,
             maximumPerNight,

@@ -489,6 +489,7 @@ object GroupService {
         c_ordered,
         c_min_interval,
         c_max_interval,
+        c_strict_intervals,
         c_existence,
         c_system,
         c_calibration_roles,
@@ -505,6 +506,7 @@ object GroupService {
         $bool,
         ${time_span.opt},
         ${time_span.opt},
+        $bool,
         $existence,
         $bool,
         ${_calibration_role},
@@ -523,6 +525,7 @@ object GroupService {
           c.ordered,
           c.minimumInterval,
           c.maximumInterval,
+          c.strictIntervals,
           c.existence,
           system,
           calibrationRoles,
@@ -544,6 +547,7 @@ object GroupService {
           SET.minimumRequired.toOptionOption.map(sql"c_min_required = ${int2_nonneg.opt}"),
           SET.minimumInterval.toOptionOption.map(sql"c_min_interval = ${time_span.opt}"),
           SET.maximumInterval.toOptionOption.map(sql"c_max_interval = ${time_span.opt}"),
+          SET.strictIntervals.map(sql"c_strict_intervals = $bool"),
           SET.sameNight.map(sql"c_same_night = $bool"),
           SET.minimumObservationsPerNight.toOptionOption.map(sql"c_min_obs_per_night = ${int2_pos.opt}"),
           SET.maximumObservationsPerNight.toOptionOption.map(sql"c_max_obs_per_night = ${int2_pos.opt}"),
@@ -602,9 +606,9 @@ object GroupService {
       """.apply(gid, index) |+| which |+| access |+| void")"
 
     val branch: Decoder[GroupTree.Branch] =
-      (group_id *: text_nonempty.opt *: text_nonempty.opt *: int2_nonneg.opt *: bool *:  time_span.opt *: time_span.opt *: bool *: _calibration_role *: bool *: int2_pos.opt *: int2_pos.opt).map {
-        case (gid, name, description, minRequired, ordered, minInterval, maxInterval, system, calibrationRoles, sameNight, minObsPerNight, maxObsPerNight) =>
-          GroupTree.Branch(gid, minRequired, ordered, Nil, name, description, minInterval, maxInterval, system, calibrationRoles, sameNight, minObsPerNight, maxObsPerNight)
+      (group_id *: text_nonempty.opt *: text_nonempty.opt *: int2_nonneg.opt *: bool *:  time_span.opt *: time_span.opt *: bool *: bool *: _calibration_role *: bool *: int2_pos.opt *: int2_pos.opt).map {
+        case (gid, name, description, minRequired, ordered, minInterval, maxInterval, strictIntervals, system, calibrationRoles, sameNight, minObsPerNight, maxObsPerNight) =>
+          GroupTree.Branch(gid, minRequired, ordered, Nil, name, description, minInterval, maxInterval, strictIntervals, system, calibrationRoles, sameNight, minObsPerNight, maxObsPerNight)
       }
 
     def SelectGroups(pid: Program.Id, filter: AppliedFragment): AppliedFragment =
@@ -619,6 +623,7 @@ object GroupService {
           c_ordered,
           c_min_interval,
           c_max_interval,
+          c_strict_intervals,
           c_system,
           c_calibration_roles,
           c_same_night,
@@ -738,6 +743,7 @@ object GroupService {
           c_ordered,
           c_min_interval,
           c_max_interval,
+          c_strict_intervals,
           c_existence,
           c_system,
           c_calibration_roles,
@@ -758,6 +764,7 @@ object GroupService {
           bool ~
           time_span.opt ~
           time_span.opt ~
+          bool ~
           existence ~
           bool ~
           _calibration_role ~
@@ -765,7 +772,7 @@ object GroupService {
           int2_pos.opt ~
           int2_pos.opt
         ).map:
-          case pid ~ gid ~ gix ~ nam ~ des ~ mre ~ ord ~ min ~ max ~ exi ~ sys ~ roles ~ sn ~ minN ~ maxN =>
+          case pid ~ gid ~ gix ~ nam ~ des ~ mre ~ ord ~ min ~ max ~ str ~ exi ~ sys ~ roles ~ sn ~ minN ~ maxN =>
             (CreateGroupInput(
               programId = Some(pid),
               proposalReference = None,
@@ -777,6 +784,7 @@ object GroupService {
                 ordered = ord,
                 minimumInterval = min,
                 maximumInterval = max,
+                strictIntervals = str,
                 sameNight = sn,
                 minimumObservationsPerNight = minN,
                 maximumObservationsPerNight = maxN,

@@ -282,7 +282,7 @@ class groups extends GroupTestSupport:
       p        <- createProgram
       plain    <- createGroupAs(pi, p)
       ordered  <- createGroupAs(pi, p, minRequired = Some(NonNegShort.unsafeFrom(2)), minimumInterval = Some(1.hourTimeSpan), maximumInterval = Some(24.hourTimeSpan))
-      _        <- setGroup(ordered, "ordered: true")
+      _        <- setGroup(ordered, "ordered: true, strictIntervals: true")
       night    <- createGroupAs(pi, p)
       _        <- setGroup(night, "sameNight: true")
       perNight <- createGroupAs(pi, p)
@@ -305,7 +305,9 @@ class groups extends GroupTestSupport:
                     "minimumInterval: { IS_NULL: true }",
                     "maximumInterval: { IS_NULL: true }",
                     "minimumObservationsPerNight: { IS_NULL: true }",
-                    "maximumObservationsPerNight: { IS_NULL: true }"
+                    "maximumObservationsPerNight: { IS_NULL: true }",
+                    "strictIntervals: { EQ: true }",
+                    "strictIntervals: { EQ: false }"
                   ).traverse(byGroup(p, _))
     yield assertEquals(
       rs,
@@ -326,7 +328,9 @@ class groups extends GroupTestSupport:
         List(plain, night, perNight),
         List(plain, night, perNight),
         List(plain, ordered, night),
-        List(plain, ordered, night)
+        List(plain, ordered, night),
+        List(ordered),
+        List(plain, night, perNight)
       )
     )
 

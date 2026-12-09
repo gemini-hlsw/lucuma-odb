@@ -27,6 +27,7 @@ import lucuma.core.model.User
 import lucuma.core.model.group.GroupConstraintViolation
 import lucuma.core.model.group.GroupConstraintWaiver
 import lucuma.core.model.group.GroupProgress
+import lucuma.core.model.group.GroupWindow
 import lucuma.core.util.Timestamp
 import lucuma.core.util.TimestampInterval
 import lucuma.odb.syntax.groupConstraintViolation.*
@@ -35,23 +36,36 @@ import java.time.LocalDate
 
 trait GroupProgressCodec:
 
-  // A GroupWindow: an end of Timestamp.Max is no end, and so null.
-  private def windowJson(w: TimestampInterval): Json =
+  // One of a GroupWindow's intervals: an end of Timestamp.Max is no end, and
+  // so null.
+  private def windowIntervalJson(i: TimestampInterval): Json =
     Json.obj(
-      "start" -> w.start.asJson,
-      "end"   -> Option.when(w.end =!= Timestamp.Max)(w.end).asJson
+      "start" -> i.start.asJson,
+      "end"   -> Option.when(i.end =!= Timestamp.Max)(i.end).asJson
     )
 
-  private def decodeWindow(c: ACursor): Decoder.Result[TimestampInterval] =
+  private def decodeWindowInterval(c: ACursor): Decoder.Result[TimestampInterval] =
     for
       s <- c.downField("start").as[Timestamp]
       e <- c.downField("end").as[Option[Timestamp]]
-      w <- Either.cond(
+      i <- Either.cond(
              e.forall(s <= _),
              TimestampInterval.between(s, e.getOrElse(Timestamp.Max)),
-             DecodingFailure(s"Group window ends ($e) before it starts ($s)", c.history)
+             DecodingFailure(s"Group window interval ends ($e) before it starts ($s)", c.history)
            )
-    yield w
+    yield i
+
+  private def windowJson(w: GroupWindow): Json =
+    Json.obj(
+      "preferred" -> w.preferred.map(windowIntervalJson).asJson,
+      "allowed"   -> windowIntervalJson(w.allowed)
+    )
+
+  private def decodeWindow(c: ACursor): Decoder.Result[GroupWindow] =
+    for
+      p <- c.downField("preferred").as[Option[Json]].flatMap(_.traverse(j => decodeWindowInterval(j.hcursor)))
+      a <- decodeWindowInterval(c.downField("allowed"))
+    yield GroupWindow(p, a)
 
   // A GroupElementId: exactly one of the two ids is set.
   private def elementJson(e: Either[Group.Id, Observation.Id]): Json =
@@ -173,6 +187,10 @@ trait GroupProgressCodec:
       def waived: Decoder.Result[List[GroupConstraintWaiver]] =
         c.downField("waived").as[Option[List[GroupConstraintWaiver]]].map(_.orEmpty)
 
+      // Empty when not selected.
+      def permitted: Decoder.Result[List[GroupConstraintViolation]] =
+        c.downField("permitted").as[Option[List[GroupConstraintViolation]]].map(_.orEmpty)
+
       for
         s <- c.downField("status").as[GroupStatus]
         d <- c.downField("completed").as[NonNegInt]
@@ -186,36 +204,39 @@ trait GroupProgressCodec:
                    r  <- required
                    w  <- c.downField("nextWindow").as[Option[Json]].flatMap(_.traverse(j => decodeWindow(j.hcursor)))
                    ws <- waived
-                 yield GroupProgress.Ongoing(d, r, w, ws)
+                   ps <- permitted
+                 yield GroupProgress.Ongoing(d, r, w, ws, ps)
                case GroupStatus.Complete      =>
-                 (required, waived).mapN(GroupProgress.Complete(d, _, _))
+                 (required, waived, permitted).mapN(GroupProgress.Complete(d, _, _, _))
                case GroupStatus.Unschedulable =>
                  for
                    r  <- required
                    vs <- c.downField("violations").as[List[GroupConstraintViolation]]
                    ns <- NonEmptyList.fromList(vs).toRight(DecodingFailure("An unschedulable group has no violations", c.history))
                    ws <- waived
-                 yield GroupProgress.Unschedulable(d, r, ns, ws)
+                   ps <- permitted
+                 yield GroupProgress.Unschedulable(d, r, ns, ws, ps)
       yield p
 
   // The GraphQL type is flat: fields that don't apply to a status are zero,
   // null or empty.
   given Encoder_GroupProgress: Encoder[GroupProgress] =
     Encoder.instance: p =>
-      val (completed, required, nextWindow, violations) =
+      val (required, nextWindow, violations) =
         p match
-          case GroupProgress.Empty                         => (0, 0, None, Nil)
-          case GroupProgress.Pending(r)                    => (0, r.value, None, Nil)
-          case GroupProgress.Ongoing(c, r, w, _)           => (c.value, r.value, w, Nil)
-          case GroupProgress.Complete(c, r, _)             => (c.value, r.value, None, Nil)
-          case GroupProgress.Unschedulable(c, r, vs, _)    => (c.value, r.value, None, vs.toList)
+          case GroupProgress.Empty                         => (0, None, Nil)
+          case GroupProgress.Pending(r)                    => (r.value, None, Nil)
+          case GroupProgress.Ongoing(_, r, w, _, _)        => (r.value, w, Nil)
+          case GroupProgress.Complete(_, r, _, _)          => (r.value, None, Nil)
+          case GroupProgress.Unschedulable(_, r, vs, _, _) => (r.value, None, vs.toList)
       Json.obj(
         "status"     -> p.status.asJson,
-        "completed"  -> completed.asJson,
+        "completed"  -> p.completed.value.asJson,
         "required"   -> required.asJson,
         "nextWindow" -> nextWindow.map(windowJson).asJson,
         "violations" -> violations.asJson,
-        "waived"     -> p.waived.asJson
+        "waived"     -> p.waived.asJson,
+        "permitted"  -> p.permitted.asJson
       )
 
 object groupprogress extends GroupProgressCodec

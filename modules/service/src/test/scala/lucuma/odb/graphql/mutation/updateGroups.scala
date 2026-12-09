@@ -96,6 +96,7 @@ class updateGroups extends OdbSuite {
                     minimumRequired: 4
                     minimumInterval: { hours: 3 }
                     maximumInterval: { hours: 55 }
+                    strictIntervals: true
                   }
                 }
               ) {
@@ -104,6 +105,7 @@ class updateGroups extends OdbSuite {
                   name
                   description
                   ordered
+                  strictIntervals
                   sameNight
                   minimumRequired
                   minimumInterval { minutes }
@@ -121,6 +123,7 @@ class updateGroups extends OdbSuite {
                     "name" : "foo",
                     "description": "bar",
                     "ordered": false,
+                    "strictIntervals": true,
                     "sameNight": false,
                     "minimumRequired": 4,
                     "minimumInterval" : {
@@ -135,6 +138,7 @@ class updateGroups extends OdbSuite {
                     "name" : "foo",
                     "description": "bar",
                     "ordered": false,
+                    "strictIntervals": true,
                     "sameNight": false,
                     "minimumRequired": 4,
                     "minimumInterval" : {

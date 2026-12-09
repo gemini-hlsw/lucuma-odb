@@ -82,7 +82,7 @@ class cloneGroup extends OdbSuite {
 
   test("simple clone of empty top-level group") {
     createProgramAs(pi).flatMap: pid =>
-      createGroupAs(pi, pid) >> createGroupAs(pi, pid, None, None, Some(NonNegShort.unsafeFrom(42))).flatMap: gid =>
+      createGroupAs(pi, pid) >> createGroupAs(pi, pid, None, None, Some(NonNegShort.unsafeFrom(42)), strictIntervals = Some(true)).flatMap: gid =>
         expect(
           user = pi,
           query = s"""
@@ -93,6 +93,7 @@ class cloneGroup extends OdbSuite {
                 newGroup {
                   parentIndex
                   minimumRequired
+                  strictIntervals
                 }
               }
             }
@@ -102,7 +103,8 @@ class cloneGroup extends OdbSuite {
               "cloneGroup" : {
                 "newGroup" : {
                   "parentIndex" : 1,
-                  "minimumRequired" : 42
+                  "minimumRequired" : 42,
+                  "strictIntervals" : true
                 }
               }
             }

@@ -21,6 +21,7 @@ import lucuma.core.model.group.GroupConstraintViolation
 import lucuma.core.model.group.GroupConstraintWaiver
 import lucuma.core.model.group.GroupProgress
 import lucuma.core.model.group.GroupStanding
+import lucuma.core.model.group.GroupWindow
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.core.util.TimestampInterval
@@ -94,23 +95,29 @@ import lucuma.odb.service.ObsExtract
  *     count, extras included, and an extra a short night needs is held to them
  *     like any other element: it must start no earlier than the minimum
  *     interval, and complete no later than the maximum, after the last.
- *   - Any violation makes the group unschedulable, including a deadline that
- *     `now` has passed: the maximum interval since the last completion
+ *   - A violation makes the group unschedulable, unless waived or permitted
+ *     (below), including a deadline that `now` has passed: the maximum interval since the last completion
  *     (while the group is short of its count, or its night in progress of the
  *     per-night minimum), or the end of the completions' night with elements
- *     still to observe.  A night that ends before the minimum interval has
- *     passed is missed already.
+ *     still to observe.  A night that ends before a strict minimum interval
+ *     has passed is missed already.
  *     A night in progress short of the minimum is settled once too few
  *     elements remain to make it up.
  *   - Each violation is located (`GroupConstraintViolation`): the element
  *     out of order, the element an interval is measured from, or the night.
  *     An active waiver of a violation accepts it, and it no longer counts.
  *     Waiving an interval measured from the last completion also lifts that
- *     limit on the next window.  Waiving a night short of the per-night
+ *     limit on when the next element is allowed.  Waiving a night short of the per-night
  *     minimum accepts it, so the group no longer waits for an extra on it.
  *     For a same-night group, the completions on a waived night count but are
  *     exempt, and the rest must still share one night that isn't waived.
  *     The waivers that accepted a violation are reported with the progress.
+ *   - A group whose intervals aren't strict permits its interval violations:
+ *     they are reported with the progress, and otherwise treated as waived.
+ *     A waiver of one takes precedence, so that it is reported as waived.
+ *     Its intervals don't limit when its next element is allowed, only when
+ *     it is preferred (see `GroupWindow`), and so don't make a night it could
+ *     still reach missed already.
  */
 object GroupProgressEvaluator:
 
@@ -443,6 +450,19 @@ object GroupProgressEvaluator:
         case w: Waivable => waiverFor.contains(w)
         case _           => false
 
+    // A violation that the group's own settings permit, so that it needs no
+    // waiver: for now, an interval violation in a group whose intervals
+    // aren't strict.  One that a waiver accepts is waived instead.
+    def isPermitted(v: GroupConstraintViolation): Boolean =
+      !branch.strictIntervals && !isWaived(v) && (v match
+        case MinimumInterval(_) | MaximumInterval(_) => true
+        case _                                       => false
+      )
+
+    // A violation that doesn't count against the group.
+    def isAccepted(v: GroupConstraintViolation): Boolean =
+      isWaived(v) || isPermitted(v)
+
     // The elements that may yet count.
     val viable: List[Element] =
       all.filterNot(_.rejected)
@@ -538,7 +558,9 @@ object GroupProgressEvaluator:
     // A waiver takes effect only when the violation it names is found, so
     // that `waived` (below) lists every waiver that shaped the progress.  The
     // waivers of intervals measured from the last completion, and of a short
-    // night in progress, also lift those limits on the next window.
+    // night in progress, also lift those limits on the next window.  An
+    // interval violation that the group permits does the same, and is listed
+    // in `permitted`.
 
     // The elements still to observe that the intervals check: those that
     // count toward the group, or once it has enough, any that could be the
@@ -553,10 +575,11 @@ object GroupProgressEvaluator:
     def minimumAfterLastFor(short: Boolean): Option[GroupConstraintViolation] =
       last.collect { case (t, e) if unpaced(short).exists(startedTooSoon(t, _)) => MinimumInterval(e.id) }
 
-    // The earliest the next element may start, per the minimum interval,
-    // lifted when its violation after the last completion is waived.
+    // The earliest the next element may start, per the minimum interval
+    // while it is strict, and its violation after the last completion isn't
+    // waived.
     def nextStartFor(afterLast: Option[GroupConstraintViolation]): Option[Timestamp] =
-      last.map((t, _) => minInterval.filterNot(_ => afterLast.exists(isWaived)).fold(t)(t +| _))
+      last.map((t, _) => minInterval.filter(_ => branch.strictIntervals && !afterLast.exists(isAccepted)).fold(t)(t +| _))
 
     // A night in progress short of the per-night minimum must take an extra
     // even though the group has enough completions, unless a waiver accepts
@@ -584,10 +607,15 @@ object GroupProgressEvaluator:
         if (!countMet || nightShort) && now > (t +| max)
       yield MaximumInterval(e.id)
 
+    // The maximum interval, while it is strict and its violation after the
+    // last completion isn't waived.
     val lastMaximum: Option[TimeSpan] =
-      maxInterval.filterNot(_ => maximumAfterLast.exists(isWaived))
+      maxInterval.filter(_ => branch.strictIntervals && !maximumAfterLast.exists(isAccepted))
 
-    // The earliest the next element may start, per the minimum interval.
+    // The earliest the next element may start, per the minimum interval: the
+    // minimum interval after the last completion if the intervals are strict,
+    // but the last completion itself if they're lenient or a waiver accepts
+    // the minimum interval's violation measured from it.
     val nextStart: Option[Timestamp] =
       nextStartFor(minimumAfterLast)
 
@@ -622,12 +650,15 @@ object GroupProgressEvaluator:
         case List(n) if branch.sameNight && sites.size == 1 => Some(nightEnd(n.toLocalObservingNight, n.site))
         case _                                              => None
 
-    // The window ends at `Timestamp.Max` when nothing limits its end.  (There
-    // is no window that would end before it starts, rather than one with its
-    // ends swapped, but then the group is unschedulable anyway: the minimum
-    // interval never exceeds the maximum, and a night that ends too soon is a
-    // violation below.)
-    val nextWindow: Option[TimestampInterval] =
+    // The allowed window ends at `Timestamp.Max` when nothing limits its end.
+    // (There is no window that would end before it starts, rather than one
+    // with its ends swapped, but then the group is unschedulable anyway: the
+    // minimum interval never exceeds the maximum, and a night that ends before
+    // the allowed window starts is a violation below.)  The preferred window
+    // narrows it by the intervals, strict or not, and there is none when that
+    // leaves nothing: a lenient group whose night ends before the minimum
+    // interval has passed gets no preferred window rather than a violation.
+    val nextWindow: Option[GroupWindow] =
       for
         (t, _) <- last
         start0 <- nextStart
@@ -635,7 +666,12 @@ object GroupProgressEvaluator:
         start   = (start0 :: perNight.flatMap(_.windowStart).toList).max
         end     = (lastMaximum.map(t +| _).toList ++ sameNightEnd.toList ++ Option.when(nightShort)(perNight.flatMap(_.openNightEnd)).flatten.toList).minOption.getOrElse(Timestamp.Max)
         if start <= end
-      yield TimestampInterval.between(start, end)
+        pStart  = (start :: minInterval.map(t +| _).toList).max
+        pEnd    = (end :: maxInterval.map(t +| _).toList).min
+      yield GroupWindow(
+        preferred = Option.when(pStart <= pEnd)(TimestampInterval.between(pStart, pEnd)),
+        allowed   = TimestampInterval.between(start, end)
+      )
 
     // The violations found, waived or not.  An unschedulable subgroup sinks
     // the group only if the group needs it.  Each completion is checked
@@ -673,18 +709,22 @@ object GroupProgressEvaluator:
         perNight.toList.flatMap(_.maximumViolations).map(ObservationsPerNightMaximum(_))
       ).flatten.distinct
 
-    // Those no waiver accepts, and the waivers that accept the rest.
+    // Those neither waived nor permitted, the waivers that accept some of the
+    // rest, and the rest that the group permits.
     val violations: List[GroupConstraintViolation] =
-      found.filterNot(isWaived)
+      found.filterNot(isAccepted)
 
     val waived: List[GroupConstraintWaiver] =
       found.collect { case w: Waivable => w }.flatMap(waiverFor.get)
 
+    val permitted: List[GroupConstraintViolation] =
+      found.filter(isPermitted)
+
     val progress: GroupProgress =
       NonEmptyList.fromList(violations) match
-        case Some(vs)         => GroupProgress.Unschedulable(completedCount, required, vs, waived)
-        case None if countMet && !nightShort => GroupProgress.Complete(completedCount, required, waived)
-        case None if started  => GroupProgress.Ongoing(completedCount, required, nextWindow, waived)
+        case Some(vs)         => GroupProgress.Unschedulable(completedCount, required, vs, waived, permitted)
+        case None if countMet && !nightShort => GroupProgress.Complete(completedCount, required, waived, permitted)
+        case None if started  => GroupProgress.Ongoing(completedCount, required, nextWindow, waived, permitted)
         case None             => GroupProgress.Pending(required)
 
     val status: GroupStatus = progress.status

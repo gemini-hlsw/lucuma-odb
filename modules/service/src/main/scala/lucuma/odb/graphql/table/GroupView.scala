@@ -24,6 +24,7 @@ trait GroupView[F[_]] extends BaseMapping[F]:
     val MaxInterval   = col("c_max_interval", time_span.embedded)
     val MinIntervalId = col("c_min_interval_id", group_id.embedded)
     val MaxIntervalId = col("c_max_interval_id", group_id.embedded)
+    val StrictIntervals = col("c_strict_intervals", bool)
     val SameNight     = col("c_same_night", bool)
     val MinObsPerNight   = col("c_min_obs_per_night", int2_pos.opt)
     val MaxObsPerNight   = col("c_max_obs_per_night", int2_pos.opt)

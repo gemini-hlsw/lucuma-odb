@@ -12,6 +12,7 @@ import lucuma.core.model.Group
 import lucuma.core.model.LocalObservingNight
 import lucuma.core.model.Observation
 import lucuma.core.model.User
+import lucuma.core.syntax.timespan.*
 import lucuma.core.util.Timestamp
 import lucuma.odb.graphql.ACursorOps
 import lucuma.odb.graphql.query.GroupTestSupport
@@ -308,3 +309,20 @@ class groupConstraintWaiver extends GroupTestSupport:
       n3 <- waiverCount(g)
     yield assertEquals((n0, n1, n2, n3), (3L, 2L, 1L, 0L))
 
+  test("a permitted violation may be waived, and stays accepted once the intervals are strict"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2), minI = Some(1.hrTimeSpan))
+      _  <- completeObservation(o1)
+      _  <- startObservation(o2)
+      w  <- waive(pi, g, s"""{ code: MINIMUM_INTERVAL, element: { observationId: "$o1" } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { strictIntervals: true }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      js <- query(pi, s"""query { group(groupId: "$g") { progress { status violations { code } waived { id } permitted { code } } } }""")
+    yield
+      val c = js.hcursor.downFields("group", "progress")
+      assertEquals(c.downField("status").require[String], "ONGOING")
+      assertEquals(c.downField("violations").focus.get, json"""[]""")
+      assertEquals(c.downField("waived").focus.get, json"""[{ "id": ${w.hcursor.downField("id").focus.get} }]""")
+      assertEquals(c.downField("permitted").focus.get, json"""[]""")

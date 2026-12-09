@@ -26,6 +26,7 @@ object GroupPropertiesInput {
     ordered: Boolean,
     minimumInterval: Option[TimeSpan],
     maximumInterval: Option[TimeSpan],
+    strictIntervals: Boolean,
     sameNight: Boolean,
     minimumObservationsPerNight: Option[PosShort],
     maximumObservationsPerNight: Option[PosShort],
@@ -42,6 +43,7 @@ object GroupPropertiesInput {
         edit.ordered.getOrElse(ordered),
         edit.minimumInterval.toOptionOption.getOrElse(minimumInterval),
         edit.maximumInterval.toOptionOption.getOrElse(maximumInterval),
+        edit.strictIntervals.getOrElse(strictIntervals),
         edit.sameNight.getOrElse(sameNight),
         edit.minimumObservationsPerNight.toOptionOption.getOrElse(minimumObservationsPerNight),
         edit.maximumObservationsPerNight.toOptionOption.getOrElse(maximumObservationsPerNight),
@@ -59,6 +61,7 @@ object GroupPropertiesInput {
     ordered: Option[Boolean],
     minimumInterval: Nullable[TimeSpan],
     maximumInterval: Nullable[TimeSpan],
+    strictIntervals: Option[Boolean],
     sameNight: Option[Boolean],
     minimumObservationsPerNight: Nullable[PosShort],
     maximumObservationsPerNight: Nullable[PosShort],
@@ -68,7 +71,7 @@ object GroupPropertiesInput {
   )
 
   val Empty: Create =
-    Create(None, None, None, false, None, None, false, None, None, None, None, Existence.Default)
+    Create(None, None, None, false, None, None, false, false, None, None, None, None, Existence.Default)
 
   // "Observe 0 of N" is never meaningful, so an OR group must require at least one element.
   // The complementary upper bound (no more than the element count) needs that count and so
@@ -91,6 +94,7 @@ object GroupPropertiesInput {
         BooleanBinding.Option("ordered", rOrdered),
         TimeSpanInput.Binding.Option("minimumInterval", rMinimumInterval),
         TimeSpanInput.Binding.Option("maximumInterval", rMaximumInterval),
+        BooleanBinding.Option("strictIntervals", rStrictIntervals),
         BooleanBinding.Option("sameNight", rSameNight),
         PosShortBinding.Option("minimumObservationsPerNight", rMinimumObservationsPerNight),
         PosShortBinding.Option("maximumObservationsPerNight", rMaximumObservationsPerNight),
@@ -101,8 +105,8 @@ object GroupPropertiesInput {
         val rMinimumRequiredʹ = rMinimumRequired.flatMap: m =>
           if m.exists(_.value < 1) then Result.failure(MinimumRequiredTooSmall)
           else m.success
-        (rName, rDescription, rMinimumRequiredʹ, rOrdered, rMinimumInterval, rMaximumInterval, rSameNight, rMinimumObservationsPerNight, rMaximumObservationsPerNight, rParentGroup, rParentGroupIndex, rExistence).parFlatMapN {
-          (name, description, minimumRequired, ordered, minimumInterval, maximumInterval, sameNight, minimumObservationsPerNight, maximumObservationsPerNight, parentGroup, parentGroupIndex, existence) =>
+        (rName, rDescription, rMinimumRequiredʹ, rOrdered, rMinimumInterval, rMaximumInterval, rStrictIntervals, rSameNight, rMinimumObservationsPerNight, rMaximumObservationsPerNight, rParentGroup, rParentGroupIndex, rExistence).parFlatMapN {
+          (name, description, minimumRequired, ordered, minimumInterval, maximumInterval, strictIntervals, sameNight, minimumObservationsPerNight, maximumObservationsPerNight, parentGroup, parentGroupIndex, existence) =>
             (minimumInterval, maximumInterval) match
               case (Some(min), Some(max)) if max < min => Result.failure("Minimum interval must be less than or equal maximum interval.")
               case _ if sameNight.contains(true) && maximumInterval.isDefined =>
@@ -119,6 +123,7 @@ object GroupPropertiesInput {
                   ordered.getOrElse(false),
                   minimumInterval,
                   maximumInterval,
+                  strictIntervals.getOrElse(false),
                   sameNight.getOrElse(false),
                   minimumObservationsPerNight,
                   maximumObservationsPerNight,
@@ -138,6 +143,7 @@ object GroupPropertiesInput {
         BooleanBinding.Option("ordered", rOrdered),
         TimeSpanInput.Binding.Nullable("minimumInterval", rMinimumInterval),
         TimeSpanInput.Binding.Nullable("maximumInterval", rMaximumInterval),
+        BooleanBinding.Option("strictIntervals", rStrictIntervals),
         BooleanBinding.Option("sameNight", rSameNight),
         PosShortBinding.Nullable("minimumObservationsPerNight", rMinimumObservationsPerNight),
         PosShortBinding.Nullable("maximumObservationsPerNight", rMaximumObservationsPerNight),
@@ -148,8 +154,8 @@ object GroupPropertiesInput {
         val rMinimumRequiredʹ = rMinimumRequired.flatMap: m =>
           if m.toOption.exists(_.value < 1) then Result.failure(MinimumRequiredTooSmall)
           else m.success
-        (rName, rDescription, rMinimumRequiredʹ, rOrdered, rMinimumInterval, rMaximumInterval, rSameNight, rMinimumObservationsPerNight, rMaximumObservationsPerNight, rParentGroup, rParentGroupIndex, rExistence).parFlatMapN {
-          (name, description, minimumRequired, ordered, minimumInterval, maximumInterval, sameNight, minimumObservationsPerNight, maximumObservationsPerNight, parentGroup, parentGroupIndex, existence) =>
+        (rName, rDescription, rMinimumRequiredʹ, rOrdered, rMinimumInterval, rMaximumInterval, rStrictIntervals, rSameNight, rMinimumObservationsPerNight, rMaximumObservationsPerNight, rParentGroup, rParentGroupIndex, rExistence).parFlatMapN {
+          (name, description, minimumRequired, ordered, minimumInterval, maximumInterval, strictIntervals, sameNight, minimumObservationsPerNight, maximumObservationsPerNight, parentGroup, parentGroupIndex, existence) =>
             (minimumInterval.toOption, maximumInterval.toOption) match // Scala can't typecheck it if we match Nullable.NonNull for some reason :-\
               case (Some(min), Some(max)) if max < min => Result.failure("Minimum interval must be less than or equal maximum interval.")
               case _ if sameNight.contains(true) && maximumInterval.toOption.isDefined =>
@@ -166,6 +172,7 @@ object GroupPropertiesInput {
                   ordered,
                   minimumInterval,
                   maximumInterval,
+                  strictIntervals,
                   sameNight,
                   minimumObservationsPerNight,
                   maximumObservationsPerNight,

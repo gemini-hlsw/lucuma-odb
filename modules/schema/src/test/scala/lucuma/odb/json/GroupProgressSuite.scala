@@ -40,7 +40,10 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "status": "ONGOING",
           "completed": 0,
           "required": 1,
-          "nextWindow": { "start": ${Timestamp.Min}, "end": ${Timestamp.Max} },
+          "nextWindow": {
+            "preferred": { "start": ${Timestamp.Min}, "end": ${Timestamp.Max} },
+            "allowed":   { "start": ${Timestamp.Min}, "end": null }
+          },
           "violations": []
         }
       """
@@ -51,7 +54,10 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "status": "ONGOING",
           "completed": 0,
           "required": 1,
-          "nextWindow": { "start": ${Timestamp.Max}, "end": ${Timestamp.Min} },
+          "nextWindow": {
+            "preferred": { "start": ${Timestamp.Max}, "end": ${Timestamp.Min} },
+            "allowed":   { "start": ${Timestamp.Min}, "end": null }
+          },
           "violations": []
         }
       """
