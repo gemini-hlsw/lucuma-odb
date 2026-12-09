@@ -54,13 +54,13 @@ import lucuma.core.util.Timestamp
 import lucuma.odb.data.ArchiveDuplication
 import lucuma.odb.data.AtomExecutionState
 import lucuma.odb.data.BlindOffsetType
-import lucuma.odb.data.ScorpioFpuMaskType
 import lucuma.odb.data.DatabaseOperation
 import lucuma.odb.data.EditType
 import lucuma.odb.data.ExecutionEventType
 import lucuma.odb.data.Existence
 import lucuma.odb.data.Extinction
 import lucuma.odb.data.PosAngleConstraintMode
+import lucuma.odb.data.ScorpioFpuMaskType
 import lucuma.odb.data.StepExecutionState
 import lucuma.odb.data.SummaryStyle
 import lucuma.odb.data.Tag
