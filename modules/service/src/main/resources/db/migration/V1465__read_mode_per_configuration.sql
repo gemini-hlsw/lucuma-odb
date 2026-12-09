@@ -51,27 +51,38 @@ UPDATE t_gnirs_imaging_filter f
    AND e.c_exposure_time_mode    = 'time_and_count'
    AND m.c_read_mode IS NOT NULL;
 
+-- Flamingos 2 imaging's Auto is Bright, but V1356 left the old default in place
+-- for observations that had started executing.  A time-and-count filter of such
+-- an observation keeps that default as an explicit read mode.  Its reads, unless
+-- explicit, follow the read mode as before.
 UPDATE t_flamingos_2_imaging_filter f
-   SET c_read_mode = m.c_read_mode,
+   SET c_read_mode = COALESCE(m.c_read_mode, NULLIF(m.c_read_mode_default, 'Bright')),
        c_reads     = m.c_reads
   FROM t_flamingos_2_imaging m, t_exposure_time_mode e
  WHERE m.c_observation_id        = f.c_observation_id
    AND e.c_exposure_time_mode_id = f.c_exposure_time_mode_id
    AND e.c_exposure_time_mode    = 'time_and_count'
-   AND (m.c_read_mode IS NOT NULL OR m.c_reads IS NOT NULL);
+   AND (m.c_read_mode IS NOT NULL OR m.c_reads IS NOT NULL OR m.c_read_mode_default <> 'Bright');
 
 -- The configuration's hash and, for a signal-to-noise configuration that had an
 -- explicit read mode, its generated sequence change, so recompute every affected
--- observation.
-UPDATE t_obscalc c
-   SET c_obscalc_state = 'pending'
- WHERE c.c_observation_id IN (
-   SELECT c_observation_id FROM t_gnirs_spectroscopy
-   UNION
-   SELECT c_observation_id FROM t_gnirs_imaging
-   UNION
-   SELECT c_observation_id FROM t_flamingos_2_imaging
- );
+-- observation.  invalidate_obscalc_many bumps the last invalidation time, so a
+-- calculation running across the migration doesn't store a stale result as ready.
+DO $$
+DECLARE
+  obs_ids d_observation_id[];
+BEGIN
+  SELECT ARRAY(
+    SELECT c_observation_id FROM t_gnirs_spectroscopy
+    UNION
+    SELECT c_observation_id FROM t_gnirs_imaging
+    UNION
+    SELECT c_observation_id FROM t_flamingos_2_imaging
+    ORDER BY 1
+  ) INTO obs_ids;
+  CALL invalidate_obscalc_many(obs_ids);
+END;
+$$;
 
 -- The views select m.*, so they must be dropped before the mode-level columns.
 

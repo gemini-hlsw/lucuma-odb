@@ -387,21 +387,24 @@ object GnirsSpectroscopyService:
         ws:  NonEmptyList[GnirsCentralWavelengthConfigInput],
         oid: Observation.Id
       )(using Transaction[F]): ResultT[F, Unit] =
+        // Whether an entry sets `field`.  Only a time-and-count entry can: under a
+        // signal-to-noise mode the binding forces coadds to 1, and a science
+        // observation drops the read mode, so the value is ignored there.
+        def userSet(field: GnirsCentralWavelengthConfigInput => Boolean): Boolean =
+          ws.exists: w =>
+            field(w) && !w.exposureTimeMode.toOption.exists:
+              case ExposureTimeMode.SignalToNoiseMode(_, _) => true
+              case _                                        => false
+
         for
-          // The binding forces coadds to 1 under a signal-to-noise mode, so only a
-          // time-and-count entry can carry a user-set value.
           _    <- ResultT.fromResult:
-                    val userCoadds = ws.exists: w =>
-                      w.coadds.isDefined && !w.exposureTimeMode.toOption.exists:
-                        case ExposureTimeMode.SignalToNoiseMode(_, _) => true
-                        case _                                        => false
-                    if userCoadds then
+                    if userSet(_.coadds.isDefined) then
                       OdbError.InvalidArgument(
                         s"The coadds of telluric calibration $oid cannot be edited.".some
                       ).asFailure
                     else Result.unit
           _    <- ResultT.fromResult:
-                    if ws.exists(_.explicitReadMode.isDefined) then
+                    if userSet(_.explicitReadMode.isDefined) then
                       OdbError.InvalidArgument(
                         s"The read mode of telluric calibration $oid cannot be edited.".some
                       ).asFailure

@@ -28,14 +28,17 @@ import lucuma.odb.service.workflow.ObservationValidator
  * imaging filter, in time-and-count mode) against the minimum exposure time of
  * that read mode.  Each error names the configuration, which the step check
  * cannot do, so `StepViolationValidator` leaves out the science sequence
- * violations reported here.  Only errors are checked: Auto never picks a read
- * mode that the exposure time rules out.
+ * violations reported here.  Only the read mode's own limits are checked, and
+ * only the errors: Auto never picks a read mode that the exposure time rules
+ * out, and a rule that doesn't depend on the read mode (Flamingos 2 whole
+ * seconds) is left to the step check.  Otherwise its violation would be named
+ * after this configuration and, being identical, suppressed for every other.
  */
 object ExplicitReadModeValidator extends ObservationValidator:
 
   /**
    * A configuration with an explicit read mode: its name in a message, its
-   * exposure time and the rules of the read mode.
+   * exposure time and the rules for that instrument and read mode.
    */
   private case class Explicit(
     label: String,
@@ -43,7 +46,9 @@ object ExplicitReadModeValidator extends ObservationValidator:
     rules: List[ExposureRule]
   ):
     def violations: List[StepViolation] =
-      ExposureRules.check(rules.filter(_.isError), time, ObserveClass.Science)
+      val limits = rules.collect:
+        case r: ExposureRule.Limits if r.isError => r
+      ExposureRules.check(limits, time, ObserveClass.Science)
 
   def message(label: String, v: StepViolation): String =
     s"$label: ${v.message}"

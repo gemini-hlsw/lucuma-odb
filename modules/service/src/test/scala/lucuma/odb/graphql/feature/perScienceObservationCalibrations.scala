@@ -4267,6 +4267,36 @@ class perScienceObservationCalibrations
                   )
     yield ()
 
+  test("telluric etm override: GNIRS ignores a read mode on a signal-to-noise entry (sc-11587)"):
+    // As for a science observation, where a signal-to-noise entry drops its read mode.
+    for
+      pid      <- createProgramAs(pi)
+      (_, tel) <- createGnirsWithTelluric(pid)
+      _        <- setGnirsCentralWavelengths(
+                    tel,
+                    """{ centralWavelength: { nanometers: 1600 }
+                         exposureTimeMode: { signalToNoise: { value: 50 at: { nanometers: 1600 } } }
+                         explicitReadMode: FAINT }
+                       { centralWavelength: { nanometers: 1650 } }"""
+                  )
+      _        <- expect(
+                    user     = pi,
+                    query    = s"""query {
+                      observation(observationId: "$tel") {
+                        observingMode { gnirsSpectroscopy { centralWavelengths { explicitReadMode } } }
+                      }
+                    }""",
+                    expected = json"""{
+                      "observation": {
+                        "observingMode": { "gnirsSpectroscopy": { "centralWavelengths": [
+                          { "explicitReadMode": null },
+                          { "explicitReadMode": null }
+                        ] } }
+                      }
+                    }""".asRight
+                  )
+    yield ()
+
   test("telluric etm override: a user-defined GNIRS telluric takes its own wavelengths, modes and coadds"):
     // Three wavelengths where the science has two: the PI owns the list as well.
     val entries: String =
