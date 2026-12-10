@@ -4,7 +4,6 @@
 package lucuma.odb.sequence.imaging.pattern
 
 import cats.data.NonEmptyList
-import cats.effect.SyncIO
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.FixedGridShape
@@ -55,9 +54,7 @@ class ExpansionSuite extends FunSuite:
     e:       Int         = 1,
     roundUp: Boolean     = true
   ): List[Stop[String]] =
-    expand[SyncIO, String](
-      Input(pat, order, NonEmptyList.fromListUnsafe(filters.map((f, n) => (f, p(n)))), p(e), roundUp)
-    ).unsafeRunSync()
+    expand(Input(pat, order, NonEmptyList.fromListUnsafe(filters.map((f, n) => (f, p(n)))), p(e), roundUp))
 
   private def counts(stops: List[Stop[String]]): (Int, Int) =
     (

@@ -94,7 +94,7 @@ A pattern can only be built with `Pattern.from`, which takes the flat lists and 
 
 `Expansion.Input[A]` is the pattern, the filters in visiting order with the object exposures each one requires, the `FilterOrder`, `exposuresPerOffset` and `roundUp`. `A` is the filter type and is only carried through to the stops.
 
-`Expansion.expand` returns the stops in sequence order. The rules:
+`Expansion.expand` returns the stops in sequence order. It is a pure function: random positions come from the seed of their generator. The rules:
 
 - **Only object exposures count** towards a filter's required exposures. Sky exposures are extra.
 - **A pattern without an "all" segment repeats.** Its cycles run until the filter has its exposures. A generator continues from where the previous cycle left it.
