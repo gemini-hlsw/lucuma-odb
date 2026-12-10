@@ -78,4 +78,20 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
     assert(waiver("ORDER", element).as[GroupConstraintWaiver].isRight)
     assert(waiver("INSUFFICIENT_ELEMENTS", Json.Null).as[GroupConstraintWaiver].isLeft)
 
+  test("a permitted violation that can't be waived doesn't decode"):
+    val progress = (code: String, element: Json) =>
+      json"""
+        {
+          "status": "COMPLETE",
+          "completed": 1,
+          "required": 1,
+          "nextWindow": null,
+          "violations": [],
+          "permitted": [{ "code": $code, "element": $element, "night": null, "subgroupId": null }]
+        }
+      """
+    val element = json"""{ "groupId": null, "observationId": "o-1" }"""
+    assert(progress("MINIMUM_INTERVAL", element).as[GroupProgress].isRight)
+    assert(progress("INSUFFICIENT_ELEMENTS", Json.Null).as[GroupProgress].isLeft)
+
 }

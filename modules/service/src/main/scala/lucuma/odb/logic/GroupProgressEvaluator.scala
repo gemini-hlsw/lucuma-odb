@@ -717,8 +717,8 @@ object GroupProgressEvaluator:
     val waived: List[GroupConstraintWaiver] =
       found.collect { case w: Waivable => w }.flatMap(waiverFor.get)
 
-    val permitted: List[GroupConstraintViolation] =
-      found.filter(isPermitted)
+    val permitted: List[Waivable] =
+      found.collect { case w: Waivable if isPermitted(w) => w }
 
     val progress: GroupProgress =
       NonEmptyList.fromList(violations) match

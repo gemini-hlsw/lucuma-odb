@@ -137,6 +137,13 @@ trait GroupProgressCodec:
         case Code.InsufficientElements              => Unwaivable.InsufficientElements.asRight
         case Code.SubgroupUnschedulable             => c.downField("subgroupId").as[Group.Id].map(Unwaivable.SubgroupUnschedulable(_))
 
+  // A violation that may be waived, or permitted.
+  given Decoder_GroupConstraintViolation_Waivable: Decoder[GroupConstraintViolation.Waivable] =
+    Decoder.instance: c =>
+      c.as[GroupConstraintViolation].flatMap:
+        case w: GroupConstraintViolation.Waivable => w.asRight
+        case u                                    => DecodingFailure(s"A ${u.code} violation can't be waived", c.history).asLeft
+
   given Encoder_Attribution: Encoder[Attribution] =
     Encoder.instance: a =>
       Json.obj(
@@ -168,9 +175,7 @@ trait GroupProgressCodec:
       for
         id <- c.downField("id").as[GroupConstraintWaiver.Id]
         g  <- c.downField("groupId").as[Group.Id]
-        v  <- c.downField("violation").as[GroupConstraintViolation].flatMap:
-                case w: GroupConstraintViolation.Waivable => w.asRight
-                case u                                    => DecodingFailure(s"A ${u.code} violation can't be waived", c.history).asLeft
+        v  <- c.downField("violation").as[GroupConstraintViolation.Waivable]
         a  <- c.downField("granted").as[Attribution]
         r  <- c.downField("revoked").as[Option[Attribution]]
       yield GroupConstraintWaiver(id, g, v, a, r)
@@ -188,8 +193,8 @@ trait GroupProgressCodec:
         c.downField("waived").as[Option[List[GroupConstraintWaiver]]].map(_.orEmpty)
 
       // Empty when not selected.
-      def permitted: Decoder.Result[List[GroupConstraintViolation]] =
-        c.downField("permitted").as[Option[List[GroupConstraintViolation]]].map(_.orEmpty)
+      def permitted: Decoder.Result[List[GroupConstraintViolation.Waivable]] =
+        c.downField("permitted").as[Option[List[GroupConstraintViolation.Waivable]]].map(_.orEmpty)
 
       for
         s <- c.downField("status").as[GroupStatus]
@@ -236,7 +241,7 @@ trait GroupProgressCodec:
         "nextWindow" -> nextWindow.map(windowJson).asJson,
         "violations" -> violations.asJson,
         "waived"     -> p.waived.asJson,
-        "permitted"  -> p.permitted.asJson
+        "permitted"  -> (p.permitted: List[GroupConstraintViolation]).asJson
       )
 
 object groupprogress extends GroupProgressCodec
