@@ -69,13 +69,20 @@ Every generator wraps: when a list runs out it starts again from its first posit
 
 ### `Segment`
 
-`generator` is an index into the pattern's generators. `purpose` is object or sky. `count` is how many positions to take; no count means "all", as many as the filter's exposures need. `guiding` overrides the default guide state, which is guided on the object and unguided on the sky.
+`generatorIdx` is an index into the pattern's generators. `purpose` is object or sky. `count` is how many positions to take; no count means "all", as many as the filter's exposures need. `guiding` overrides the default guide state, which is guided on the object and unguided on the sky.
 
 ### `Pattern`
 
-Generators and segments. It can only be built with `Pattern.from`, which rejects a pattern when:
+Generators and segments, in one of two shapes:
 
-- it has no segment, or no object segment
+- `Pattern.Repeating`: every segment takes a number of positions. The cycle repeats until each filter has its object exposures.
+- `Pattern.SinglePass`: one object segment takes all the positions (`all`), with sky segments `before` and `after` it. It runs once.
+
+Both give `generators` and the flat, ordered `segments`.
+
+A pattern can only be built with `Pattern.from`, which takes the flat lists and picks the shape. It rejects a pattern when:
+
+- it has no generator, no segment, or no object segment
 - a segment names a generator that does not exist
 - more than one segment takes all the positions, or a sky segment does
 - a segment takes all the positions and another object segment exists

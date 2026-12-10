@@ -68,8 +68,8 @@ object Expansion:
   ): (Map[Int, Int], List[(Segment, List[Int])]) =
     segments.mapAccumulate(start):
       case (next, (s, n)) =>
-        val i = next.getOrElse(s.generator, 0)
-        (next.updated(s.generator, i + n), (s, List.range(i, i + n)))
+        val i = next.getOrElse(s.generatorIdx, 0)
+        (next.updated(s.generatorIdx, i + n), (s, List.range(i, i + n)))
 
   // One filter's cycles, each with the draws of its segments in order.
   private def cycles[A](in: Input[A], filter: A, required: Int): List[List[Draw[A]]] =
@@ -113,10 +113,9 @@ object Expansion:
   // Groups that each visit every filter. Stops are spread over as many groups
   // as the filter with the fewest stops has. The sky before and after the
   // object segment, a segment's count per filter, brackets every group.
-  private def singlePassInterleaved[A](in: Input[A]): List[Draw[A]] =
+  private def singlePassInterleaved[A](in: Input[A], pattern: Pattern.SinglePass): List[Draw[A]] =
     val e          = in.exposuresPerOffset.value
     val filters    = in.filters.toList
-    val segments   = in.pattern.segments.toList
     val stops      = filters.map((f, n) => f -> stopSizes(n.value, e, in.roundUp))
     val groupCount = stops.map(_._2.size).min
 
@@ -129,9 +128,7 @@ object Expansion:
         .transpose
         .map(_.flatten)
 
-    val (before, rest) = segments.span(_.isSky)
-    val all            = rest.head
-    val after          = rest.tail
+    val Pattern.SinglePass(_, before, all, after) = pattern
 
     def perFilter(ss: List[Segment]): List[(Segment, Int)] =
       ss.map(s => (s, s.count.fold(0)(_.value) * filters.size))
@@ -184,23 +181,25 @@ object Expansion:
    * @tparam A the filter type
    */
   def expand[F[_]: Sync, A](in: Input[A]): F[List[Stop[A]]] =
-    val draws =
-      if in.pattern.isSinglePass && in.order === FilterOrder.Interleaved then singlePassInterleaved(in)
-      else cycled(in)
+    val draws = (in.pattern, in.order) match
+      case (p: Pattern.SinglePass, FilterOrder.Interleaved) => singlePassInterleaved(in, p)
+      case _                                                => cycled(in)
 
     // Each filter draws its own run, so the batch covers the longest one.
     val totals: Map[Int, Int] =
       draws
-        .groupMapReduce(d => (d.segment.generator, d.filter))(_.index + 1)(_ max _)
+        .groupMapReduce(d => (d.segment.generatorIdx, d.filter))(_.index + 1)(_ max _)
         .toList
         .groupMapReduce(_._1._1)(_._2)(_ max _)
 
-    positions(in.pattern.generators, totals).map: lookup =>
+    val generators = in.pattern.generators.toList
+
+    positions(generators, totals).map: lookup =>
       val stops = draws.flatMap: d =>
         val s    = d.segment
-        val base = lookup(s.generator)(d.index).orElse(Option.when(s.isObject)(TelescopeConfig.Default))
+        val base = lookup(s.generatorIdx)(d.index).orElse(Option.when(s.isObject)(TelescopeConfig.Default))
         base.map: tc =>
-          val guide = in.pattern.generators(s.generator) match
+          val guide = generators(s.generatorIdx) match
             case PatternGenerator.Enumerated(_) => tc.guiding
             case _                              => s.guideState
           Stop(d.filter, TelescopeConfig(tc.offset, guide, s.purpose), d.exposures, d.atom.some)
