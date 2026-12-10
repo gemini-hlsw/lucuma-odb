@@ -94,7 +94,7 @@ class ExpansionSuite extends FunSuite:
     assertEquals(stops.take(10).map(_.telescopeConfig), stops.slice(10, 20).map(_.telescopeConfig))
 
   test("alternating object and sky"):
-    val stops = run(pattern(objectThenSky.generators*)(seg(0, Object, 1), seg(1, Sky, 1)), List("J" -> 12))
+    val stops = run(pattern(objectThenSky.generators.toList*)(seg(0, Object, 1), seg(1, Sky, 1)), List("J" -> 12))
     assertEquals(counts(stops), (12, 12))
     assertEquals(atoms(stops), 12)
     // each cycle moves on to the next grid position
@@ -189,7 +189,7 @@ class ExpansionSuite extends FunSuite:
 
   test("round-up off skips later object segments"):
     val stops = run(
-      pattern(objectThenSky.generators*)(seg(0, Object, 2), seg(1, Sky, 1), seg(0, Object, 2)),
+      pattern(objectThenSky.generators.toList*)(seg(0, Object, 2), seg(1, Sky, 1), seg(0, Object, 2)),
       List("J" -> 5),
       roundUp = false
     )
@@ -236,6 +236,17 @@ class ExpansionSuite extends FunSuite:
     val pat = pattern(random(), spiral(at(300)))(seg(0, Object, 4), seg(1, Sky, 2))
     assertEquals(run(pat, List("J" -> 9, "K" -> 5)), run(pat, List("J" -> 9, "K" -> 5)))
 
+  test("a pattern with an all segment is a single pass"):
+    val gs = List(random(), random(at(300)))
+    assert(Pattern.from(gs, List(seg(1, Sky, 1), all(0), seg(1, Sky, 2))).exists:
+      case Pattern.SinglePass(_, b, a, af) => b.size === 1 && a.isAll && af.size === 1
+      case _                               => false
+    )
+    assert(Pattern.from(gs, List(seg(0, Object, 1), seg(1, Sky, 1))).exists:
+      case Pattern.Repeating(_, _) => true
+      case _                       => false
+    )
+
   test("invalid patterns"):
     val gs = List(random(), random(at(300)))
     def invalid(ss: Segment*): Unit = assert(Pattern.from(gs, ss.toList).isLeft, ss.toString)
@@ -245,6 +256,7 @@ class ExpansionSuite extends FunSuite:
     invalid(all(0), all(1))
     invalid(seg(0, Object, 1), Segment(1, Sky, none, none))
     invalid(all(0), seg(1, Object, 1))
+    assert(Pattern.from(Nil, List(all(0))).isLeft)
     assert(
       Pattern.from(
         List(Enumerated(NonEmptyList.one(TelescopeConfig.Default))),
