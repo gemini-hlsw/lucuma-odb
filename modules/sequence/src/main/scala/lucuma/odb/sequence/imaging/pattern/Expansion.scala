@@ -6,12 +6,14 @@ package lucuma.odb.sequence.imaging.pattern
 import cats.Eq
 import cats.data.NonEmptyList
 import cats.derived.*
-import cats.effect.Sync
+import cats.effect.SyncIO
 import cats.effect.std.Random
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.model.sequence.TelescopeConfig
+
+import scala.annotation.tailrec
 
 /**
  * Turns a pattern into the ordered stops of an imaging sequence. It depends
@@ -72,7 +74,7 @@ object Expansion:
         (next.updated(s.generatorIdx, i + n), (s, List.range(i, i + n)))
 
   // One filter's cycles, each with the draws of its segments in order.
-  private def cycles[A](in: Input[A], filter: A, required: Int): List[List[Draw[A]]] =
+  private def cycles[A](in: Input[A], filter: A, required: Int): List[List[Draw[A]]] = {
     val e = in.exposuresPerOffset.value
 
     def segmentCounts(remaining: Int): List[(Segment, List[Int])] =
@@ -89,6 +91,7 @@ object Expansion:
             (rem - sizes.sum, (s, sizes))
         ._2
 
+    @tailrec
     def go(remaining: Int, next: Map[Int, Int], acc: List[List[Draw[A]]]): List[List[Draw[A]]] =
       if remaining <= 0 then acc.reverse
       else
@@ -100,6 +103,7 @@ object Expansion:
         go(remaining - taken, nextʹ, draws :: acc)
 
     go(required, Map.empty, Nil)
+  }
 
   private def cycled[A](in: Input[A]): List[Draw[A]] =
     val perFilter = in.filters.toList.map((f, n) => cycles(in, f, n.value))
@@ -154,33 +158,40 @@ object Expansion:
       .flatten
 
   // The n-th position of each generator, given how many draws are made in all.
-  private def positions[F[_]: Sync](
+  private def positions(
     generators: List[PatternGenerator],
     totals:     Map[Int, Int]
-  ): F[Map[Int, Int => Option[TelescopeConfig]]] =
+  ): Map[Int, Int => Option[TelescopeConfig]] =
     generators.zipWithIndex
-      .traverse: (g, gi) =>
-        val lookup: F[Int => Option[TelescopeConfig]] = g match
-          case PatternGenerator.NoOffsets                   =>
-            ((_: Int) => none[TelescopeConfig]).pure[F]
-          case PatternGenerator.Enumerated(values)          =>
+      .map: (g, gi) =>
+        val lookup: Int => Option[TelescopeConfig] = g match
+          case PatternGenerator.NoOffsets                 =>
+            _ => none
+          case PatternGenerator.Enumerated(values)        =>
             val v = values.toList.toVector
-            ((i: Int) => v(i % v.size).some).pure[F]
-          case PatternGenerator.Computed(og, seed, fixed)   =>
-            PosInt.unapply(fixed.fold(totals.getOrElse(gi, 0))(_.value)).fold(((_: Int) => none[TelescopeConfig]).pure[F]): n =>
-              Random.scalaUtilRandomSeedLong[F](seed).flatMap: r =>
-                given Random[F] = r
-                og.generate[F](n).map: os =>
-                  val v = os.toList.toVector
-                  (i: Int) => TelescopeConfig.Default.copy(offset = v(i % v.size)).some
-        lookup.tupleLeft(gi)
-      .map(_.toMap)
+            i => v(i % v.size).some
+          case PatternGenerator.Computed(og, seed, fixed) =>
+            PosInt.unapply(fixed.fold(totals.getOrElse(gi, 0))(_.value)).fold((_: Int) => none[TelescopeConfig]): n =>
+              // The seed fixes the result, so the effect stays inside.
+              val v = Random
+                .scalaUtilRandomSeedLong[SyncIO](seed)
+                .flatMap: r =>
+                  given Random[SyncIO] = r
+                  og.generate[SyncIO](n)
+                .unsafeRunSync()
+                .toList
+                .toVector
+              i => TelescopeConfig.Default.copy(offset = v(i % v.size)).some
+        gi -> lookup
+      .toMap
 
   /**
-   * @tparam F the effect in which the seeded random positions are generated
+   * The stops of the sequence, in order. The same input always gives the
+   * same stops: random positions come from the seed of their generator.
+   *
    * @tparam A the filter type
    */
-  def expand[F[_]: Sync, A](in: Input[A]): F[List[Stop[A]]] =
+  def expand[A](in: Input[A]): List[Stop[A]] =
     val draws = (in.pattern, in.order) match
       case (p: Pattern.SinglePass, FilterOrder.Interleaved) => singlePassInterleaved(in, p)
       case _                                                => cycled(in)
@@ -194,15 +205,16 @@ object Expansion:
 
     val generators = in.pattern.generators.toList
 
-    positions(generators, totals).map: lookup =>
-      val stops = draws.flatMap: d =>
-        val s    = d.segment
-        val base = lookup(s.generatorIdx)(d.index).orElse(Option.when(s.isObject)(TelescopeConfig.Default))
-        base.map: tc =>
-          val guide = generators(s.generatorIdx) match
-            case PatternGenerator.Enumerated(_) => tc.guiding
-            case _                              => s.guideState
-          Stop(d.filter, TelescopeConfig(tc.offset, guide, s.purpose), d.exposures, d.atom.some)
+    val lookup = positions(generators, totals)
 
-      if stops.exists(_.telescopeConfig.purpose === OffsetPurpose.Sky) then stops
-      else stops.map(_.copy(atom = none))
+    val stops = draws.flatMap: d =>
+      val s    = d.segment
+      val base = lookup(s.generatorIdx)(d.index).orElse(Option.when(s.isObject)(TelescopeConfig.Default))
+      base.map: tc =>
+        val guide = generators(s.generatorIdx) match
+          case PatternGenerator.Enumerated(_) => tc.guiding
+          case _                              => s.guideState
+        Stop(d.filter, TelescopeConfig(tc.offset, guide, s.purpose), d.exposures, d.atom.some)
+
+    if stops.exists(_.telescopeConfig.purpose === OffsetPurpose.Sky) then stops
+    else stops.map(_.copy(atom = none))
