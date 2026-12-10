@@ -42,6 +42,7 @@ import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.ObservingMode
 import lucuma.odb.sequence.ObservingMode.Syntax.*
 import lucuma.odb.sequence.data.StreamingExecutionConfig
+import lucuma.odb.sequence.data.UnsplittableAtom
 import lucuma.odb.sequence.daytimecal.Config as DaytimeConfig
 import lucuma.odb.sequence.gmos.InitialConfigs as GmosInitialConfigs
 import lucuma.odb.sequence.gmos.longslit.LongSlit as GmosLongSlit
@@ -564,6 +565,12 @@ object GeneratorStreaming:
           cfg <- extractMode(ObservingMode.ScorpioImagingName, context)(_.asScorpioImaging)
           rol  = context.params.calibrationRole
           _   <- EitherT.cond[F](cfg.stepCount.value <= Generator.SequenceAtomLimit, (), GeneratorError.sequenceTooLong(context.oid))
+          // With skies the whole sequence is a single atom.
+          _   <- EitherT.cond[F](
+                   cfg.skyCount.value <= 0 || cfg.stepCount.value + 2 * cfg.skyCount.value <= UnsplittableAtom.StepLimit.value,
+                   (),
+                   GeneratorError.sequenceUnavailable(context.oid, s"The generated sequence is too long (more than ${UnsplittableAtom.StepLimit} steps in an atom).")
+                 )
           _   <- EitherT.fromEither(Imaging.dynamicFrom(context.oid, cfg).flatMap(scorpioSupported(context, Imaging.Static, _)))
           gen <- EitherT(Imaging.instantiate(context.oid, calculator.scorpioStep, context.namespace, cfg, rol))
           res <- collapseIfNecessary(context, gen)

@@ -11,6 +11,7 @@ import io.circe.literal.*
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.odb.logic.Generator.SequenceAtomLimit
+import lucuma.odb.sequence.data.UnsplittableAtom
 
 class executionSciScorpioImaging extends ExecutionTestSupport:
 
@@ -206,6 +207,22 @@ class executionSciScorpioImaging extends ExecutionTestSupport:
   test("generation - too many steps"):
     createScorpio(scorpioInput(SequenceAtomLimit + 1)).flatMap: (_, o) =>
       expect(pi, scienceQuery(o), List(s"Could not generate a sequence for $o: The generated sequence is too long (more than $SequenceAtomLimit atoms).").asLeft)
+
+  test("generation - too many steps in the sky atom"):
+    val skies = (UnsplittableAtom.StepLimit.value - 2) / 2
+    val input = scorpioInput(
+      3,
+      s"""
+        skyCount: $skies
+        skyOffsets: {
+          enumerated: {
+            values: [ { offset: { p: { arcseconds: 0 }, q: { arcseconds: 300 } }, guiding: DISABLED } ]
+          }
+        }
+      """
+    )
+    createScorpio(input).flatMap: (_, o) =>
+      expect(pi, scienceQuery(o), List(s"Could not generate a sequence for $o: The generated sequence is too long (more than ${UnsplittableAtom.StepLimit} steps in an atom).").asLeft)
 
   test("execution - the recorded step is read back"):
     for
