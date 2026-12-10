@@ -505,7 +505,7 @@ class updateObservations_GnirsImaging extends OdbSuite with UpdateObservationsOp
           ]
           variant: {
             grouped: {
-              offsets: {
+              pattern: { generators: [ {
                 enumerated: {
                   values: [
                     {
@@ -524,8 +524,7 @@ class updateObservations_GnirsImaging extends OdbSuite with UpdateObservationsOp
                     }
                   ]
                 }
-              }
-              skyOffsets: {
+              }, {
                 random: {
                   size: { arcseconds: 14.0 }
                   center: {
@@ -533,7 +532,7 @@ class updateObservations_GnirsImaging extends OdbSuite with UpdateObservationsOp
                     q: { arcseconds: 16.0 }
                   }
                 }
-              }
+              } ], segments: [ { generator: 0, purpose: OBJECT } ] }
             }
           }
         }
@@ -548,25 +547,24 @@ class updateObservations_GnirsImaging extends OdbSuite with UpdateObservationsOp
             filters { filter }
             variant {
               grouped {
-                offsets {
-                  generatorType
-                  enumerated {
-                    values {
-                      offset {
+                pattern {
+                  generators {
+                    generatorType
+                    enumerated {
+                      values {
+                        offset {
+                          p { arcseconds }
+                          q { arcseconds }
+                        }
+                        guiding
+                      }
+                    }
+                    random {
+                      size { arcseconds }
+                      center {
                         p { arcseconds }
                         q { arcseconds }
                       }
-                      guiding
-                    }
-                  }
-                }
-                skyOffsets {
-                  generatorType
-                  random {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
                     }
                   }
                 }
@@ -591,36 +589,42 @@ class updateObservations_GnirsImaging extends OdbSuite with UpdateObservationsOp
                   ],
                   "variant": {
                     "grouped": {
-                      "offsets": {
-                        "generatorType": "ENUMERATED",
-                        "enumerated": {
-                          "values": [
-                            {
-                              "offset": {
-                                "p": { "arcseconds": 10 },
-                                "q": { "arcseconds": 11 }
-                              },
-                              "guiding": "ENABLED"
+                      "pattern": {
+                        "generators": [
+                          {
+                            "generatorType": "ENUMERATED",
+                            "enumerated": {
+                              "values": [
+                                {
+                                  "offset": {
+                                    "p": { "arcseconds": 10 },
+                                    "q": { "arcseconds": 11 }
+                                  },
+                                  "guiding": "ENABLED"
+                                },
+                                {
+                                  "offset": {
+                                    "p": { "arcseconds": 12 },
+                                    "q": { "arcseconds": 13 }
+                                  },
+                                  "guiding": "ENABLED"
+                                }
+                              ]
                             },
-                            {
-                              "offset": {
-                                "p": { "arcseconds": 12 },
-                                "q": { "arcseconds": 13 }
-                              },
-                              "guiding": "ENABLED"
+                            "random": null
+                          },
+                          {
+                            "generatorType": "RANDOM",
+                            "enumerated": null,
+                            "random": {
+                              "size": { "arcseconds": 14 },
+                              "center": {
+                                "p": { "arcseconds": 15 },
+                                "q": { "arcseconds": 16 }
+                              }
                             }
-                          ]
-                        }
-                      },
-                      "skyOffsets": {
-                        "generatorType": "RANDOM",
-                        "random": {
-                          "size": { "arcseconds": 14 },
-                          "center": {
-                            "p": { "arcseconds": 15 },
-                            "q": { "arcseconds": 16 }
                           }
-                        }
+                        ]
                       }
                     }
                   }
@@ -637,7 +641,7 @@ class updateObservations_GnirsImaging extends OdbSuite with UpdateObservationsOp
         gnirsImaging: {
           variant: {
             grouped: {
-              offsets: {
+              pattern: { generators: [ {
                 enumerated: {
                   values: [
                     {
@@ -649,8 +653,7 @@ class updateObservations_GnirsImaging extends OdbSuite with UpdateObservationsOp
                     }
                   ]
                 }
-              }
-              skyOffsets: null
+              }, {} ], segments: [ { generator: 0, purpose: OBJECT } ] }
             }
           }
         }
@@ -671,23 +674,29 @@ class updateObservations_GnirsImaging extends OdbSuite with UpdateObservationsOp
                   ],
                   "variant": {
                     "grouped": {
-                      "offsets": {
-                        "generatorType": "ENUMERATED",
-                        "enumerated": {
-                          "values": [
-                            {
-                              "offset": {
-                                "p": { "arcseconds": 17 },
-                                "q": { "arcseconds": 18 }
-                              },
-                              "guiding": "ENABLED"
-                            }
-                          ]
-                        }
-                      },
-                      "skyOffsets": {
-                        "generatorType": "NONE",
-                        "random": null
+                      "pattern": {
+                        "generators": [
+                          {
+                            "generatorType": "ENUMERATED",
+                            "enumerated": {
+                              "values": [
+                                {
+                                  "offset": {
+                                    "p": { "arcseconds": 17 },
+                                    "q": { "arcseconds": 18 }
+                                  },
+                                  "guiding": "ENABLED"
+                                }
+                              ]
+                            },
+                            "random": null
+                          },
+                          {
+                            "generatorType": "NONE",
+                            "enumerated": null,
+                            "random": null
+                          }
+                        ]
                       }
                     }
                   }

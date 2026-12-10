@@ -342,6 +342,8 @@ trait BaseMapping[F[_]]
   lazy val ImagingVariantObjectType                = schema.ref("ImagingVariant")
   lazy val ImagingVariantTypeType                  = schema.ref("ImagingVariantType")
   lazy val InsertSmartGcalResultType               = schema.ref("InsertSmartGcalResult")
+  lazy val ImagingPatternType                      = schema.ref("ImagingPattern")
+  lazy val ImagingSegmentType                      = schema.ref("ImagingSegment")
   lazy val InterleavedImagingVariantType           = schema.ref("InterleavedImagingVariant")
   lazy val InstrumentType                          = schema.ref("Instrument")
   lazy val IntPercentType                          = schema.ref("IntPercent")

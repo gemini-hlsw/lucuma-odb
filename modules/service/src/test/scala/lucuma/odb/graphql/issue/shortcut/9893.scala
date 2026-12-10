@@ -65,14 +65,18 @@ class ShortCut_9893 extends OdbSuite {
     variantType
     grouped {
       order
-      skyCount
-      offsets { $generatorFields }
-      skyOffsets { $generatorFields }
+      roundUp
+      pattern {
+        generators { $generatorFields }
+        segments { generator purpose count guiding }
+      }
     }
     interleaved {
-      skyCount
-      offsets { $generatorFields }
-      skyOffsets { $generatorFields }
+      roundUp
+      pattern {
+        generators { $generatorFields }
+        segments { generator purpose count guiding }
+      }
     }
     preImaging {
       offset1 { p { microarcseconds } q { microarcseconds } }

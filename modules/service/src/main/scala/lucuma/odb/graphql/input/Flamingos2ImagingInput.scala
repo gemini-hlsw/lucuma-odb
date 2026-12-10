@@ -26,9 +26,8 @@ object Flamingos2ImagingInput extends ImagingFilterCheck:
   val DefaultVariant: ImagingVariantInput =
     ImagingVariantInput.Grouped(
       WavelengthOrder.Increasing.some,
-      Nullable.NonNull(TelescopeConfigGeneratorInput.SpiralInput(Angle.fromMicroarcseconds(30_000_000L), none, none)),
+      ImagingPatternInput.objectOnly(TelescopeConfigGeneratorInput.SpiralInput(Angle.fromMicroarcseconds(30_000_000L), none, none)).some,
       none,
-      Nullable.Absent,
       none
     )
 

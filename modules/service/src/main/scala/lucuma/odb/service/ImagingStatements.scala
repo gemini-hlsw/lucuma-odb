@@ -5,7 +5,6 @@ package lucuma.odb.service
 
 import cats.data.NonEmptyList
 import cats.syntax.all.*
-import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.WavelengthOrder
@@ -17,6 +16,7 @@ import lucuma.odb.data.ObservingModeRowVersion
 import lucuma.odb.graphql.input.ImagingVariantInput
 import lucuma.odb.util.Codecs.*
 import skunk.*
+import skunk.codec.boolean.bool
 import skunk.implicits.*
 
 /**
@@ -28,7 +28,7 @@ object ImagingStatements:
   private val VariantColumnNames: NonEmptyList[String] = NonEmptyList.of(
     "c_variant",
     "c_wavelength_order",
-    "c_sky_count",
+    "c_round_up",
     "c_exposures_per_offset",
     "c_pre_imaging_off1_p",
     "c_pre_imaging_off1_q",
@@ -49,27 +49,10 @@ object ImagingStatements:
   ): List[AppliedFragment] =
     val upVariant = sql"c_variant = $imaging_variant"
 
-    // Sky count requires special handling because it is used by two different
-    // modes.  If we are simply updating an existing mode, then we don't
-    // change the sky count value unless it is explicitly set.  If we are
-    // switching modes, then we reset the value if it is not explicitly set.
-    def upSkyCount(variant: ImagingVariantType, skyCount: Option[NonNegInt]): AppliedFragment =
-      (variant, skyCount) match
-        case (ImagingVariantType.PreImaging, _) =>
-          sql"c_sky_count = $int4_nonneg"(NonNegInt.MinValue)
-        case (v, None)                          =>
-          sql"""
-            c_sky_count =
-              CASE
-                WHEN c_variant = $imaging_variant THEN c_sky_count
-                ELSE $int4_nonneg
-              END
-          """.apply(v, NonNegInt.MinValue)
-        case (_, Some(sc))                      =>
-          sql"c_sky_count = $int4_nonneg"(sc)
+    def upRoundUp(roundUp: Option[Boolean]): List[AppliedFragment] =
+      roundUp.map(sql"c_round_up = $bool").toList
 
-    // Exposures per offset is likewise shared by more than one mode and follows
-    // the same rule: keep the existing value on an update of the same mode,
+    // Exposures per offset is shared by more than one mode: keep the existing value on an update of the same mode,
     // reset it when switching modes, unless it is explicitly set.
     def upExposuresPerOffset(variant: ImagingVariantType, exposuresPerOffset: Option[PosInt]): AppliedFragment =
       exposuresPerOffset match
@@ -87,24 +70,22 @@ object ImagingStatements:
     def grouped: List[AppliedFragment] =
       val upOrder = sql"c_wavelength_order = ${wavelength_order}"
       input match
-        case ImagingVariantInput.Grouped(order, _, skyCount, _, exposuresPerOffset) =>
+        case ImagingVariantInput.Grouped(order, _, roundUp, exposuresPerOffset) =>
           List(
             upVariant(ImagingVariantType.Grouped),
-            upSkyCount(ImagingVariantType.Grouped, skyCount),
             upExposuresPerOffset(ImagingVariantType.Grouped, exposuresPerOffset)
-          ) ++ order.map(upOrder).toList
-        case _                                                                   =>
+          ) ++ upRoundUp(roundUp) ++ order.map(upOrder).toList
+        case _                                                                  =>
           List(upOrder(WavelengthOrder.Increasing))
 
     def interleaved: List[AppliedFragment] =
       input match
-        case ImagingVariantInput.Interleaved(_, skyCount, _, exposuresPerOffset) =>
+        case ImagingVariantInput.Interleaved(_, roundUp, exposuresPerOffset) =>
           List(
             upVariant(ImagingVariantType.Interleaved),
-            upSkyCount(ImagingVariantType.Interleaved, skyCount),
             upExposuresPerOffset(ImagingVariantType.Interleaved, exposuresPerOffset)
-          )
-        case _                                                                   =>
+          ) ++ upRoundUp(roundUp)
+        case _                                                               =>
           Nil
 
     def preImaging: List[AppliedFragment] =
@@ -118,7 +99,7 @@ object ImagingStatements:
       val upPre4q = sql"c_pre_imaging_off4_q = ${angle_µas}"
       input match
         case ImagingVariantInput.PreImaging(o1, o2, o3, o4, exposuresPerOffset) =>
-          upSkyCount(ImagingVariantType.PreImaging, None) ::
+          upRoundUp(false.some).head ::
           upExposuresPerOffset(ImagingVariantType.PreImaging, exposuresPerOffset) :: List(
             upVariant(ImagingVariantType.PreImaging).some,
             o1.map(o => upPre1p(o.p.toAngle)),

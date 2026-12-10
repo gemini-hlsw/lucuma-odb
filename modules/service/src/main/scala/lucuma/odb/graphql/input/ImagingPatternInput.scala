@@ -1,0 +1,80 @@
+// Copyright (c) 2016-2026 Association of Universities for Research in Astronomy, Inc. (AURA)
+// For license information see LICENSE or https://opensource.org/licenses/BSD-3-Clause
+
+package lucuma.odb.graphql
+package input
+
+import cats.data.NonEmptyList
+import cats.syntax.all.*
+import grackle.Result
+import lucuma.core.enums.OffsetPurpose
+import lucuma.core.enums.StepGuideState
+import lucuma.core.model.sequence.TelescopeConfig
+import lucuma.odb.data.OdbError
+import lucuma.odb.data.OdbErrorExtensions.*
+import lucuma.odb.graphql.binding.*
+import lucuma.odb.sequence.imaging.pattern.Pattern
+import lucuma.odb.sequence.imaging.pattern.PatternGenerator
+import lucuma.odb.sequence.imaging.pattern.Segment
+
+/**
+ * A valid pattern.  Every segment has a guide state, apart from those on an
+ * explicit list of positions.
+ */
+case class ImagingPatternInput(
+  generators: List[TelescopeConfigGeneratorInput],
+  segments:   NonEmptyList[Segment]
+)
+
+object ImagingPatternInput:
+
+  /** Object exposures alone, as many as needed, at the generator's positions. */
+  def objectOnly(generator: TelescopeConfigGeneratorInput): ImagingPatternInput =
+    ImagingPatternInput(
+      List(generator),
+      NonEmptyList.one(Segment(0, OffsetPurpose.Object, StepGuideState.Enabled.some, none))
+    )
+
+  val Default: ImagingPatternInput =
+    objectOnly(TelescopeConfigGeneratorInput.NoGeneratorInput)
+
+  private val SegmentBinding: Matcher[Segment] =
+    ObjectFieldsBinding.rmap:
+      case List(
+        NonNegIntBinding("generator", rGenerator),
+        OffsetPurposeBinding("purpose", rPurpose),
+        PosIntBinding.Option("count", rCount),
+        StepGuideStateBinding.Option("guiding", rGuiding)
+      ) => (rGenerator, rPurpose, rCount, rGuiding).parMapN: (generator, purpose, count, guiding) =>
+        Segment(generator.value, purpose, guiding, count)
+
+  private def create(
+    generators: List[TelescopeConfigGeneratorInput],
+    segments:   List[Segment]
+  ): Result[ImagingPatternInput] =
+    // Only whether a generator is an explicit list matters to the validation.
+    val kinds = generators.map:
+      case TelescopeConfigGeneratorInput.EnumeratedInput(values) =>
+        PatternGenerator.Enumerated(values.map(v => TelescopeConfig(v.offset, v.guiding, OffsetPurpose.Object)))
+      case _                                                     =>
+        PatternGenerator.NoOffsets
+
+    Pattern.from(kinds, segments) match
+      case Left(msg) =>
+        OdbError.InvalidArgument(msg.some).asFailure
+      case Right(p)  =>
+        Result:
+          ImagingPatternInput(
+            generators,
+            p.segments.map: s =>
+              kinds(s.generatorIdx) match
+                case PatternGenerator.Enumerated(_) => s
+                case _                              => s.copy(guiding = s.guideState.some)
+          )
+
+  val Binding: Matcher[ImagingPatternInput] =
+    ObjectFieldsBinding.rmap:
+      case List(
+        TelescopeConfigGeneratorInput.Binding.List("generators", rGenerators),
+        SegmentBinding.List("segments", rSegments)
+      ) => (rGenerators, rSegments).parTupled.flatMap(create.tupled)

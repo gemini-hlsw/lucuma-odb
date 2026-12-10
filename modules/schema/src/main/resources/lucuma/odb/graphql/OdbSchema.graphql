@@ -4995,6 +4995,75 @@ input OffsetInput {
 }
 
 """
+An imaging offset pattern: the offset generators and the ordered segments that
+take positions from them.  The segments are repeated, in order, until enough
+object exposures have been collected.
+"""
+type ImagingPattern {
+  "Offset generators, which the segments refer to by their position in this list."
+  generators: [TelescopeConfigGenerator!]!
+
+  segments: [ImagingSegment!]!
+}
+
+"""
+A number of positions taken from one generator, as object or sky positions.
+"""
+type ImagingSegment {
+  "Position of the generator in the pattern's `generators` list, from 0."
+  generator: NonNegInt!
+
+  purpose: OffsetPurpose!
+
+  """
+  Number of positions taken each time the pattern repeats.  Null when the
+  segment takes as many positions as the object exposures need; the pattern is
+  then run once.
+  """
+  count: PosInt
+
+  """
+  Whether the positions are guided.  Null for a generator of `ENUMERATED` type,
+  where each position has its own guide state.
+  """
+  guiding: GuideState
+}
+
+"""
+The offset generators and segments of an imaging pattern.  A pattern needs at
+least one object segment.
+"""
+input ImagingPatternInput {
+  "Offset generators, which the segments refer to by their position in this list."
+  generators: [TelescopeConfigGeneratorInput!]!
+
+  segments: [ImagingSegmentInput!]!
+}
+
+"""
+A segment of an imaging pattern.
+"""
+input ImagingSegmentInput {
+  "Position of the generator in the pattern's `generators` list, from 0."
+  generator: NonNegInt!
+
+  purpose: OffsetPurpose!
+
+  """
+  Number of positions taken each time the pattern repeats.  Omit it to take as
+  many positions as the object exposures need.  Only one segment may do so, it
+  must be an object segment, and every other segment must be a sky segment.
+  """
+  count: PosInt
+
+  """
+  Whether the positions are guided.  Defaults to guided for object and unguided
+  for sky positions.  May not be given for a generator of `ENUMERATED` type.
+  """
+  guiding: GuideState
+}
+
+"""
 An offset generator produces a series of offsets according to generator-specific
 parameters.  Only (at most) one of `enumerated`, `random`, `spiral` or `uniform`
 will be defined.  All others will be `null`.  The `generatorType` corresponds to
@@ -5045,8 +5114,8 @@ type EnumeratedTelescopeConfigGenerator {
 
 input EnumeratedTelescopeConfigGeneratorInput {
   # TelescopeConfigInput groups an offset position with a guide state (guided or not guided).
-  # Not-guided offsets are intended for sky positions.  A position's purpose is that of its
-  # list (object or sky offsets), so `explicitPurpose` may not be given.
+  # Not-guided offsets are intended for sky positions.  A position's purpose is that of the
+  # segment that takes it, so `explicitPurpose` may not be given.
   values: [TelescopeConfigInput!]!
 }
 
@@ -14431,22 +14500,18 @@ type GroupedImagingVariant {
   order: WavelengthOrder!
 
   """
-  Offset generator for the science object datasets. The same offset sequence is
-  created for each filter using the specified generator.
+  Where the telescope is positioned for each exposure, and in which order
+  object and sky positions are taken.
   """
-  offsets: TelescopeConfigGenerator!
+  pattern: ImagingPattern!
 
   """
-  Number of sky positions to collect before and after object datasets. For
-  example, if set to 2 there will be two sky positions before a group of object
-  exposures and two more after using the same filter as the object datasets.
+  When true every repetition of the pattern is completed, so more object
+  exposures than requested may be collected.  When false the object exposures
+  stop at the requested number, and the sky positions of the repetition that is
+  under way are still taken.
   """
-  skyCount: NonNegInt!
-
-  """
-  Offset generator to use for the sky datasets.
-  """
-  skyOffsets: TelescopeConfigGenerator!
+  roundUp: Boolean!
 
   """
   Number of consecutive science exposures to collect at each object offset
@@ -14470,26 +14535,18 @@ input GroupedImagingVariantInput {
   order: WavelengthOrder
 
   """
-  Offset generator for the science object datasets. The same offset sequence is
-  created for each filter using the specified generator.  If not specified, no
-  offsets will be used.
+  Where the telescope is positioned for each exposure, and in which order
+  object and sky positions are taken.  The pattern is replaced as a whole.
+  Defaults to object exposures with no offsets on creation.  If absent on
+  update, the current pattern is kept.
   """
-  offsets: TelescopeConfigGeneratorInput
+  pattern: ImagingPatternInput
 
   """
-  Number of sky positions to collect before and after object datasets. For
-  example, if set to 2 there will be two sky positions before a group of object
-  exposures and two more after using the same filter as the object datasets.
-  Defaults to 0 on creation.  If absent on update, the current value is kept,
-  unless switching from another variant, in which case it is reset to 0.
+  Whether every repetition of the pattern is completed.  Defaults to false on
+  creation.  If absent on update, the current value is kept.
   """
-  skyCount: NonNegInt
-
-  """
-  Offset generator to use for sky positions.  If not specified, no offsets will
-  be used.
-  """
-  skyOffsets: TelescopeConfigGeneratorInput
+  roundUp: Boolean
 
   """
   Number of consecutive science exposures to collect at each object offset
@@ -14508,22 +14565,18 @@ through the set of filters in use.
 type InterleavedImagingVariant {
 
   """
-  Offset generator for the science object datasets. The offset pattern is
-  applied to the sequence of science datasets as a whole.
+  Where the telescope is positioned for each exposure, and in which order
+  object and sky positions are taken.
   """
-  offsets: TelescopeConfigGenerator!
+  pattern: ImagingPattern!
 
   """
-  Number of sky positions to collect, per filter, before and after a series of
-  object datasets.  For example, if set to 2 and 2 filters are in use, there
-  would be 4 sky positions before (2 per filter) and 4 after (2 per filter).
+  When true every repetition of the pattern is completed, so more object
+  exposures than requested may be collected.  When false the object exposures
+  stop at the requested number, and the sky positions of the repetition that is
+  under way are still taken.
   """
-  skyCount: NonNegInt!
-
-  """
-  Offset generator to use for the sky datasets.
-  """
-  skyOffsets: TelescopeConfigGenerator!
+  roundUp: Boolean!
 
   """
   Number of consecutive science exposures to collect in one filter at each
@@ -14540,25 +14593,18 @@ Input used for specifying GMOS interleaved filter imaging.
 input InterleavedImagingVariantInput {
 
   """
-  Offset generator for the science object datasets. The offset pattern is
-  created for the sequence of science datasets as a whole.
+  Where the telescope is positioned for each exposure, and in which order
+  object and sky positions are taken.  The pattern is replaced as a whole.
+  Defaults to object exposures with no offsets on creation.  If absent on
+  update, the current pattern is kept.
   """
-  offsets: TelescopeConfigGeneratorInput
+  pattern: ImagingPatternInput
 
   """
-  Number of sky positions to collect, per filter, before and after a series of
-  object datasets.  Defaults to 0 on creation.  If absent on update, the current
-  value is kept, unless switching from another variant, in which case it is
-  reset to 0.
+  Whether every repetition of the pattern is completed.  Defaults to false on
+  creation.  If absent on update, the current value is kept.
   """
-  skyCount: NonNegInt
-
-  """
-  Offset generator to use for sky positions.  If not specified, no offsets will
-  be used.  When specifying an offset generator, the skyCount should be set to
-  a value greater than 0.
-  """
-  skyOffsets: TelescopeConfigGeneratorInput
+  roundUp: Boolean
 
   """
   Number of consecutive science exposures to collect in one filter at each

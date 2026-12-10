@@ -31,14 +31,13 @@ object GnirsImagingInput extends ImagingFilterCheck:
   val DefaultVariant: ImagingVariantInput =
     ImagingVariantInput.Grouped(
       WavelengthOrder.Increasing.some,
-      Nullable.NonNull(
+      ImagingPatternInput.objectOnly(
         TelescopeConfigGeneratorInput.UniformInput(
           cornerA = Offset(Offset.P(  4 .arcsec), Offset.Q(  6 .arcsec)),
           cornerB = Offset(Offset.P((-1).arcsec), Offset.Q((-6).arcsec))
         )
-      ),
+      ).some,
       none,
-      Nullable.Absent,
       none
     )
 
