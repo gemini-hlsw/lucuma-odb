@@ -111,6 +111,7 @@ object StartupDiagnostics:
           checkPostgresEnum(science_subtype),
           checkPostgresEnum(scorpio_channel_selection),
           checkPostgresEnum(scorpio_disperser),
+          checkPostgresEnum(scorpio_fpu_mask_type),
           checkPostgresEnum(scorpio_vis_readout_mode),
           checkPostgresEnum(sequence_command),
           checkPostgresEnum(sequence_type),

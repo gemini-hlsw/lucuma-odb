@@ -12,8 +12,8 @@ import lucuma.core.enums.ScorpioFpu
 import lucuma.core.enums.ScorpioVisReadoutMode
 import lucuma.core.model.sequence.scorpio.ScorpioChannelConfig
 import lucuma.core.model.sequence.scorpio.ScorpioDynamicConfig
-import lucuma.core.model.sequence.scorpio.ScorpioFpuMask
 import lucuma.core.model.sequence.scorpio.ScorpioStaticConfig
+import lucuma.odb.data.ScorpioFpuMaskType
 import skunk.Codec
 import skunk.data.Type
 
@@ -35,6 +35,9 @@ trait ScorpioCodecs:
   val scorpio_fpu: Codec[ScorpioFpu] =
     enumerated(Type.varchar)
 
+  val scorpio_fpu_mask_type: Codec[ScorpioFpuMaskType] =
+    enumerated(Type("e_scorpio_fpu_mask"))
+
   val scorpio_vis_readout_mode: Codec[ScorpioVisReadoutMode] =
     enumerated(Type("e_scorpio_vis_readout_mode"))
 
@@ -52,20 +55,21 @@ trait ScorpioCodecs:
   val scorpio_static: Codec[ScorpioStaticConfig] =
     scorpio_channel_selection.imap(ScorpioStaticConfig(_))(_.channelSelection)
 
-  // Only the visible channels and the long slit are stored.  See the checks
-  // in ScorpioSequenceService.
+  // Only the visible channels are stored.  See the checks in
+  // ScorpioSequenceService.
   val scorpio_dynamic: Codec[ScorpioDynamicConfig] =
     (
       scorpio_vis_channel *:
       scorpio_vis_channel *:
       scorpio_vis_channel *:
       scorpio_vis_channel *:
+      scorpio_fpu_mask_type *:
       scorpio_fpu.opt     *:
       scorpio_disperser
-    ).eimap { (g, r, i, z, fpu, disperser) =>
-      fpu
-        .toRight("Missing SCORPIO slit")
-        .map(f => ScorpioDynamicConfig(g, r, i, z, none, none, none, none, ScorpioFpuMask.LongSlit(f), disperser))
-    }(d => (d.g, d.r, d.i, d.z, d.fpu.longSlit, d.disperser))
+    ).eimap { (g, r, i, z, maskType, fpu, disperser) =>
+      ScorpioFpuMaskType
+        .toMask(maskType, fpu)
+        .map(ScorpioDynamicConfig(g, r, i, z, none, none, none, none, _, disperser))
+    }(d => (d.g, d.r, d.i, d.z, ScorpioFpuMaskType.of(d.fpu), d.fpu.longSlit, d.disperser))
 
 object ScorpioCodecs extends ScorpioCodecs

@@ -17420,6 +17420,15 @@ enum ScorpioVisReadoutMode {
 }
 
 """
+SCORPIO focal plane mask of a step.
+"""
+enum ScorpioFpuMaskType {
+  IMAGING
+  LONG_SLIT
+  COLD_BLOCK
+}
+
+"""
 SCORPIO disperser.
 """
 enum ScorpioDisperser {
@@ -17445,14 +17454,23 @@ type ScorpioVisChannel {
 
 """
 SCORPIO instrument configuration for a single step.  Only the visible channels
-and the long slit are represented.  A channel that is off is null.
+are represented.  A channel that is off is null.
 """
 type ScorpioDynamic {
   g: ScorpioVisChannel
   r: ScorpioVisChannel
   i: ScorpioVisChannel
   z: ScorpioVisChannel
-  fpu: ScorpioFpu!
+
+  """
+  Focal plane mask in use.
+  """
+  fpuMask: ScorpioFpuMaskType!
+
+  """
+  The slit, when the focal plane mask is LONG_SLIT.
+  """
+  fpu: ScorpioFpu
   disperser: ScorpioDisperser!
 }
 
@@ -17687,6 +17705,12 @@ type ScorpioImaging {
   channelSelection: ScorpioChannelSelection!
 
   """
+  Number of science object steps, one at each offset.  Each step takes the
+  exposure count of every channel.  Sky steps are not included.
+  """
+  stepCount: PosInt!
+
+  """
   Exposure time mode of the g channel.  It has the same exposure time and count
   as r, which shares its detector controller.
   """
@@ -17742,6 +17766,12 @@ input ScorpioImagingInput {
   the value used when skipped.  It cannot be unset with a null value.
   """
   channelSelection: ScorpioChannelSelection
+
+  """
+  Number of science object steps, one at each offset.  Defaults to 1 on create.
+  It cannot be unset with a null value.
+  """
+  stepCount: PosInt
 
   """
   Exposure time mode of the g channel.  It cannot be unset with a null value.

@@ -21,6 +21,7 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
   private val ScorpioInput: String =
     s"""
       scorpioImaging: {
+        stepCount: 3
         g: ${timeAndCount(10, 2, 469)}
         r: ${timeAndCount(10, 2, 622)}
         i: ${timeAndCount(20, 1, 755)}
@@ -65,6 +66,7 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
         observingMode {
           mode
           scorpioImaging {
+            stepCount
             g $ChannelQuery
             r $ChannelQuery
             i $ChannelQuery
@@ -84,7 +86,8 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
     z:          Json = channelJson(20, 1, 889),
     offsets:    Json = spiralJson(8),
     skyCount:   Int  = 2,
-    skyOffsets: Json = spiralJson(120)
+    skyOffsets: Json = spiralJson(120),
+    stepCount:  Int  = 3
   ): Either[String, Json] =
     json"""
       {
@@ -94,6 +97,7 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
               "observingMode": {
                 "mode": "SCORPIO_IMAGING",
                 "scorpioImaging": {
+                  "stepCount": $stepCount,
                   "g": $g,
                   "r": $r,
                   "i": $i,
@@ -189,6 +193,19 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
            )
     yield ()
 
+  test("update the step count"):
+    createScorpio.flatMap: o =>
+      updateObservation(pi, o, edit("stepCount: 7"), ModeQuery, expectedMode(stepCount = 7))
+
+  test("cannot unset the step count"):
+    createScorpio.flatMap: o =>
+      updateObservation(
+        pi, o,
+        edit("stepCount: null"),
+        ModeQuery,
+        "Argument 'input.SET.observingMode.scorpioImaging.stepCount' is invalid: cannot be null".asLeft
+      )
+
   test("cannot unset the sky count"):
     createScorpio.flatMap: o =>
       updateObservation(
@@ -249,6 +266,6 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
              pi, o,
              edit(""),
              ModeQuery,
-             expectedMode(req, req, req, req, NoGeneratorJson, 0, NoGeneratorJson)
+             expectedMode(req, req, req, req, NoGeneratorJson, 0, NoGeneratorJson, stepCount = 1)
            )
     yield ()

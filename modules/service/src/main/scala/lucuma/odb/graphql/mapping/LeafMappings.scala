@@ -60,6 +60,7 @@ import lucuma.odb.data.ExecutionEventType
 import lucuma.odb.data.Existence
 import lucuma.odb.data.Extinction
 import lucuma.odb.data.PosAngleConstraintMode
+import lucuma.odb.data.ScorpioFpuMaskType
 import lucuma.odb.data.StepExecutionState
 import lucuma.odb.data.SummaryStyle
 import lucuma.odb.data.Tag
@@ -242,6 +243,7 @@ trait LeafMappings[F[_]] extends BaseMapping[F]:
       LeafMapping[ScorpioChannelSelection](ScorpioChannelSelectionType),
       LeafMapping[ScorpioDisperser](ScorpioDisperserType),
       LeafMapping[ScorpioFpu](ScorpioFpuType),
+      LeafMapping[ScorpioFpuMaskType](ScorpioFpuMaskTypeType),
       LeafMapping[ScorpioVisReadoutMode](ScorpioVisReadoutModeType),
       LeafMapping[ScienceMode](ScienceModeType),
       LeafMapping[ScienceSubtype](ScienceSubtypeType),

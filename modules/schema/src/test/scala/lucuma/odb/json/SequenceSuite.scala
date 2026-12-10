@@ -63,7 +63,7 @@ class SequenceSuite extends DisciplineSuite with ArbitraryInstances:
   import ArbGid.given
   import ArbExecutionConfig.given
 
-  // The SCORPIO codec covers only the visible channels and the long slit.
+  // The SCORPIO codec covers only the visible channels.
   private val scorpioStatic: Arbitrary[ScorpioStaticConfig] =
     Arbitrary(arbitrary[ScorpioChannelSelection].map(ScorpioStaticConfig(_)))
 
@@ -72,8 +72,8 @@ class SequenceSuite extends DisciplineSuite with ArbitraryInstances:
     Arbitrary:
       for
         d <- arbitrary[ScorpioDynamicConfig]
-        f <- arbitrary[ScorpioFpu]
-      yield d.copy(y = None, j = None, h = None, ks = None, fpu = ScorpioFpuMask.LongSlit(f))
+        f <- Gen.oneOf(Gen.const(ScorpioFpuMask.Imaging), Gen.const(ScorpioFpuMask.ColdBlock), arbitrary[ScorpioFpu].map(ScorpioFpuMask.LongSlit(_)))
+      yield d.copy(y = None, j = None, h = None, ks = None, fpu = f)
 
   private val scorpioExecutionConfig: Gen[InstrumentExecutionConfig] =
     given Arbitrary[ScorpioStaticConfig]  = scorpioStatic

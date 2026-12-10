@@ -7,6 +7,7 @@ import cats.data.NonEmptyList
 import cats.effect.Concurrent
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.NonNegInt
+import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import grackle.ResultT
 import lucuma.core.enums.OffsetPurpose
@@ -77,8 +78,9 @@ object ScorpioImagingService:
                         pq.stream(af.argument, chunkSize = 1024).compile.toList
               o    <- services.telescopeConfigGeneratorService.select(oids, OffsetPurpose.Object)
               s    <- services.telescopeConfigGeneratorService.select(oids, OffsetPurpose.Sky)
-            yield rows.map { case (oid, g, r, i, z, skyCount) =>
+            yield rows.map { case (oid, stepCount, g, r, i, z, skyCount) =>
               oid -> Config(
+                stepCount,
                 g, r, i, z,
                 o.getOrElse(oid, TelescopeConfigGenerator.NoGenerator),
                 skyCount,
@@ -101,7 +103,7 @@ object ScorpioImagingService:
               ids <- ResultT.liftF(exposureTimeModeService.insertResolvedScienceOnly(sci))
               _   <- ResultT.liftF:
                        oids.traverse_ : oid =>
-                         session.exec(Statements.insert(oid, input.skyCount, ids(oid).toList.toMap))
+                         session.exec(Statements.insert(oid, input.stepCount, input.skyCount, ids(oid).toList.toMap))
               _   <- ResultT.liftF(services.telescopeConfigGeneratorService.insert(oids, input.offsets, OffsetPurpose.Object))
               _   <- ResultT.liftF(services.telescopeConfigGeneratorService.insert(oids, input.skyOffsets, OffsetPurpose.Sky))
             yield ()
@@ -129,6 +131,7 @@ object ScorpioImagingService:
           .fold(ResultT.unit[F]): oids =>
             for
               _ <- ResultT.fromResult(validateEtms(modes))
+              _ <- ResultT.liftF(SET.stepCount.traverse_(n => session.exec(Statements.updateStepCount(oids, n))))
               _ <- ResultT.liftF(SET.skyCount.traverse_(n => session.exec(Statements.updateSkyCount(oids, n))))
               _ <- ResultT.liftF(modes.traverse_((c, etm) => exposureTimeModeService.updateReferenced(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
               _ <- ResultT.liftF(partners.traverse_((c, etm) => exposureTimeModeService.updateReferencedExposure(ModeTableName, ScorpioExposureTimeModes.etmIdColumn(c), which, etm)))
@@ -152,13 +155,20 @@ object ScorpioImagingService:
 
   object Statements:
 
+    def updateStepCount(
+      which:     NonEmptyList[Observation.Id],
+      stepCount: PosInt
+    ): AppliedFragment =
+      sql"UPDATE t_scorpio_imaging SET c_step_count = $int4_pos WHERE "(stepCount) |+| observationIdIn(which)
+
     def updateSkyCount(
       which:    NonEmptyList[Observation.Id],
       skyCount: NonNegInt
     ): AppliedFragment =
       sql"UPDATE t_scorpio_imaging SET c_sky_count = $int4_nonneg WHERE "(skyCount) |+| observationIdIn(which)
 
-    val scorpio_imaging: Decoder[(ExposureTimeMode, ExposureTimeMode, ExposureTimeMode, ExposureTimeMode, NonNegInt)] =
+    val scorpio_imaging: Decoder[(PosInt, ExposureTimeMode, ExposureTimeMode, ExposureTimeMode, ExposureTimeMode, NonNegInt)] =
+      int4_pos           *:
       exposure_time_mode *:
       exposure_time_mode *:
       exposure_time_mode *:
@@ -188,6 +198,7 @@ object ScorpioImagingService:
       sql"""
         SELECT
           im.c_observation_id,
+          im.c_step_count,
           #${ScorpioFilter.visible.toList.map(etmColumns).mkString(",\n")},
           im.c_sky_count
         FROM
@@ -204,6 +215,7 @@ object ScorpioImagingService:
       ExposureTimeModeId,
       ExposureTimeModeId,
       ExposureTimeModeId,
+      PosInt,
       NonNegInt
     )] =
       sql"""
@@ -214,6 +226,7 @@ object ScorpioImagingService:
           c_r_exposure_time_mode_id,
           c_i_exposure_time_mode_id,
           c_z_exposure_time_mode_id,
+          c_step_count,
           c_sky_count
         )
         SELECT
@@ -223,13 +236,15 @@ object ScorpioImagingService:
           $exposure_time_mode_id,
           $exposure_time_mode_id,
           $exposure_time_mode_id,
+          $int4_pos,
           $int4_nonneg
         FROM t_observation
         WHERE c_observation_id = $observation_id
-      """.contramap { (o, g, r, i, z, n) => (o, g, r, i, z, n, o) }
+      """.contramap { (o, g, r, i, z, c, n) => (o, g, r, i, z, c, n, o) }
 
     def insert(
       observationId: Observation.Id,
+      stepCount:     PosInt,
       skyCount:      NonNegInt,
       etms:          Map[ScorpioFilter, ExposureTimeModeId]
     ): AppliedFragment =
@@ -239,6 +254,7 @@ object ScorpioImagingService:
         etms(ScorpioFilter.R),
         etms(ScorpioFilter.I),
         etms(ScorpioFilter.Z),
+        stepCount,
         skyCount
       )
 
@@ -252,12 +268,14 @@ object ScorpioImagingService:
           c_observation_id,
           c_program_id,
           #${ScorpioExposureTimeModes.EtmIdColumns},
+          c_step_count,
           c_sky_count
         )
         SELECT
           $observation_id,
           src.c_program_id,
           #${ScorpioExposureTimeModes.ClonedEtmIdColumns},
+          src.c_step_count,
           src.c_sky_count
         FROM t_scorpio_imaging src"""(newId) |+|
         ScorpioExposureTimeModes.cloneJoins(etms) |+|

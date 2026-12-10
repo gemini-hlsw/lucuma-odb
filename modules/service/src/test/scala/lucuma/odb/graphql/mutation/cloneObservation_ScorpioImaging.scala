@@ -23,6 +23,7 @@ class cloneObservation_ScorpioImaging extends OdbSuite with UpdateObservationsOp
   private val ScorpioInput: String =
     s"""
       scorpioImaging: {
+        stepCount: 3
         g: ${timeAndCount(10, 2, 469)}
         r: ${timeAndCount(10, 2, 622)}
         i: ${timeAndCount(20, 1, 755)}
@@ -56,6 +57,7 @@ class cloneObservation_ScorpioImaging extends OdbSuite with UpdateObservationsOp
       observingMode {
         mode
         scorpioImaging {
+          stepCount
           g $ChannelQuery
           r $ChannelQuery
           i $ChannelQuery
@@ -73,6 +75,7 @@ class cloneObservation_ScorpioImaging extends OdbSuite with UpdateObservationsOp
         "observingMode": {
           "mode": "SCORPIO_IMAGING",
           "scorpioImaging": {
+            "stepCount": 3,
             "g": $g,
             "r": $r,
             "i": ${channelJson(20, 1, 755)},

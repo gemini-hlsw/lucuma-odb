@@ -49,9 +49,11 @@ class ScorpioSequenceServiceSuite extends FunSuite:
   test("a long slit step with only visible channels is accepted"):
     assert(checkDynamic(Dynamic).hasValue)
 
-  test("a step that is not long slit is rejected"):
-    List(ScorpioFpuMask.Imaging, ScorpioFpuMask.ColdBlock).foreach: fpu =>
-      assertRejected(checkDynamic(Dynamic.copy(fpu = fpu)), "SCORPIO steps that are not long slit are not supported yet.")
+  test("an imaging step is accepted"):
+    assert(checkDynamic(Dynamic.copy(fpu = ScorpioFpuMask.Imaging, disperser = ScorpioDisperser.Out)).hasValue)
+
+  test("a cold block step is rejected"):
+    assertRejected(checkDynamic(Dynamic.copy(fpu = ScorpioFpuMask.ColdBlock)), "SCORPIO cold block steps are not supported yet.")
 
   test("a step with an IR channel is rejected"):
     val ir = ScorpioChannelConfig.Ir(Time, Count).some

@@ -10,6 +10,7 @@ import lucuma.core.enums.ScorpioChannelSelection
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.Step
 import lucuma.core.model.sequence.scorpio.ScorpioDynamicConfig
+import lucuma.core.model.sequence.scorpio.ScorpioFpuMask
 import lucuma.core.model.sequence.scorpio.ScorpioStaticConfig
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
@@ -44,7 +45,7 @@ object ScorpioSequenceService:
 
   // Only what is stored can be read back, so anything else is rejected.
   def checkDynamic(dynamic: ScorpioDynamicConfig): Result[Unit] =
-    if dynamic.fpu.longSlit.isEmpty then unsupported("steps that are not long slit are")
+    if dynamic.fpu === ScorpioFpuMask.ColdBlock then unsupported("cold block steps are")
     else if List(dynamic.y, dynamic.j, dynamic.h, dynamic.ks).exists(_.isDefined) then unsupported("IR channels are")
     else Result.unit
 
@@ -90,6 +91,7 @@ object ScorpioSequenceService:
         "c_z_exposure_time",
         "c_z_exposure_count",
         "c_z_readout_mode",
+        "c_fpu_mask",
         "c_fpu",
         "c_disperser"
       )

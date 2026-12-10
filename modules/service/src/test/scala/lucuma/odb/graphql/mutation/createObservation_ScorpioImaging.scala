@@ -17,7 +17,6 @@ import lucuma.core.model.Program
 import lucuma.core.model.StandardUser
 import lucuma.core.model.User
 import lucuma.core.syntax.timespan.*
-import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.scorpio.imaging.Config
 
@@ -90,6 +89,7 @@ class createObservation_ScorpioImaging extends OdbSuite:
         mode
         scorpioImaging {
           channelSelection
+          stepCount
           g $ChannelQuery
           r $ChannelQuery
           i $ChannelQuery
@@ -151,6 +151,7 @@ class createObservation_ScorpioImaging extends OdbSuite:
                     "mode": "SCORPIO_IMAGING",
                     "scorpioImaging": {
                       "channelSelection": "VIS_ONLY",
+                      "stepCount": 1,
                       "g": ${channelJson(10, 2, 469)},
                       "r": ${channelJson(10, 2, 622)},
                       "i": ${channelJson(20, 1, 755)},
@@ -197,6 +198,14 @@ class createObservation_ScorpioImaging extends OdbSuite:
           "z": ${channelJson(20, 1, 889)}
         }
       """
+    )
+
+  test("explicit step count"):
+    expectMode(
+      scienceRequirementsObject(GhostIfu),
+      "stepCount: 5",
+      "observingMode { scorpioImaging { stepCount } }",
+      json"""{ "stepCount": 5 }"""
     )
 
   test("null offsets mean no dither"):
@@ -289,7 +298,8 @@ class createObservation_ScorpioImaging extends OdbSuite:
                services.transactionally:
                  services.scorpioImagingService.select(List(oid)).map(_.get(oid))
     yield cfg match
-      case Some(Config(`g`, `r`, `i`, `z`, TelescopeConfigGenerator.NoGenerator, skyCount, TelescopeConfigGenerator.NoGenerator)) =>
+      case Some(Config(stepCount, `g`, `r`, `i`, `z`, TelescopeConfigGenerator.NoGenerator, skyCount, TelescopeConfigGenerator.NoGenerator)) =>
+        assertEquals(stepCount, PosInt.MinValue)
         assertEquals(skyCount, NonNegInt.MinValue)
       case other =>
         fail(s"Unexpected config: $other")
@@ -361,53 +371,5 @@ class createObservation_ScorpioImaging extends OdbSuite:
                  }
                }
              """.asRight
-           )
-    yield ()
-
-  test("the unsupported sequence is reported as a configuration error"):
-    for
-      p <- createProgramAs(pi)
-      t <- createTargetAs(pi, p)
-      o <- createObservationAs(pi, p, Some(ScorpioImaging), t)
-      _ <- runObscalcUpdateAs(serviceUser, p, o)
-      _ <- expect(
-             user  = pi,
-             query = s"""
-               query {
-                 observation(observationId: "$o") {
-                   workflow { value { validationErrors { code messages } } }
-                 }
-               }
-             """,
-             expected = json"""
-               {
-                 "observation": {
-                   "workflow": {
-                     "value": {
-                       "validationErrors": [
-                         {
-                           "code": "CONFIGURATION_ERROR",
-                           "messages": [ "Sequences are not supported for SCORPIO Imaging yet." ]
-                         }
-                       ]
-                     }
-                   }
-                 }
-               }
-             """.asRight
-           )
-    yield ()
-
-  test("the sequence is reported as unavailable"):
-    for
-      p <- createProgramAs(pi)
-      t <- createTargetAs(pi, p)
-      o <- createObservationAs(pi, p, Some(ScorpioImaging), t)
-      _ <- expectOdbError(
-             user     = pi,
-             query    = s"""query { executionConfig(observationId: "$o") { instrument } }""",
-             expected = {
-               case OdbError.SequenceUnavailable(`o`, Some(m)) if m.contains("Sequences are not supported for SCORPIO Imaging") => // ok
-             }
            )
     yield ()

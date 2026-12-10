@@ -5,6 +5,7 @@ package lucuma.odb.json
 
 import eu.timepit.refined.types.numeric.PosInt
 import io.circe.Decoder
+import io.circe.DecodingFailure
 import io.circe.Encoder
 import io.circe.Json
 import io.circe.refined.*
@@ -15,15 +16,15 @@ import lucuma.core.enums.ScorpioFpu
 import lucuma.core.enums.ScorpioVisReadoutMode
 import lucuma.core.model.sequence.scorpio.ScorpioChannelConfig
 import lucuma.core.model.sequence.scorpio.ScorpioDynamicConfig
-import lucuma.core.model.sequence.scorpio.ScorpioFpuMask
 import lucuma.core.model.sequence.scorpio.ScorpioStaticConfig
 import lucuma.core.util.TimeSpan
+import lucuma.odb.data.ScorpioFpuMaskType
 
 import time.decoder.given
 
 /**
- * Only the visible channels and the long slit are represented, so a config
- * with anything else does not round trip.  The ODB rejects those before they
+ * Only the visible channels are represented, so a config with anything else
+ * does not round trip.  The ODB rejects those before they
  * are stored (see ScorpioSequenceService).
  */
 trait ScorpioCodec:
@@ -61,9 +62,11 @@ trait ScorpioCodec:
         r <- c.downField("r").as[Option[ScorpioChannelConfig.Vis]]
         i <- c.downField("i").as[Option[ScorpioChannelConfig.Vis]]
         z <- c.downField("z").as[Option[ScorpioChannelConfig.Vis]]
-        f <- c.downField("fpu").as[ScorpioFpu]
+        t <- c.downField("fpuMask").as[ScorpioFpuMaskType]
+        f <- c.downField("fpu").as[Option[ScorpioFpu]]
+        m <- ScorpioFpuMaskType.toMask(t, f).left.map(DecodingFailure(_, c.history))
         d <- c.downField("disperser").as[ScorpioDisperser]
-      yield ScorpioDynamicConfig(g, r, i, z, None, None, None, None, ScorpioFpuMask.LongSlit(f), d)
+      yield ScorpioDynamicConfig(g, r, i, z, None, None, None, None, m, d)
 
   given (using Encoder[TimeSpan]): Encoder[ScorpioDynamicConfig] =
     Encoder.instance: a =>
@@ -72,6 +75,7 @@ trait ScorpioCodec:
         "r"         -> a.r.asJson,
         "i"         -> a.i.asJson,
         "z"         -> a.z.asJson,
+        "fpuMask"   -> ScorpioFpuMaskType.of(a.fpu).asJson,
         "fpu"       -> a.fpu.longSlit.asJson,
         "disperser" -> a.disperser.asJson
       )

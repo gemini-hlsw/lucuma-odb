@@ -52,7 +52,6 @@ import lucuma.odb.data.Itc
 import lucuma.odb.data.ItcAcquisition
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
-import lucuma.odb.sequence.ObservingMode
 import lucuma.odb.sequence.ObservingMode.Syntax.*
 import lucuma.odb.sequence.SetupTimeEstimateCalculator
 import lucuma.odb.sequence.data.GeneratorParams
@@ -273,9 +272,6 @@ object Generator:
       private def unsupportedDaytimeInstrument(ctx: GeneratorContext, inst: Instrument): OdbError =
         GeneratorError.sequenceUnavailable(ctx.oid, s"Daytime calibrations are not supported for ${inst.longName}")
 
-      private def unsupportedScorpioImaging[A](ctx: GeneratorContext): EitherT[F, OdbError, A] =
-        EitherT.leftT(GeneratorError.sequenceUnavailable(ctx.oid, s"Sequences are not supported for ${ObservingMode.ScorpioImagingName}"))
-
       // Dispatches on the daytime calibration's instrument, reading its stored sequence.
       private def daytimeCalibration[A](ctx: GeneratorContext)(
         f: (di: DaytimeInstrument[F]) => StreamingExecutionConfig[F, di.S, di.D] => EitherT[F, OdbError, A]
@@ -394,7 +390,7 @@ object Generator:
             case ObservingModeType.ScorpioLongSlit      =>
               EitherT(streaming.selectOrGenerateScorpioLongSlit(ctx)).flatMap(digest(_, spectroscopySetup(calculator.scorpioLongSlitSetup)))
             case ObservingModeType.ScorpioImaging       =>
-              unsupportedScorpioImaging(ctx)
+              EitherT(streaming.selectOrGenerateScorpioImaging(ctx)).flatMap(digest(_, calculator.scorpioImagingSetup))
             case ObservingModeType.Flamingos2Imaging    =>
               EitherT(streaming.selectOrGenerateFlamingos2Imaging(ctx)).flatMap(digest(_, calculator.flamingos2ImagingSetup))
             case ObservingModeType.Flamingos2Mos        =>
@@ -493,7 +489,7 @@ object Generator:
         if isUnresolvedTelluric(ctx) || ctx.params.isSpecPhotoProposal then noSequence
         else ctx.params.observingMode.modeType match
           case ObservingModeType.ScorpioLongSlit      => digests(EitherT(streaming.selectOrGenerateScorpioLongSlit(ctx)))
-          case ObservingModeType.ScorpioImaging       => unsupportedScorpioImaging(ctx)
+          case ObservingModeType.ScorpioImaging       => digests(EitherT(streaming.selectOrGenerateScorpioImaging(ctx)))
           case _: ExchangeObservingModeType           => noSequence
           case ObservingModeType.Flamingos2Imaging    => digests(EitherT(streaming.selectOrGenerateFlamingos2Imaging(ctx)))
           case ObservingModeType.Flamingos2LongSlit   => digests(EitherT(streaming.selectOrGenerateFlamingos2LongSlit(ctx)))
@@ -586,7 +582,9 @@ object Generator:
                 .map(InstrumentExecutionConfig.Scorpio.apply)
 
             case ObservingModeType.ScorpioImaging =>
-              unsupportedScorpioImaging(ctx)
+              EitherT(streaming.selectOrGenerateScorpioImaging(ctx))
+                .flatMap(s => EitherT.liftF(executionConfig(s)))
+                .map(InstrumentExecutionConfig.Scorpio.apply)
 
             case _: ExchangeObservingModeType =>
               EitherT.rightT(InstrumentExecutionConfig.Exchange)
@@ -807,7 +805,8 @@ object Generator:
                 .flatMap(s => EitherT.liftF(sequenceService.materializeScorpioExecutionConfig(oid, s, sequenceTypes)))
 
             case ObservingModeType.ScorpioImaging     =>
-              unsupportedScorpioImaging(ctx)
+              EitherT(streaming.generateScorpioImaging(ctx))
+                .flatMap(s => EitherT.liftF(sequenceService.materializeScorpioExecutionConfig(oid, s, sequenceTypes)))
 
             case ObservingModeType.Flamingos2Imaging  =>
               EitherT(streaming.generateFlamingos2Imaging(ctx))

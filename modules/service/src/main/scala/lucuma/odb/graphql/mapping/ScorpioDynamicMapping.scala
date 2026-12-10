@@ -23,6 +23,7 @@ trait ScorpioDynamicMapping[F[_]] extends ScorpioDynamicView[F]:
       SqlObject("r"),
       SqlObject("i"),
       SqlObject("z"),
+      SqlField("fpuMask",   ScorpioDynamicView.FpuMask),
       SqlField("fpu",       ScorpioDynamicView.Fpu),
       SqlField("disperser", ScorpioDynamicView.Disperser)
     ) :: ScorpioDynamicView.Channels.map(channelMapping)
