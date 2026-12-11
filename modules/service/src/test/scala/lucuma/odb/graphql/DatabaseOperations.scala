@@ -48,6 +48,7 @@ import lucuma.core.math.Angle
 import lucuma.core.math.Coordinates
 import lucuma.core.math.Declination
 import lucuma.core.math.RightAscension
+import lucuma.core.model.Attachment
 import lucuma.core.model.CallForProposals
 import lucuma.core.model.ConfigurationRequest
 import lucuma.core.model.Ephemeris
@@ -2661,6 +2662,28 @@ trait DatabaseOperations { this: OdbSuite =>
         }
       """.asRight
     )
+
+  // Writes the row only: no file is stored.
+  def insertAttachmentRow(
+    pid:            Program.Id,
+    tpe:            String,
+    fileName:       String,
+    maskName:       Option[String] = None,
+    maskInstrument: String         = "GMOS_SOUTH"
+  ): IO[Attachment.Id] =
+    withSession:
+      _.unique(
+        sql"""
+          insert into t_attachment (
+            c_program_id, c_attachment_type, c_file_name, c_description, c_checked,
+            c_file_size, c_remote_path, c_mask_name, c_mask_definition
+          )
+          select $program_id, $text::e_attachment_type, $text, 'described', true,
+            10, $text, ${text.opt}::d_mask_name,
+            case when ${text.opt} is not null then jsonb_build_object('instrument', $text) end
+          returning c_attachment_id
+        """.query(attachment_id)
+      )(pid, tpe, fileName, s"$pid/${java.util.UUID.randomUUID}/$fileName", maskName, maskName, maskInstrument)
 
   def cloneObservationAs(user: User, oid: Observation.Id): IO[Observation.Id] =
     query(
