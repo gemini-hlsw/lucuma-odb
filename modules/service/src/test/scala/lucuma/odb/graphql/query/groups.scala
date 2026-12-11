@@ -4,6 +4,7 @@
 package lucuma.odb.graphql.query
 
 import cats.effect.IO
+import cats.syntax.either.*
 import cats.syntax.traverse.*
 import eu.timepit.refined.types.numeric.NonNegShort
 import io.circe.Json
@@ -119,6 +120,13 @@ class groups extends GroupTestSupport:
       assertEquals(r1, (List(g1, g2), true))
       assertEquals(r2, (List(g3), false))
       assertEquals(r3, (List(g2, g3), false))
+
+  test("OFFSET_AT and OFFSET_AFTER may not both be given"):
+    expect(
+      user     = pi,
+      query    = """query { groups(OFFSET_AT: "g-1", OFFSET_AFTER: "g-1") { matches { id } } }""",
+      expected = List("Expected at most one of OFFSET_AT, OFFSET_AFTER").asLeft
+    )
 
   test("groups may be found by their standing"):
     for

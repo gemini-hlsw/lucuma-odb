@@ -5,9 +5,11 @@ package lucuma.odb.graphql.predicate
 
 import grackle.Path
 import lucuma.core.enums.Site
+import lucuma.core.util.Timestamp
 
 import java.time.LocalDate
 
 class UnchargedTimePredicates(path: Path):
-  lazy val site = LeafPredicates[Site](path / "site")
-  lazy val date = LeafPredicates[LocalDate](path / "date")
+  lazy val site  = LeafPredicates[Site](path / "site")
+  lazy val date  = LeafPredicates[LocalDate](path / "date")
+  lazy val start = LeafPredicates[Timestamp](path / "start")

@@ -515,7 +515,7 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       )) =>
         withUser:
           Elab.transformChild: child =>
-            val rOffset: Result[Predicate] = PagingOffset.predicate(Predicates.group.id, Result(None), rOFFSET_AT, rOFFSET_AFTER)
+            val rOffset: Result[Predicate] = PagingOffset.predicate(Predicates.group.id, rOFFSET_AT, rOFFSET_AFTER)
             (rWHERE, rOffset, rLIMIT, rIncludeDeleted).parFlatMapN: (WHERE, offset, LIMIT, includeDeleted) =>
               val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
               ResultMapping.selectResult(child, limit): q =>
@@ -764,7 +764,7 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       )) =>
         withUser:
           Elab.transformChild: child =>
-            val rOffset: Result[Predicate] = PagingOffset.predicate(Predicates.attachment.id, Result(none), rOFFSET_AT, rOFFSET_AFTER)
+            val rOffset: Result[Predicate] = PagingOffset.predicate(Predicates.attachment.id, rOFFSET_AT, rOFFSET_AFTER)
             (rInstruments, rWHERE, rOffset, rLIMIT).parFlatMapN: (instruments, WHERE, offset, LIMIT) =>
               val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
               ResultMapping.selectResult(child, limit): q =>
@@ -875,10 +875,15 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
         DateBinding("firstNight", rFirstNight),
         DateBinding("lastNight", rLastNight),
         WhereUnchargedTimeBinding.Option("WHERE", rWHERE),
+        TimestampBinding.Option("OFFSET_AT", rOFFSET_AT),
+        TimestampBinding.Option("OFFSET_AFTER", rOFFSET_AFTER),
         NonNegIntBinding.Option("LIMIT", rLIMIT)
       )) =>
         Elab.transformChild: child =>
-          (rSite, rFirstNight, rLastNight, rWHERE, rLIMIT).parFlatMapN: (site, firstNight, lastNight, WHERE, LIMIT) =>
+          // Only the matches start at the offset.  Entries at a site never
+          // overlap, so their start identifies them.
+          val rOffset = PagingOffset.predicate(Predicates.unchargedTime.start, rOFFSET_AT, rOFFSET_AFTER)
+          (rSite, rFirstNight, rLastNight, rWHERE, rOffset, rLIMIT).parFlatMapN: (site, firstNight, lastNight, WHERE, offset, LIMIT) =>
             val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
 
             // Shared by the matches and the totals.
@@ -892,7 +897,7 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
             def selectMatches: Result[Query] =
               ResultMapping.selectResult(child, limit): q =>
                 FilterOrderByOffsetLimit(
-                  pred = Some(pred),
+                  pred = Some(and(List(pred, offset))),
                   oss = Some(List(
                     OrderSelection[Timestamp](UnchargedTimeType / "start")
                   )),

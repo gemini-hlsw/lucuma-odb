@@ -109,7 +109,8 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
     firstNight: LocalDate      = date,
     lastNight:  LocalDate      = date,
     where:      Option[String] = None,
-    limit:      Option[Int]    = None
+    limit:      Option[Int]    = None,
+    offset:     Option[String] = None
   ): String =
     s"""
       query {
@@ -118,6 +119,7 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
           firstNight: "$firstNight"
           lastNight: "$lastNight"
           ${where.foldMap(w => s"WHERE: $w")}
+          ${offset.orEmpty}
           ${limit.foldMap(n => s"LIMIT: $n")}
         ) {
           $selection
@@ -145,27 +147,31 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
     firstNight: LocalDate      = date,
     lastNight:  LocalDate      = date,
     where:      Option[String] = None,
-    limit:      Option[Int]    = None
+    limit:      Option[Int]    = None,
+    offset:     Option[String] = None
   ): IO[List[Entry]] =
-    query(staff, unchargedTimesQuery(EntrySelection, site, firstNight, lastNight, where, limit)).flatMap: json =>
-      json.hcursor.downFields("unchargedTimes", "matches").values.toList.flatten.traverse: m =>
-        val c = m.hcursor
-        IO.fromEither:
-          for
-            category <- c.downField("category").as[String]
-            reason   <- c.downField("reason").as[Option[String]]
-            start    <- c.downFields("interval", "start").as[Timestamp]
-            end      <- c.downFields("interval", "end").as[Timestamp]
-            before   <- c.downField("precedingEvent").downFields("visit", "id").as[Option[Visit.Id]]
-            after    <- c.downField("followingEvent").downFields("visit", "id").as[Option[Visit.Id]]
-            visit    <- c.downField("visit").as[Option[Json]].flatMap(_.traverse(_.hcursor.downField("id").as[Visit.Id]))
-            before_t <- c.downField("precedingEvent").downField("recordedTime").as[Option[Timestamp]]
-            after_t  <- c.downField("followingEvent").downField("recordedTime").as[Option[Timestamp]]
-          yield
-            // The events are the ones that bound the interval.
-            before_t.foreach(assertEquals(_, start))
-            after_t.foreach(assertEquals(_, end))
-            Entry(reason.getOrElse(category), start, end, List(before, after, visit).flatten)
+    query(staff, unchargedTimesQuery(EntrySelection, site, firstNight, lastNight, where, limit, offset)).flatMap(entriesOf)
+
+  /** The entries in a result that selects `EntrySelection`. */
+  def entriesOf(json: Json): IO[List[Entry]] =
+    json.hcursor.downFields("unchargedTimes", "matches").values.toList.flatten.traverse: m =>
+      val c = m.hcursor
+      IO.fromEither:
+        for
+          category <- c.downField("category").as[String]
+          reason   <- c.downField("reason").as[Option[String]]
+          start    <- c.downFields("interval", "start").as[Timestamp]
+          end      <- c.downFields("interval", "end").as[Timestamp]
+          before   <- c.downField("precedingEvent").downFields("visit", "id").as[Option[Visit.Id]]
+          after    <- c.downField("followingEvent").downFields("visit", "id").as[Option[Visit.Id]]
+          visit    <- c.downField("visit").as[Option[Json]].flatMap(_.traverse(_.hcursor.downField("id").as[Visit.Id]))
+          before_t <- c.downField("precedingEvent").downField("recordedTime").as[Option[Timestamp]]
+          after_t  <- c.downField("followingEvent").downField("recordedTime").as[Option[Timestamp]]
+        yield
+          // The events are the ones that bound the interval.
+          before_t.foreach(assertEquals(_, start))
+          after_t.foreach(assertEquals(_, end))
+          Entry(reason.getOrElse(category), start, end, List(before, after, visit).flatten)
 
   def seconds(entries: List[Entry]): BigDecimal =
     entries.foldMap(_.duration).toSeconds
@@ -589,6 +595,64 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
           assertEquals(c.downField("matches").values.map(_.size), limit.some)
           assertEquals(c.downField("hasMore").as[Boolean], hasMore.asRight)
           assertEquals(c.downField("totals").focus, expectedTotals.some)
+
+  def offsetAt(t: Timestamp): String    = s"""OFFSET_AT: "${t.isoFormat}""""
+  def offsetAfter(t: Timestamp): String = s"""OFFSET_AFTER: "${t.isoFormat}""""
+
+  test("OFFSET_AT and OFFSET_AFTER"):
+    for
+      _   <- nightWithEverything
+      all <- entries()
+      _   <- assertIO(entries(offset = offsetAt(t(60)).some), all.drop(2))
+      // An entry starts at or after the time.
+      _   <- assertIO(entries(offset = offsetAt(t(61)).some), all.drop(3))
+      _   <- assertIO(entries(offset = offsetAfter(t(60)).some), all.drop(3))
+      _   <- assertIO(entries(offset = offsetAfter(t(61)).some), all.drop(3))
+      _   <- assertIO(entries(offset = offsetAfter(all.last.start).some), Nil)
+      // With WHERE, the offset needn't be the start of a match.
+      _   <- assertIO(entries(where = """{ category: { EQ: GAP } }""".some, offset = offsetAfter(dusk).some), all.filter(_.kind === "GAP"))
+    yield assertEquals(all.size, 5)
+
+  test("paging through the matches with OFFSET_AFTER, and totals that ignore it"):
+    def page(after: Option[Timestamp]): IO[(List[Entry], Boolean, Option[Json])] =
+      for
+        j  <- query(staff, unchargedTimesQuery(s"$TotalsSelection $EntrySelection hasMore", limit = 2.some, offset = after.map(offsetAfter)))
+        es <- entriesOf(j)
+      yield
+        val c = j.hcursor.downField("unchargedTimes")
+        (es, c.downField("hasMore").as[Boolean].toOption.get, c.downField("totals").focus)
+
+    def pages(after: Option[Timestamp], acc: List[Entry]): IO[List[Entry]] =
+      page(after).flatMap: (es, hasMore, totals) =>
+        assertEquals(totals, expectedTotals.some)
+        if hasMore then pages(es.lastOption.map(_.start), acc ++ es) else (acc ++ es).pure[IO]
+
+    for
+      _   <- nightWithEverything
+      all <- entries()
+      _   <- assertIO(pages(None, Nil), all)
+    yield ()
+
+  test("paging with OFFSET_AFTER carries on into the following nights"):
+    val lastNight = date.plusDays(2)
+    def pages(after: Option[Timestamp], acc: List[Entry]): IO[List[Entry]] =
+      entries(lastNight = lastNight, limit = 2.some, offset = after.map(offsetAfter)).flatMap: es =>
+        if es.isEmpty then acc.pure[IO] else pages(es.lastOption.map(_.start), acc ++ es)
+    for
+      _   <- nightWithEverything
+      all <- entries(lastNight = lastNight)
+      _   <- assertIO(pages(None, Nil), all)
+    yield
+      // The night with visits, then two without.
+      assertEquals(all.map(_.kind).takeRight(3), List("END_OF_NIGHT", "NO_VISITS", "NO_VISITS"))
+
+  test("OFFSET_AT and OFFSET_AFTER may not both be given"):
+    reset *>
+      expect(
+        user     = staff,
+        query    = unchargedTimesQuery("matches { category }", offset = s"${offsetAt(dusk)} ${offsetAfter(dusk)}".some),
+        expected = List("Expected at most one of OFFSET_AT, OFFSET_AFTER").asLeft
+      )
 
   test("totals follow WHERE"):
     def totals(where: String, startOfNight: Int, gap: Int, endOfNight: Int, unattributed: Int): IO[Unit] =

@@ -5,6 +5,7 @@ package lucuma.odb.graphql
 package query
 
 import cats.effect.IO
+import cats.syntax.either.*
 import cats.syntax.option.*
 import io.circe.Json
 import io.circe.syntax.*
@@ -142,3 +143,10 @@ class mosMasks extends OdbSuite with DatabaseOperations with MosMaskSupport:
     yield
       assertEquals(r0, (List(f.n1, f.n2), true))
       assertEquals(r1, (List(f.n3), false))
+
+  test("OFFSET_AT and OFFSET_AFTER may not both be given"):
+    expect(
+      user     = staff,
+      query    = """query { mosMasks(instruments: [GMOS_NORTH], OFFSET_AT: "a-1", OFFSET_AFTER: "a-1") { matches { id } } }""",
+      expected = List("Expected at most one of OFFSET_AT, OFFSET_AFTER").asLeft
+    )
