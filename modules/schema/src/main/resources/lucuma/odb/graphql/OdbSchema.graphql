@@ -21044,6 +21044,20 @@ type Query {
     WHERE: WhereUnchargedTime
 
     """
+    Starts the matches at the entry that starts at this time, or at the next one
+    if none does.  Entries at a site never overlap, so no two start at the same
+    time.  Doesn't affect the totals.
+    """
+    OFFSET_AT: Timestamp
+
+    """
+    Starts the matches after the entry that starts at this time.  To get the
+    matches that follow a result with `hasMore`, pass the start of its last
+    match.  Doesn't affect the totals.
+    """
+    OFFSET_AFTER: Timestamp
+
+    """
     Limits the result to at most this number of matches (but never more than
     1000).  Doesn't affect the totals.
     """
@@ -24124,7 +24138,13 @@ The matching uncharged time entries, up to `LIMIT` or the maximum of 1000, and
 the totals of every match.
 """
 type UnchargedTimeSelectResult {
-  "Totals of everything that matches `WHERE`, including any matches beyond `LIMIT`."
+  """
+  Totals of everything that matches `WHERE`, including matches before
+  `OFFSET_AT` or `OFFSET_AFTER` and beyond `LIMIT`.  They are worked out
+  again for each request, so if time is reported or changes while a client
+  pages through the matches, the totals of the later pages include it, even if
+  it comes before their offset.
+  """
   totals: UnchargedTimeTotals!
 
   "Matching uncharged time entries, in time order, up to `LIMIT` or the maximum of 1000."
