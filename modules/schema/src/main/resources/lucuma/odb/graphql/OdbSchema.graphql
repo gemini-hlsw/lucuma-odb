@@ -1142,6 +1142,77 @@ type CloneObservationResult {
 }
 
 """
+Describes a copy of observations to another program.  The copies bring their
+targets, which are shared with identical targets already in the destination
+program, and their custom SED files.  They start with no execution history.
+"""
+input CopyObservationsInput {
+  """
+  The observations to copy, at most 100.  They must all belong to one program.
+  They are copied in the order that program lists them, whatever their order here.
+  """
+  observationIds: [ObservationId!]!
+
+  """
+  The destination program, which must differ from the observations' program.
+  """
+  programId: ProgramId!
+
+  """
+  The group to place the copies in.  When neither this nor `afterObservationId`
+  is given the copies go to the top level of the program.
+  """
+  groupId: GroupId
+
+  """
+  An observation of the destination program to place the copies directly after.
+  May not be combined with `groupId`.
+  """
+  afterObservationId: ObservationId
+
+  """
+  Whether the finder charts linked to the observations are copied.
+  """
+  copyFinderCharts: Boolean! = false
+
+  """
+  Whether the MOS masks the observations use are copied.  When they are not, the
+  copies have no mask selected.
+  """
+  copyMosMasks: Boolean! = false
+}
+
+"""
+An observation copied to another program.
+"""
+type CopiedObservation {
+  """
+  The observation the copy was made from.
+  """
+  originalObservationId: ObservationId!
+
+  """
+  The copy, in the destination program.
+  """
+  newObservation: Observation!
+}
+
+"""
+The result of copying observations to another program.
+"""
+type CopyObservationsResult {
+  """
+  The copies, in the order they were placed in the destination program.
+  """
+  copies: [CopiedObservation!]!
+
+  """
+  Always `false`: every copy is returned.
+  """
+  hasMore: Boolean!
+}
+
+"""
 Describes a target clone operation, making any edits in the `SET` parameter and replacing the target in the selected `REPLACE_IN` observations
 """
 input CloneTargetInput {
@@ -4055,6 +4126,13 @@ type Mutation {
     """
     input: CloneObservationInput!
   ): CloneObservationResult!
+
+  """
+  Copies observations to another program.  Read access to the observations'
+  program and edit access to the destination program are required.  Either
+  every observation is copied or none is.
+  """
+  copyObservations(input: CopyObservationsInput!): CopyObservationsResult!
 
   """
   Copy this group and its contents, recursively, as a sibling of itself.

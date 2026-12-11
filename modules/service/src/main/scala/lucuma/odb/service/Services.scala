@@ -221,6 +221,9 @@ trait Services[F[_]]:
   /** The `ObsAttachmentAssignmentService`. */
   def obsAttachmentAssignmentService: ObsAttachmentAssignmentService[F]
 
+  /** The `ObservationCopyService`. */
+  def observationCopyService: ObservationCopyService[F]
+
   /** The `ObservationService`. */
   def observationService: ObservationService[F]
 
@@ -436,6 +439,7 @@ object Services:
       lazy val scorpioLongSlitService = ScorpioLongSlitService.instantiate
       lazy val scorpioSequenceService = ScorpioSequenceService.instantiate
       lazy val obsAttachmentAssignmentService = ObsAttachmentAssignmentService.instantiate
+      lazy val observationCopyService = ObservationCopyService.instantiate
       lazy val observationService = ObservationService.instantiate
       lazy val observingModeServices = ObservingModeServices.instantiate
       lazy val telescopeConfigGeneratorService = TelescopeConfigGeneratorService.instantiate
@@ -533,6 +537,7 @@ object Services:
     def scorpioSequenceService[F[_]](using Services[F]): ScorpioSequenceService[F] = summon[Services[F]].scorpioSequenceService
     def igrins2SequenceService[F[_]](using Services[F]): Igrins2SequenceService[F] = summon[Services[F]].igrins2SequenceService
     def obsAttachmentAssignmentService[F[_]](using Services[F]): ObsAttachmentAssignmentService[F] = summon[Services[F]].obsAttachmentAssignmentService
+    def observationCopyService[F[_]](using Services[F]): ObservationCopyService[F] = summon[Services[F]].observationCopyService
     def observationService[F[_]](using Services[F]): ObservationService[F] = summon[Services[F]].observationService
     def observationWorkflowService[F[_]](using Services[F]): ObservationWorkflowService[F] = summon[Services[F]].observationWorkflowService
     def observingModeServices[F[_]](using Services[F]): ObservingModeServices[F] = summon[Services[F]].observingModeServices
