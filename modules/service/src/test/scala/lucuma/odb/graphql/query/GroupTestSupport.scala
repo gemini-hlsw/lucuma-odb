@@ -14,6 +14,8 @@ import lucuma.core.model.Program
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
 import lucuma.itc.IntegrationTime
+import lucuma.odb.util.Codecs.observation_id
+import skunk.syntax.all.*
 
 // Groups of GMOS observations that may be executed, for the group progress and
 // group workflow tests.
@@ -41,7 +43,8 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
     min:      Option[Int]      = None,
     minI:     Option[TimeSpan] = None,
     maxI:     Option[TimeSpan] = None,
-    parent:   Option[Group.Id] = None
+    parent:   Option[Group.Id] = None,
+    strict:   Boolean          = false
   ): IO[Group.Id] =
     createGroupAs(
       pi,
@@ -50,8 +53,20 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
       minRequired     = min.map(m => NonNegShort.unsafeFrom(m.toShort)),
       minimumInterval = minI,
       maximumInterval = maxI,
-      initialContents = Some(oids.map(_.asRight))
+      initialContents = Some(oids.map(_.asRight)),
+      strictIntervals = Option.when(strict)(true)
     )
+
+  // Moves an observation's execution two hours into the past, as if that much
+  // time had gone by since.  Nothing marks the tree.
+  def ageVisits(oid: Observation.Id): IO[Unit] =
+    withSession: s =>
+      s.execute(sql"""
+        UPDATE t_visit
+        SET    c_start = c_start - interval '2 hours',
+               c_end   = c_end   - interval '2 hours'
+        WHERE  c_observation_id = $observation_id
+      """.command)(oid).void
 
   def startObservation(oid: Observation.Id): IO[Unit] =
     for

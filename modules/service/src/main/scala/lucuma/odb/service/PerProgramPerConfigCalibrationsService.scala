@@ -142,6 +142,7 @@ object PerProgramPerConfigCalibrationsService:
                               ordered = false,
                               minimumInterval = none,
                               maximumInterval = none,
+                              strictIntervals = false,
                               sameNight = false,
                               minimumObservationsPerNight = none,
                               maximumObservationsPerNight = none,

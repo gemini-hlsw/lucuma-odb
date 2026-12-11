@@ -45,7 +45,7 @@ class groupProgress extends GroupTestSupport:
             status
             completed
             required
-            nextWindow { start end }
+            nextWindow { preferred { start end } allowed { start end } }
             violations { code }
           }
         }
@@ -97,7 +97,7 @@ class groupProgress extends GroupTestSupport:
       """
     )
 
-  test("ongoing: a window with only a minimum interval has no end"):
+  test("ongoing: a window with only a minimum interval has no end, and is preferred after it"):
     for
       p  <- createProgram
       o1 <- newObservation(p)
@@ -108,10 +108,10 @@ class groupProgress extends GroupTestSupport:
       js <- progress(g)
     yield assertEquals(
       js.hcursor.downField("nextWindow").focus,
-      Some(json"""{ "start": ${t +| 1.hrTimeSpan}, "end": null }""")
+      Some(json"""{ "preferred": { "start": ${t +| 1.hrTimeSpan}, "end": null }, "allowed": { "start": $t, "end": null } }""")
     )
 
-  test("ongoing: the window runs from the completion to the maximum interval"):
+  test("ongoing: the preferred window runs from the completion to the maximum interval"):
     for
       p  <- createProgram
       o1 <- newObservation(p)
@@ -127,7 +127,10 @@ class groupProgress extends GroupTestSupport:
           "status": "ONGOING",
           "completed": 1,
           "required": 2,
-          "nextWindow": { "start": $t, "end": ${t +| 1.hrTimeSpan} },
+          "nextWindow": {
+            "preferred": { "start": $t, "end": ${t +| 1.hrTimeSpan} },
+            "allowed":   { "start": $t, "end": null }
+          },
           "violations": []
         }
       """
@@ -360,12 +363,12 @@ class groupProgress extends GroupTestSupport:
       js        <- progress(g)
     yield assertEquals(statusAndRequired(js), ("PENDING", 1))
 
-  test("an observation that starts within the minimum interval sinks the group at once"):
+  test("an observation that starts within the minimum interval sinks a strict group at once"):
     for
       p  <- createProgram
       o1 <- newObservation(p)
       o2 <- newObservation(p)
-      g  <- group(p, List(o1, o2), minI = Some(1.hrTimeSpan))
+      g  <- group(p, List(o1, o2), minI = Some(1.hrTimeSpan), strict = true)
       _  <- completeObservation(o1)
       _  <- startObservation(o2)   // just after o1 completes, so within the hour
       js <- progress(g)
@@ -609,7 +612,7 @@ class groupProgress extends GroupTestSupport:
       c  <- completionTime(o1) // the slew
       js <- progress(g)
     yield assertEquals(
-      js.hcursor.downFields("nextWindow", "start").focus,
+      js.hcursor.downFields("nextWindow", "preferred", "start").focus,
       Some(c +| 3.hrTimeSpan).map(_.asJson)
     )
 
@@ -640,3 +643,108 @@ class groupProgress extends GroupTestSupport:
       _  <- deleteGroup(pi, g)
       js <- progress(g)
     yield assertEquals(js, Json.Null)
+
+  // Strictness
+
+  def strictnessQuery(gid: Group.Id): String =
+    s"""
+      query {
+        group(groupId: "$gid") {
+          strictIntervals
+          progress {
+            status
+            nextWindow { preferred { start end } allowed { start end } }
+            violations { code }
+            permitted { code element { observationId } }
+          }
+        }
+      }
+    """
+
+  def strictness(gid: Group.Id): IO[Json] =
+    query(pi, strictnessQuery(gid)).map(_.hcursor.downField("group").focus.getOrElse(Json.Null))
+
+  def setStrictIntervals(gid: Group.Id, strict: Boolean): IO[Unit] =
+    query(pi, s"""mutation { updateGroups(input: { SET: { strictIntervals: $strict }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
+
+  // A group whose second observation started within the minimum interval of
+  // the first's completion.
+  def shortGap(strict: Boolean): IO[(Group.Id, Observation.Id)] =
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2), minI = Some(1.hrTimeSpan), strict = strict)
+      _  <- completeObservation(o1)
+      _  <- startObservation(o2)
+    yield (g, o1)
+
+  test("intervals aren't strict unless set"):
+    for
+      p  <- createProgram
+      g  <- group(p, Nil)
+      js <- strictness(g)
+    yield assertEquals(js.hcursor.downField("strictIntervals").require[Boolean], false)
+
+  test("a short gap in a group whose intervals aren't strict is permitted"):
+    for
+      (g, o1) <- shortGap(strict = false)
+      js      <- strictness(g)
+    yield
+      val c = js.hcursor.downField("progress")
+      assertEquals(c.downField("status").require[String], "ONGOING")
+      assertEquals(c.downField("violations").focus.get, json"""[]""")
+      assertEquals(
+        c.downField("permitted").focus.get,
+        json"""[{ "code": "MINIMUM_INTERVAL", "element": { "observationId": $o1 } }]"""
+      )
+
+  test("making the intervals strict makes a permitted violation count, and back"):
+    for
+      (g, o1) <- shortGap(strict = false)
+      _       <- setStrictIntervals(g, true)
+      strict  <- strictness(g)
+      _       <- setStrictIntervals(g, false)
+      lenient <- strictness(g)
+    yield
+      assertEquals(
+        strict,
+        json"""
+          {
+            "strictIntervals": true,
+            "progress": {
+              "status": "UNSCHEDULABLE",
+              "nextWindow": null,
+              "violations": [{ "code": "MINIMUM_INTERVAL" }],
+              "permitted": []
+            }
+          }
+        """
+      )
+      assertEquals(lenient.hcursor.downFields("progress", "status").require[String], "ONGOING")
+      assertEquals(lenient.hcursor.downFields("progress", "permitted").focus.get.asArray.map(_.size), Some(1))
+
+  test("a missed maximum interval leaves the allowed window open, and ends the preferred one"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan))
+      _  <- completeObservation(o1)
+      _  <- ageVisits(o1)
+      t  <- completionTime(o1)
+      js <- strictness(g)
+    yield assertEquals(
+      js.hcursor.downField("progress").focus.get,
+      json"""
+        {
+          "status": "ONGOING",
+          "nextWindow": {
+            "preferred": { "start": $t, "end": ${t +| 1.hrTimeSpan} },
+            "allowed":   { "start": $t, "end": null }
+          },
+          "violations": [],
+          "permitted": [{ "code": "MAXIMUM_INTERVAL", "element": { "observationId": $o1 } }]
+        }
+      """
+    )

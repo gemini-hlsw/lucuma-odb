@@ -2781,7 +2781,8 @@ trait DatabaseOperations { this: OdbSuite =>
     minimumInterval: Option[TimeSpan] = None,
     maximumInterval: Option[TimeSpan] = None,
     initialContents: Option[List[Either[Group.Id, Observation.Id]]] = None,
-    name: Option[String] = None
+    name: Option[String] = None,
+    strictIntervals: Option[Boolean] = None
   ): IO[Group.Id] =
     query(
       user = user,
@@ -2797,6 +2798,7 @@ trait DatabaseOperations { this: OdbSuite =>
                 ${minimumInterval.foldMap(ts => s"minimumInterval: { microseconds: \"${ts.toMicroseconds}\" }")}
                 ${maximumInterval.foldMap(ts => s"maximumInterval: { microseconds: \"${ts.toMicroseconds}\" }")}
                 ${name.foldMap(n => s"name: ${n.asJson.spaces2}")}
+                ${strictIntervals.foldMap(b => s"strictIntervals: $b")}
               }
               ${
                 initialContents.foldMap: es =>

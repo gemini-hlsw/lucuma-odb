@@ -70,6 +70,7 @@ trait GroupMapping[F[_]] extends GroupView[F] with ProgramView[F] with GroupElem
       SqlField("ordered", GroupView.Ordered),
       SqlObject("minimumInterval"),
       SqlObject("maximumInterval"),
+      SqlField("strictIntervals", GroupView.StrictIntervals),
       SqlField("sameNight", GroupView.SameNight),
       SqlField("minimumObservationsPerNight", GroupView.MinObsPerNight),
       SqlField("maximumObservationsPerNight", GroupView.MaxObsPerNight),

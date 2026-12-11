@@ -27,6 +27,7 @@ import lucuma.core.model.group.GroupConstraintViolation as Violation
 import lucuma.core.model.group.GroupConstraintWaiver
 import lucuma.core.model.group.GroupProgress
 import lucuma.core.model.group.GroupStanding
+import lucuma.core.model.group.GroupWindow
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.core.util.TimestampInterval
@@ -76,6 +77,9 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   def done(n: Long, t: Timestamp, site: Site = Site.GN, start: Option[Timestamp] = None): Node =
     leaf(n, ExecutionState.Completed, Some(t), site, start = start.orElse(Some(t)))
 
+  // Strict intervals by default, unlike a new group, so that most tests see
+  // every violation make the group unschedulable.  The strictness tests turn
+  // it off.
   def branch(
     n:         Long,
     children:  List[Node],
@@ -85,7 +89,8 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     maxI:      Option[TimeSpan] = None,
     sameNight: Boolean          = false,
     minN:      Option[Int]      = None,
-    maxN:      Option[Int]      = None
+    maxN:      Option[Int]      = None,
+    strict:    Boolean          = true
   ): Node =
     Node(
       GroupTree.Branch(
@@ -97,6 +102,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
         description      = None,
         minInterval      = minI,
         maxInterval      = maxI,
+        strictIntervals  = strict,
         system           = false,
         calibrationRoles = Nil,
         sameNight        = sameNight,
@@ -107,8 +113,9 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     )
 
   // A group's progress as most tests check it: an unschedulable group's
-  // violations by their codes alone, and no waivers.  The waiver tests check
-  // the whole progress.
+  // violations by their codes alone, an ongoing group's allowed window alone,
+  // and no waived or permitted violations.  The waiver and
+  // strictness tests check the whole progress.
   enum Progress:
     case Empty
     case Pending(required: PosInt)
@@ -120,9 +127,9 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     p match
       case GroupProgress.Empty                     => Progress.Empty
       case GroupProgress.Pending(r)                => Progress.Pending(r)
-      case GroupProgress.Ongoing(c, r, w, _)       => Progress.Ongoing(c, r, w)
-      case GroupProgress.Complete(c, r, _)         => Progress.Complete(c, r)
-      case u @ GroupProgress.Unschedulable(c, r, _, _) => Progress.Unschedulable(c, r, u.codes.toSortedSet.toSet)
+      case GroupProgress.Ongoing(c, r, w, _, _)       => Progress.Ongoing(c, r, w.map(_.allowed))
+      case GroupProgress.Complete(c, r, _, _)         => Progress.Complete(c, r)
+      case u @ GroupProgress.Unschedulable(c, r, _, _, _) => Progress.Unschedulable(c, r, u.codes.toSortedSet.toSet)
 
   def evalFull(n: Node, now: Timestamp = t0, waivers: List[GroupConstraintWaiver] = Nil): Map[Group.Id, GroupProgress] =
     GroupProgressEvaluator.evaluate(List(n.branch), n.facts, waivers.groupBy(_.groupId), now)
@@ -1048,6 +1055,10 @@ class GroupProgressEvaluatorSuite extends FunSuite:
       p match
         case u: GroupProgress.Unschedulable => u.violations.toList
         case _                              => Nil
+    def nextWindow: Option[GroupWindow] =
+      p match
+        case o: GroupProgress.Ongoing => o.nextWindow
+        case _                        => None
 
   val outOfOrder: Node =
     branch(1, List(leaf(1), done(2, t0)), ordered = true)
@@ -1096,6 +1107,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(p.status, GroupStatus.Ongoing)
     assertEquals(p.waived, List(w))
     assertEquals(summary(p).window.map(_.end), Some(Timestamp.Max))
+    assertEquals(p.nextWindow.flatMap(_.preferred), Some(TimestampInterval.between(t0, t0 +| hours(1))))
     // And the late completion it was waived for.
     assertEquals(summary(full(g(done(2, t0 +| hours(3))), t0 +| hours(4), List(w))), complete(2, 2))
 
@@ -1270,3 +1282,120 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("standing: the outer group decides when an unschedulable group holds a complete one"):
     val g = branch(1, List(complete(2, 1), leaf(3), leaf(4, inactive = true)), min = Some(3))
     assertEquals(standings(g)(gid(2)), GroupStanding.Unschedulable(gid(1)))
+
+  // Strictness
+
+  test("lenient: a short gap is permitted, and the group completes"):
+    val g = branch(1, List(done(1, t0), done(2, t0 +| minutes(30))), minI = Some(hours(1)), strict = false)
+    val p = full(g)
+    assertEquals(summary(p), complete(2, 2))
+    assertEquals(p.permitted, List(Violation.Waivable.MinimumInterval(oid(1).asRight)))
+    assertEquals(p.waived, Nil)
+
+  test("lenient: a short gap after the last completion lifts the minimum from the next window"):
+    val g   = branch(1, List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(10))), leaf(3)), minI = Some(hours(1)), strict = false)
+    val p   = full(g, t0 +| minutes(20))
+    assertEquals(p.status, GroupStatus.Ongoing)
+    assertEquals(p.permitted, List(Violation.Waivable.MinimumInterval(oid(1).asRight)))
+    assertEquals(summary(p).window.map(_.start), Some(t0))
+    assertEquals(p.nextWindow.flatMap(_.preferred).map(_.start), Some(t0 +| hours(1)))
+
+  test("lenient: the intervals limit only the preferred window"):
+    val g = branch(1, List(done(1, t0), leaf(2)), minI = Some(minutes(30)), maxI = Some(hours(1)), strict = false)
+    val p = full(g, t0 +| minutes(10))
+    assertEquals(
+      p.nextWindow,
+      Some(GroupWindow(Some(TimestampInterval.between(t0 +| minutes(30), t0 +| hours(1))), TimestampInterval.between(t0, Timestamp.Max)))
+    )
+    assertEquals(p.permitted, Nil)
+
+  test("strict: the preferred and allowed windows are the same"):
+    val g = branch(1, List(done(1, t0), leaf(2)), minI = Some(minutes(30)), maxI = Some(hours(1)), strict = true)
+    val i = TimestampInterval.between(t0 +| minutes(30), t0 +| hours(1))
+    assertEquals(full(g, t0 +| minutes(10)).nextWindow, Some(GroupWindow(Some(i), i)))
+
+  test("lenient: a missed deadline is permitted, and the preferred window ends at it"):
+    val g = branch(1, List(done(1, t0), leaf(2)), maxI = Some(hours(1)), strict = false)
+    val p = full(g, t0 +| hours(2))
+    assertEquals(p.status, GroupStatus.Ongoing)
+    assertEquals(
+      p.nextWindow,
+      Some(GroupWindow(Some(TimestampInterval.between(t0, t0 +| hours(1))), TimestampInterval.between(t0, Timestamp.Max)))
+    )
+    assertEquals(p.permitted, List(Violation.Waivable.MaximumInterval(oid(1).asRight)))
+
+  test("lenient: the cadence restarts from a late completion"):
+    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(3)), leaf(3)), maxI = Some(hours(1)), strict = false)
+    val p = full(g, t0 +| hours(3) +| minutes(10))
+    assertEquals(
+      p.nextWindow,
+      Some(GroupWindow(Some(TimestampInterval.between(t0 +| hours(3), t0 +| hours(4))), TimestampInterval.between(t0 +| hours(3), Timestamp.Max)))
+    )
+    assertEquals(p.permitted, List(Violation.Waivable.MaximumInterval(oid(1).asRight)))
+
+  test("lenient: a night that ends before the minimum interval passes isn't missed"):
+    // Strict, the group would be unschedulable (see "same night: the night
+    // ends before the minimum interval passes").  Here the next element may
+    // still be observed early, but no time is preferred.
+    val g = branch(1, List(done(1, t0), leaf(2)), minI = Some(hours(20)), sameNight = true, strict = false)
+    val p = full(g, t0 +| hours(1))
+    assertEquals(p.status, GroupStatus.Ongoing)
+    assertEquals(
+      p.nextWindow,
+      Some(GroupWindow(None, TimestampInterval.between(t0, night0End)))
+    )
+
+  test("lenient: a night in progress short of the per-night minimum isn't missed by the minimum interval"):
+    // Strict, the night would be short already (see "per night: a night short
+    // of the minimum once the minimum interval passes its end").
+    val g = branch(1, List(done(1, t0), leaf(2), leaf(3)), minI = Some(hours(20)), minN = Some(2), strict = false)
+    val p = full(g, t0 +| hours(1))
+    assertEquals(p.status, GroupStatus.Ongoing)
+    assertEquals(
+      p.nextWindow,
+      Some(GroupWindow(None, TimestampInterval.between(t0, night0End)))
+    )
+
+  test("lenient: a short night's extra may complete after the maximum interval"):
+    // Strict, the group would be unschedulable (see "per night: a short
+    // night's extra must complete within the maximum interval").
+    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), leaf(3), leaf(4)), min = Some(2), maxI = Some(hours(2)), minN = Some(3), strict = false)
+    val p = full(g, t0 +| hours(4))
+    assertEquals(p.status, GroupStatus.Ongoing)
+    assertEquals(p.permitted, List(Violation.Waivable.MaximumInterval(oid(2).asRight)))
+    assertEquals(
+      p.nextWindow,
+      Some(GroupWindow(Some(TimestampInterval.between(t0 +| hours(1), t0 +| hours(3))), TimestampInterval.between(t0 +| hours(1), night0End)))
+    )
+
+  test("lenient: a night at the maximum may start the allowed window after the deadline, and none is preferred"):
+    val g = branch(1, List(done(1, t0), leaf(2)), maxI = Some(hours(1)), maxN = Some(1), strict = false)
+    val p = full(g, t0 +| minutes(30))
+    assertEquals(
+      p.nextWindow,
+      Some(GroupWindow(None, TimestampInterval.between(night0End, Timestamp.Max)))
+    )
+
+  test("lenient: a waiver takes precedence, and the violation is listed as waived"):
+    val g = branch(1, List(done(1, t0), leaf(2)), maxI = Some(hours(1)), strict = false)
+    val w = waiver(Violation.Waivable.MaximumInterval(oid(1).asRight))
+    val p = full(g, t0 +| hours(2), List(w))
+    assertEquals(p.waived, List(w))
+    assertEquals(p.permitted, Nil)
+    assertEquals(p.nextWindow.flatMap(_.preferred).map(_.end), Some(t0 +| hours(1)))
+
+  test("lenient: other violations still make the group unschedulable"):
+    val g = branch(1, List(leaf(1), done(2, t0)), ordered = true, strict = false)
+    assertEquals(summary(full(g)), unschedulable(1, 2, Order))
+
+  test("lenient: an unschedulable group still lists its permitted violations"):
+    val g = branch(1, List(leaf(1), done(2, t0), done(3, t0 +| minutes(10))), ordered = true, minI = Some(hours(1)), strict = false)
+    val p = full(g)
+    assertEquals(summary(p), unschedulable(2, 3, Order))
+    assertEquals(p.permitted, List(Violation.Waivable.MinimumInterval(oid(2).asRight)))
+
+  test("strict: the same short gap makes the group unschedulable, and nothing is permitted"):
+    val g = branch(1, List(done(1, t0), done(2, t0 +| minutes(30))), minI = Some(hours(1)), strict = true)
+    val p = full(g)
+    assertEquals(summary(p), unschedulable(2, 2, MinimumInterval))
+    assertEquals(p.permitted, Nil)

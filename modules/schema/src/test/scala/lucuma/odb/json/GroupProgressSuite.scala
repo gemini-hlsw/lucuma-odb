@@ -40,7 +40,10 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "status": "ONGOING",
           "completed": 0,
           "required": 1,
-          "nextWindow": { "start": ${Timestamp.Min}, "end": ${Timestamp.Max} },
+          "nextWindow": {
+            "preferred": { "start": ${Timestamp.Min}, "end": ${Timestamp.Max} },
+            "allowed":   { "start": ${Timestamp.Min}, "end": null }
+          },
           "violations": []
         }
       """
@@ -51,7 +54,10 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "status": "ONGOING",
           "completed": 0,
           "required": 1,
-          "nextWindow": { "start": ${Timestamp.Max}, "end": ${Timestamp.Min} },
+          "nextWindow": {
+            "preferred": { "start": ${Timestamp.Max}, "end": ${Timestamp.Min} },
+            "allowed":   { "start": ${Timestamp.Min}, "end": null }
+          },
           "violations": []
         }
       """
@@ -71,5 +77,40 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
     val element = json"""{ "groupId": null, "observationId": "o-1" }"""
     assert(waiver("ORDER", element).as[GroupConstraintWaiver].isRight)
     assert(waiver("INSUFFICIENT_ELEMENTS", Json.Null).as[GroupConstraintWaiver].isLeft)
+
+  test("an ongoing group must say whether it has a window, whether that has a preferred interval, and where each interval ends"):
+    val progress = (window: Json) =>
+      json"""
+        {
+          "status": "ONGOING",
+          "completed": 1,
+          "required": 2,
+          "nextWindow": $window,
+          "violations": []
+        }
+      """
+    val interval = json"""{ "start": ${Timestamp.Min}, "end": null }"""
+    assert(progress(json"""{ "preferred": null, "allowed": $interval }""").as[GroupProgress].isRight)
+    assert(progress(json"""{ "allowed": $interval }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": null, "allowed": { "start": ${Timestamp.Min} } }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": { "start": ${Timestamp.Min} }, "allowed": $interval }""").as[GroupProgress].isLeft)
+    assert(progress(Json.Null).as[GroupProgress].isRight)
+    assert(progress(Json.Null).mapObject(_.remove("nextWindow")).as[GroupProgress].isLeft)
+
+  test("a permitted violation that can't be waived doesn't decode"):
+    val progress = (code: String, element: Json) =>
+      json"""
+        {
+          "status": "COMPLETE",
+          "completed": 1,
+          "required": 1,
+          "nextWindow": null,
+          "violations": [],
+          "permitted": [{ "code": $code, "element": $element, "night": null, "subgroupId": null }]
+        }
+      """
+    val element = json"""{ "groupId": null, "observationId": "o-1" }"""
+    assert(progress("MINIMUM_INTERVAL", element).as[GroupProgress].isRight)
+    assert(progress("INSUFFICIENT_ELEMENTS", Json.Null).as[GroupProgress].isLeft)
 
 }

@@ -653,6 +653,7 @@ trait ObsCalibrationOperations:
               ordered = false,
               minimumInterval = none,
               maximumInterval = maximumInterval,
+              strictIntervals = false,
               sameNight = false,
               minimumObservationsPerNight = none,
               maximumObservationsPerNight = none,

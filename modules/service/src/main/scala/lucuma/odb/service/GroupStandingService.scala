@@ -168,7 +168,8 @@ object GroupStandingService:
         session.execute(Statements.DeleteCalc)(root).void
 
       // The earliest time passing alone could change a standing: when an
-      // ongoing group's window for its next element closes.  A window closing
+      // ongoing group's allowed window for its next element closes.  (Its
+      // preferred window closing only makes the element late.)  A window closing
       // just now is kept, since a deadline may be violated only once passed.
       // Only viable groups count: one inside a complete or unschedulable group
       // stands as that group decides, which time passing can't undo.
@@ -180,8 +181,8 @@ object GroupStandingService:
         prog
           .toList
           .collect:
-            case (gid, GroupProgress.Ongoing(_, _, Some(w), _))
-              if standings.get(gid).contains(GroupStanding.Viable) && w.end >= now && w.end < Timestamp.Max => w.end
+            case (gid, GroupProgress.Ongoing(_, _, Some(w), _, _))
+              if standings.get(gid).contains(GroupStanding.Viable) && w.allowed.end >= now && w.allowed.end < Timestamp.Max => w.allowed.end
           .minOption
 
       private def store(

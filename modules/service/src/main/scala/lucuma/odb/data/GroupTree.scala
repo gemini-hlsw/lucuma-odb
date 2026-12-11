@@ -154,6 +154,7 @@ object GroupTree {
     description:      Option[NonEmptyString],
     minInterval:      Option[TimeSpan],
     maxInterval:      Option[TimeSpan],
+    strictIntervals:  Boolean,
     system:           Boolean,
     calibrationRoles: List[CalibrationRole],
     sameNight:        Boolean,

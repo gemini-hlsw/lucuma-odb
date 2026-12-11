@@ -47,8 +47,8 @@ trait GroupConstraintWaiverService[F[_]]:
   /**
    * Waives the violation in `input`, if `which` selects its group (it selects
    * the group if the user may edit it, and nothing otherwise).  The violation
-   * must be one the group's progress currently lists, and so not already
-   * waived.  A waiver of the same violation granted concurrently fails the
+   * must be one the group's progress currently lists, as making it
+   * unschedulable or as permitted, and so not already waived.  A waiver of the same violation granted concurrently fails the
    * insert with a unique violation.
    */
   def waive(
@@ -139,11 +139,14 @@ object GroupConstraintWaiverService:
               case _          =>
                 OdbError.InvalidArgument(s"Waiver $wid doesn't exist, or you may not edit its group.".some).asFailure
 
-  // The violations the progress lists, none of them waived.
+  // The violations the progress lists, none of them waived: those that make
+  // the group unschedulable and those it permits.  Waiving a permitted one
+  // only acknowledges it, and keeps it accepted should the group's intervals
+  // become strict.
   private def violations(p: GroupProgress): List[GroupConstraintViolation] =
     p match
-      case u: GroupProgress.Unschedulable => u.violations.toList
-      case _                              => Nil
+      case u: GroupProgress.Unschedulable => u.violations.toList ++ u.permitted
+      case _                              => p.permitted
 
   private def describe(v: Waivable): String =
     val where =
