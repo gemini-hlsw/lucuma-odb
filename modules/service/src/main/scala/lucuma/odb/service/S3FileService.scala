@@ -29,6 +29,7 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3AsyncClient
 import software.amazon.awssdk.services.s3.S3Configuration
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse
@@ -69,6 +70,9 @@ trait S3FileService[F[_]] {
 
   /** Deletes a file from S3 */
   def delete(filePath: NonEmptyString)(using SuperUserAccess): F[Unit]
+
+  /** Copies a file inside S3, without the bytes passing through the service. */
+  def copy(from: NonEmptyString, to: NonEmptyString)(using SuperUserAccess): F[Unit]
 
   /**
    * A time-limited GET URL.  `headers`, when given, overrides what S3 returns
@@ -111,6 +115,9 @@ object S3FileService {
         0L.pure[F]
 
       def delete(filePath: NonEmptyString)(using SuperUserAccess): F[Unit] =
+        Applicative[F].unit
+
+      def copy(from: NonEmptyString, to: NonEmptyString)(using SuperUserAccess): F[Unit] =
         Applicative[F].unit
 
       def presignedUrl(filePath: NonEmptyString, headers: Option[S3FileService.ResponseHeaders])(using SuperUserAccess): F[String] =
@@ -170,6 +177,22 @@ object S3FileService {
       def delete(filePath: NonEmptyString)(using SuperUserAccess): F[Unit] =
         T.span(s"deleting remote file with file key: ${filePath.toKey}").use { s =>
           s3.delete(awsConfig.bucketName, filePath.toKey)
+            .onError { case e => s.recordException(e, Attribute("error", true)) }
+        }
+
+      def copy(from: NonEmptyString, to: NonEmptyString)(using SuperUserAccess): F[Unit] =
+        T.span(s"copying remote file ${from.toKey} to ${to.toKey}").use { s =>
+          s3Ops
+            .copyObject(
+              CopyObjectRequest
+                .builder()
+                .sourceBucket(awsConfig.bucketName.value.value)
+                .sourceKey(from.toKeyString)
+                .destinationBucket(awsConfig.bucketName.value.value)
+                .destinationKey(to.toKeyString)
+                .build
+            )
+            .void
             .onError { case e => s.recordException(e, Attribute("error", true)) }
         }
 

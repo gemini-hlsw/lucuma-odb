@@ -16,7 +16,9 @@ import lucuma.core.util.Enumerated
 import lucuma.odb.service.AttachmentFileService
 import lucuma.odb.service.AttachmentFileService.AttachmentException
 import lucuma.odb.service.AttachmentFileService.AttachmentFile
+import lucuma.odb.service.AttachmentFileService.CopiedAttachment
 import lucuma.odb.service.NoTransaction
+import lucuma.odb.service.Services.ServiceAccess
 import lucuma.refined.*
 import lucuma.sso.client.SsoClient
 import org.http4s.*
@@ -26,6 +28,7 @@ import org.typelevel.ci.*
 import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.noop.NoOpLogger
 import org.typelevel.log4cats.testing.TestingLogger
+import skunk.Transaction
 
 class attachmentRoutes extends AttachmentRoutesSuite {
 
@@ -67,6 +70,9 @@ class attachmentRoutes extends AttachmentRoutesSuite {
 
     def getPresignedUrl(user: User, attachmentId: Attachment.Id)(using NoTransaction[IO]): IO[Either[AttachmentException, String]] =
       getError(user).fold(presignedUrl.asRight.pure[IO])(_.asLeft.pure)
+
+    def copyAttachmentInto(attachmentId: Attachment.Id, programId: Program.Id)(using Transaction[IO], ServiceAccess): IO[Either[AttachmentException, CopiedAttachment]] =
+      AttachmentException.FileNotFound.asLeft.pure
   }
 
   private val routes: HttpApp[IO] = AttachmentRoutes(service, ssoClient, 1).orNotFound
