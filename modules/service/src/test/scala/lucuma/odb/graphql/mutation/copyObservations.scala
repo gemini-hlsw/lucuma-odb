@@ -38,7 +38,7 @@ class copyObservations extends OdbSuite:
       mutation {
         copyObservations(input: {
           observationIds: ${oids.asJson.noSpaces}
-          programId: ${pid.asJson}
+          destinationProgramId: ${pid.asJson}
           $extra
         }) {
           hasMore
