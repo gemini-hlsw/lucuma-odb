@@ -774,8 +774,9 @@ object GmosMosService {
         c_grating,
         c_filter,
         c_slit_width,
-        c_mask_attachment_id,
-        c_mask_attachment_type,
+        -- A mask belongs to one program: it does not follow the row to another.
+        CASE WHEN c_program_id = (SELECT c_program_id FROM t_observation WHERE c_observation_id = $observation_id) THEN c_mask_attachment_id END,
+        CASE WHEN c_program_id = (SELECT c_program_id FROM t_observation WHERE c_observation_id = $observation_id) THEN c_mask_attachment_type END,
         c_acquisition_type,
         c_acquisition_filter,
         c_central_wavelength,
@@ -792,7 +793,7 @@ object GmosMosService {
         c_initial_central_wavelength
       FROM #$table
       WHERE c_observation_id = $observation_id
-      """.apply(newId, newId, originalId)
+      """.apply(newId, newId, newId, newId, originalId)
 
     def cloneGmosNorthMos(originalId: Observation.Id, newId: Observation.Id): AppliedFragment =
       cloneGmosMos("t_gmos_north_mos", originalId, newId)

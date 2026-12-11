@@ -10,6 +10,7 @@ import cats.effect.Resource
 import cats.syntax.all.*
 import eu.timepit.refined.cats.*
 import eu.timepit.refined.types.numeric.NonNegInt
+import eu.timepit.refined.types.numeric.NonNegShort
 import grackle.Env
 import grackle.Path
 import grackle.Predicate
@@ -90,6 +91,7 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
       CloneObservation,
       CloneTarget,
       CreateCallForProposals,
+      CopyObservations,
       CreateConfigurationRequest,
       CreateGroup,
       CreateObservation,
@@ -393,6 +395,20 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
                   Predicates.cloneObservationResult.newObservation.id.eql(ids.cloneId),
                   child
                 )
+
+  private lazy val CopyObservations: MutationField =
+    MutationField("copyObservations", CopyObservationsInput.Binding): (input, child) =>
+      services.useTransactionally:
+        observationCopyService.copyObservations(input).map: res =>
+          res.flatMap: copies =>
+            // The copies are one block in one group.
+            mutationResultSubquery(
+              predicate       = Predicates.copiedObservation.newObservation.id.in(copies.map(_._2)),
+              order           = OrderSelection[NonNegShort](CopiedObservationType / "newObservation" / "groupIndex"),
+              limit           = None,
+              collectionField = "copies",
+              child
+            ).map(Environment(Env("copies" -> copies.map(_.swap).toMap), _))
 
   private lazy val UnfreezeTimeAccounting: MutationField =
     MutationField("unfreezeTimeAccounting", UnfreezeTimeAccountingInput.Binding): (input, child) =>

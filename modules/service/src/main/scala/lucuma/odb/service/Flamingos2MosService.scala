@@ -431,8 +431,9 @@ object Flamingos2MosService:
         c_disperser,
         c_filter,
         c_slit_width,
-        c_mask_attachment_id,
-        c_mask_attachment_type,
+        -- A mask belongs to one program: it does not follow the row to another.
+        CASE WHEN c_program_id = (SELECT c_program_id FROM t_observation WHERE c_observation_id = $observation_id) THEN c_mask_attachment_id END,
+        CASE WHEN c_program_id = (SELECT c_program_id FROM t_observation WHERE c_observation_id = $observation_id) THEN c_mask_attachment_type END,
         c_acquisition_filter,
         c_acquisition_type,
         c_acquisition_sky_offset_p,
@@ -451,4 +452,4 @@ object Flamingos2MosService:
         c_initial_slit_width
       FROM t_flamingos_2_mos
       WHERE c_observation_id = $observation_id
-      """.apply(newId, newId, originalId)
+      """.apply(newId, newId, newId, newId, originalId)

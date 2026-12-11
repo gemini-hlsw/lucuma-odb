@@ -152,6 +152,7 @@ object OdbMapping {
           with ChangePrincipalInvestigatorResultMapping[F]
           with CloneGroupResultMapping[F]
           with CloneObservationResultMapping[F]
+          with CopyObservationsResultMapping[F]
           with CloneTargetResultMapping[F]
           with ConditionsEntryMapping[F]
           with ConditionsExpectationMapping[F]
@@ -448,6 +449,8 @@ object OdbMapping {
                 ClassicalMapping,
                 CloneGroupResultMapping,
                 CloneObservationResultMapping,
+                CopiedObservationMapping,
+                CopyObservationsResultMapping,
                 CloneTargetResultMapping,
                 CommissioningProgramReferenceMapping,
                 ConditionsEntryMapping,
