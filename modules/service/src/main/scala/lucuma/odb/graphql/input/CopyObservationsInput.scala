@@ -7,6 +7,7 @@ package input
 
 import cats.syntax.all.*
 import grackle.Result
+import lucuma.core.enums.CloneSequenceMode
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
@@ -18,7 +19,8 @@ final case class CopyObservationsInput(
   groupId:              Option[Group.Id],
   afterObservationId:   Option[Observation.Id],
   copyFinderCharts:     Boolean,
-  copyMosMasks:         Boolean
+  copyMosMasks:         Boolean,
+  sequence:             CloneSequenceMode
 )
 
 object CopyObservationsInput:
@@ -31,8 +33,9 @@ object CopyObservationsInput:
         GroupIdBinding.Option("groupId", rGroupId),
         ObservationIdBinding.Option("afterObservationId", rAfter),
         BooleanBinding.Option("copyFinderCharts", rFinderCharts),
-        BooleanBinding.Option("copyMosMasks", rMosMasks)
+        BooleanBinding.Option("copyMosMasks", rMosMasks),
+        CloneSequenceModeBinding.Option("sequence", rSequence)
       ) =>
-        (rObservationIds, rProgramId, rGroupId, rAfter, rFinderCharts, rMosMasks).parFlatMapN: (oids, pid, gid, after, finder, masks) =>
+        (rObservationIds, rProgramId, rGroupId, rAfter, rFinderCharts, rMosMasks, rSequence).parFlatMapN: (oids, pid, gid, after, finder, masks, seq) =>
           if gid.isDefined && after.isDefined then Result.failure("Only one of groupId and afterObservationId may be given.")
-          else Result(CopyObservationsInput(oids, pid, gid, after, finder.getOrElse(false), masks.getOrElse(false)))
+          else Result(CopyObservationsInput(oids, pid, gid, after, finder.getOrElse(false), masks.getOrElse(false), seq.getOrElse(CloneSequenceMode.None)))

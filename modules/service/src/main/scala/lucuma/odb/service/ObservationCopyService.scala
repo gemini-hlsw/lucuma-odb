@@ -13,8 +13,10 @@ import grackle.Result
 import grackle.ResultT
 import lucuma.core.enums.AttachmentType
 import lucuma.core.enums.CalibrationRole
+import lucuma.core.enums.CloneSequenceMode
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.ScienceBand
+import lucuma.core.enums.SequenceType
 import lucuma.core.model.Access
 import lucuma.core.model.Attachment
 import lucuma.core.model.Group
@@ -63,6 +65,9 @@ object ObservationCopyService:
 
   def daytimeCalibrationMsg(oid: Observation.Id): String =
     s"Observation $oid is a daytime calibration, which only staff can copy."
+
+  def sequenceMaskMsg(oid: Observation.Id): String =
+    s"The sequence of observation $oid uses a MOS mask: copying it requires copyMosMasks."
 
   def invalidGroupMsg(gid: Group.Id): String =
     s"Group $gid is not a group of the destination program that can hold observations."
@@ -212,6 +217,29 @@ object ObservationCopyService:
                 else session.execute(Statements.repointMode(table))(pid, copy).void
           case _                            => Result.unit.pure[F]
 
+      // Copied steps carry the source program's mask.  A daytime calibration
+      // may use a mask of any program, so its steps are left as they are.
+      private def copySequence(
+        src:   Source,
+        copy:  Observation.Id,
+        input: CopyObservationsInput,
+        files: Ref[F, List[NonEmptyString]]
+      )(using Transaction[F], Services.ServiceAccess): F[Result[Unit]] =
+        if input.sequence === CloneSequenceMode.None then Result.unit.pure[F]
+        else
+          (for
+            _     <- ResultT(sequenceService.cloneSequence(src.id, copy, input.sequence, List(SequenceType.Acquisition, SequenceType.Science)))
+            masks <- ResultT.liftF:
+                       if src.role.isDefined then List.empty[Attachment.Id].pure[F]
+                       else session.execute(Statements.SelectStepMasks)(copy)
+            _     <- ResultT.fromResult:
+                       if masks.nonEmpty && !input.copyMosMasks then OdbError.InvalidArgument(sequenceMaskMsg(src.id).some).asFailure
+                       else Result.unit
+            _     <- masks.traverse_ : old =>
+                       ResultT(copyAttachment(old, input.destinationProgramId, files)).flatMap: mask =>
+                         ResultT.liftF(Statements.StepMaskTables.traverse_(t => session.execute(Statements.repointStepMask(t))(mask, copy, old)))
+          yield ()).value
+
       private def copyOne(
         src:       Source,
         input:     CopyObservationsInput,
@@ -234,6 +262,7 @@ object ObservationCopyService:
             blind <- ResultT(src.blindOffsetId.traverse(copyTarget(_, pid, files)).map(_.sequence))
             guide  = src.guideTargetId.flatMap(tids.get)
             _     <- ResultT.liftF(session.execute(Statements.Finish)(guide, blind, bands.toList, src.id, copy))
+            _     <- ResultT(copySequence(src, copy, input, files))
           yield (copy, gix)).value
 
       override def copyObservations(
@@ -387,6 +416,31 @@ object ObservationCopyService:
                c_mask_attachment_id   = ${attachment_id.opt},
                c_mask_attachment_type = ${attachment_type.opt}
         WHERE  c_observation_id = $observation_id
+      """.command
+
+    val StepMaskTables: List[String] =
+      List("t_gmos_north_dynamic", "t_gmos_south_dynamic", "t_flamingos_2_dynamic")
+
+    val SelectStepMasks: Query[Observation.Id, Attachment.Id] =
+      sql"""
+        SELECT DISTINCT d.c_fpu_custom_mask_attachment_id
+        FROM   t_atom a
+        JOIN   t_step s ON s.c_atom_id = a.c_atom_id
+        JOIN   (#${StepMaskTables.map(t => s"SELECT c_step_id, c_fpu_custom_mask_attachment_id FROM $t").mkString(" UNION ALL ")}) d
+          ON   d.c_step_id = s.c_step_id
+        WHERE  a.c_observation_id = $observation_id
+          AND  d.c_fpu_custom_mask_attachment_id IS NOT NULL
+      """.query(attachment_id)
+
+    def repointStepMask(table: String): Command[(Attachment.Id, Observation.Id, Attachment.Id)] =
+      sql"""
+        UPDATE #$table d
+        SET    c_fpu_custom_mask_attachment_id = $attachment_id
+        FROM   t_step s
+        JOIN   t_atom a ON a.c_atom_id = s.c_atom_id
+        WHERE  d.c_step_id        = s.c_step_id
+          AND  a.c_observation_id = $observation_id
+          AND  d.c_fpu_custom_mask_attachment_id = $attachment_id
       """.command
 
     // What a clone does not carry: the user's workflow choice and the guide

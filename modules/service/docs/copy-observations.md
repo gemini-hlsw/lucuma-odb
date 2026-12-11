@@ -20,6 +20,7 @@ flowchart TD
   F --> G[Copy the finder charts, if asked]
   G --> H[Copy the blind offset target]
   H --> I[Set workflow choice, guide star override,<br/>duration and science band]
+  I --> J[Copy the stored sequences, if asked,<br/>and point their steps at the destination's mask]
 ```
 
 ## Rules
@@ -82,6 +83,17 @@ flowchart TD
   used. If only the file name is taken, the copy fails.
 - A Daytime Calibration keeps pointing at the same mask as the source.
 
+**Sequences**
+
+- `sequence` works as it does for clone: `NONE` (default, the copy generates
+  its own), `ALL_STEPS` (every step, as pending) or `PENDING_STEPS` (only
+  steps that have not started). A copied sequence keeps its customized mark.
+- Copied steps that use a MOS mask point at the destination's mask, never at
+  the source program's.
+- If copied steps use a mask and `copyMosMasks` is not set, the whole
+  operation is refused.
+- Steps of a Daytime Calibration keep the mask they had.
+
 ## When changing this code
 
 - **Mode tables keep their own program id.** Some mode clones take it from the
@@ -91,4 +103,6 @@ flowchart TD
   refuses a mask from another program. A clone in the same program keeps it.
 - **Notifications come from database triggers**: `observationEdit` and
   `targetEdit` for the destination program, delivered at commit.
-- **Stored sequences are not copied yet.**
+- **Steps store their mask by attachment id** on the GMOS North, GMOS South
+  and Flamingos 2 step tables. The sequence clone copies that id as is, so the
+  service replaces it afterwards.
