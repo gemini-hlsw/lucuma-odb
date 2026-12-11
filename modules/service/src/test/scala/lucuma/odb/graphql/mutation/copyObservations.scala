@@ -12,7 +12,6 @@ import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.ScienceBand
 import lucuma.core.enums.TimeAccountingCategory
-import lucuma.core.model.Attachment
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
@@ -77,19 +76,6 @@ class copyObservations extends OdbSuite:
   def location(oid: Observation.Id): IO[(Option[Group.Id], Short)] =
     withSession(_.unique(sql"select c_group_id, c_group_index from t_observation where c_observation_id = $observation_id".query(group_id.opt *: int2))(oid))
 
-  def plant(pid: Program.Id, tpe: String, fileName: String, maskName: Option[String] = None): IO[Attachment.Id] =
-    withSession:
-      _.unique(
-        sql"""
-          insert into t_attachment (
-            c_program_id, c_attachment_type, c_file_name, c_file_size, c_remote_path, c_mask_name, c_mask_definition
-          )
-          select $program_id, $text::e_attachment_type, $text, 10, $text, ${text.opt}::d_mask_name,
-            case when ${text.opt} is not null then '{"instrument": "GMOS_NORTH"}'::jsonb end
-          returning c_attachment_id
-        """.query(attachment_id)
-      )(pid, tpe, fileName, s"$pid/${java.util.UUID.randomUUID}/$fileName", maskName, maskName)
-
   test("a science observation is copied with its mode and target"):
     for
       a    <- createProgramAs(pi)
@@ -126,9 +112,9 @@ class copyObservations extends OdbSuite:
       t  <- createTargetAs(pi, a, "Vega")
       o1 <- createObservationAs(pi, a, t)
       o2 <- createObservationAs(pi, a, ObservingModeType.GmosNorthMos.some, t)
-      m  <- plant(a, "mos_mask", file, "GN2015AQ023-09".some)
+      m  <- insertAttachmentRow(a, "mos_mask", file, "GN2015AQ023-09".some, "GMOS_NORTH")
       _  <- withSession(_.execute(sql"update t_gmos_north_mos set c_mask_attachment_id = $attachment_id, c_mask_attachment_type = 'mos_mask' where c_observation_id = $observation_id".command)(m, o2))
-      _  <- plant(b, "pre_imaging", file)
+      _  <- insertAttachmentRow(b, "pre_imaging", file)
       _  <- expectOdbError(pi, mutation(List(o1, o2), b, "copyMosMasks: true"), { case OdbError.InvalidArgument(_) => })
       n  <- observationCount(b)
       ts <- targetCount(b)
@@ -383,7 +369,7 @@ class copyObservations extends OdbSuite:
       a    <- createProgramAs(pi)
       b    <- createProgramAs(pi)
       o    <- createObservationAs(pi, a)
-      f    <- plant(a, "finder", "chart.png")
+      f    <- insertAttachmentRow(a, "finder", "chart.png")
       _    <- withSession(_.execute(sql"insert into t_obs_attachment_assignment (c_program_id, c_observation_id, c_attachment_id, c_attachment_type) values ($program_id, $observation_id, $attachment_id, 'finder')".command)(a, o, f))
       no   <- copyAs(pi, List(o), b)
       yes  <- copyAs(pi, List(o), b, "copyFinderCharts: true")
@@ -401,7 +387,7 @@ class copyObservations extends OdbSuite:
       b   <- createProgramAs(pi)
       t   <- createTargetAs(pi, a, "Vega")
       o   <- createObservationAs(pi, a, ObservingModeType.GmosNorthMos.some, t)
-      m   <- plant(a, "mos_mask", "GN2015AQ023-01_ODF.fits", "GN2015AQ023-01".some)
+      m   <- insertAttachmentRow(a, "mos_mask", "GN2015AQ023-01_ODF.fits", "GN2015AQ023-01".some, "GMOS_NORTH")
       _   <- withSession(_.execute(sql"update t_gmos_north_mos set c_mask_attachment_id = $attachment_id, c_mask_attachment_type = 'mos_mask' where c_observation_id = $observation_id".command)(m, o))
       no  <- copyAs(pi, List(o), b)
       yes <- copyAs(pi, List(o), b, "copyMosMasks: true")

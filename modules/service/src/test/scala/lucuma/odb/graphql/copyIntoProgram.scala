@@ -37,21 +37,6 @@ class copyIntoProgram extends OdbSuite:
     maskName:    Option[String]
   )
 
-  def plant(pid: Program.Id, tpe: String, fileName: String, maskName: Option[String] = None): IO[Attachment.Id] =
-    withSession:
-      _.unique(
-        sql"""
-          insert into t_attachment (
-            c_program_id, c_attachment_type, c_file_name, c_description, c_checked,
-            c_file_size, c_remote_path, c_mask_name, c_mask_definition
-          )
-          select $program_id, $text::e_attachment_type, $text, 'described', true,
-            10, $text, ${text.opt}::d_mask_name,
-            case when ${text.opt} is not null then '{"instrument": "GMOS_SOUTH"}'::jsonb end
-          returning c_attachment_id
-        """.query(attachment_id)
-      )(pid, tpe, fileName, s"$pid/${java.util.UUID.randomUUID}/$fileName", maskName, maskName)
-
   def row(aid: Attachment.Id): IO[Row] =
     withSession:
       _.unique(
@@ -110,7 +95,7 @@ class copyIntoProgram extends OdbSuite:
       a    <- createProgramAs(pi)
       b    <- createProgramAs(pi)
       c    <- createProgramAs(pi)
-      src  <- plant(a, "custom_sed", "sed.dat")
+      src  <- insertAttachmentRow(a, "custom_sed", "sed.dat")
       srcR <- row(src)
       c1   <- copyAttachment(src, b)
       c1R  <- row(c1.id)
@@ -130,8 +115,8 @@ class copyIntoProgram extends OdbSuite:
     for
       a   <- createProgramAs(pi)
       b   <- createProgramAs(pi)
-      src <- plant(a, "finder", "chart.png")
-      _   <- plant(b, "finder", "chart.png")
+      src <- insertAttachmentRow(a, "finder", "chart.png")
+      _   <- insertAttachmentRow(b, "finder", "chart.png")
       c   <- copyAttachment(src, b)
       cR  <- row(c.id)
     yield assertEquals(cR.fileName, "chart (2).png")
@@ -142,8 +127,8 @@ class copyIntoProgram extends OdbSuite:
       a    <- createProgramAs(pi)
       b    <- createProgramAs(pi)
       c    <- createProgramAs(pi)
-      src  <- plant(a, "mos_mask", s"${name}_ODF.fits", name.some)
-      inB  <- plant(b, "mos_mask", s"${name}_odf.fits", name.some)
+      src  <- insertAttachmentRow(a, "mos_mask", s"${name}_ODF.fits", name.some)
+      inB  <- insertAttachmentRow(b, "mos_mask", s"${name}_odf.fits", name.some)
       used <- copyAttachment(src, b)
       made <- copyAttachment(src, c)
       row  <- row(made.id)
@@ -157,8 +142,8 @@ class copyIntoProgram extends OdbSuite:
     for
       a   <- createProgramAs(pi)
       b   <- createProgramAs(pi)
-      src <- plant(a, "mos_mask", file, "GS2015AQ023-02".some)
-      _   <- plant(b, "pre_imaging", file)
+      src <- insertAttachmentRow(a, "mos_mask", file, "GS2015AQ023-02".some)
+      _   <- insertAttachmentRow(b, "pre_imaging", file)
       r   <- tryCopyAttachment(src, b)
     yield assertEquals(r, AttachmentException.InvalidRequest(AttachmentFileService.DuplicateFileNameMsg).asLeft)
 
@@ -166,7 +151,7 @@ class copyIntoProgram extends OdbSuite:
     for
       a   <- createProgramAs(pi)
       b   <- createProgramAs(pi)
-      src <- plant(a, "custom_sed", "sed.dat")
+      src <- insertAttachmentRow(a, "custom_sed", "sed.dat")
       c   <- copyAttachment(src, b)
       n    = NonEmptyString.unsafeFrom("new.dat")
       _   <- withSession(_.unique(AttachmentFileService.Statements.UpdateAttachment)(n, none, none, none, 1L, n, b, c.id))
@@ -177,7 +162,7 @@ class copyIntoProgram extends OdbSuite:
     for
       a   <- createProgramAs(pi)
       b   <- createProgramAs(pi)
-      src <- plant(a, "pre_imaging", "pre.fits")
+      src <- insertAttachmentRow(a, "pre_imaging", "pre.fits")
       r   <- tryCopyAttachment(src, b)
     yield assertEquals(r, AttachmentException.InvalidRequest(AttachmentFileService.notCopyableMsg(AttachmentType.PreImaging)).asLeft)
 
@@ -218,7 +203,7 @@ class copyIntoProgram extends OdbSuite:
     for
       a    <- createProgramAs(pi)
       b    <- createProgramAs(pi)
-      aid  <- plant(a, "custom_sed", "sed.dat")
+      aid  <- insertAttachmentRow(a, "custom_sed", "sed.dat")
       t    <- createTargetAs(pi, a, "Vega")
       _    <- setSed(t, aid.show)
       r1   <- copyTarget(t, b)
