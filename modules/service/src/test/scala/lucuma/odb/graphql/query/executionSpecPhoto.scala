@@ -394,7 +394,7 @@ class executionSpecPhoto extends ExecutionTestSupportForGmos {
   }
 
   test("spec photo, small custom wavelength dither") {
-    // simultaneous coverage 235 nm, so dither up to 23.5 nm is ignored
+    // simultaneous coverage 235 nm, so a dither range under 23.5 nm is ignored
     val setup: IO[Observation.Id] =
       for {
         p <- createProgram
@@ -417,7 +417,7 @@ class executionSpecPhoto extends ExecutionTestSupportForGmos {
                        nanometers: 10.0
                      },
                      {
-                       nanometers: 23.5
+                       nanometers: 23.4
                      }
                    ],
                    explicitYBin: TWO
@@ -506,7 +506,8 @@ class executionSpecPhoto extends ExecutionTestSupportForGmos {
   }
 
   test("spec photo, large custom wavelength dither") {
-    // simultaneous coverage 235 nm, so dither over 23.5 nm is tracked
+    // simultaneous coverage 235 nm, so a dither range of 23.5 nm or more is
+    // covered: the largest dither comes first, then 0 nm
     val setup: IO[Observation.Id] =
       for {
         p <- createProgram
@@ -526,7 +527,7 @@ class executionSpecPhoto extends ExecutionTestSupportForGmos {
                        nanometers:  0.0
                      },
                      {
-                       nanometers: 23.501
+                       nanometers: 23.5
                      }
                    ],
                    explicitYBin: TWO
@@ -587,7 +588,7 @@ class executionSpecPhoto extends ExecutionTestSupportForGmos {
                           "instrumentConfig": {
                             "gratingConfig": {
                               "wavelength" : {
-                                "nanometers" : 500.000
+                                "nanometers" : 523.500
                               }
                             }
                           }
@@ -597,7 +598,7 @@ class executionSpecPhoto extends ExecutionTestSupportForGmos {
                           "instrumentConfig": {
                             "gratingConfig": {
                               "wavelength": {
-                                "nanometers": 500.000
+                                "nanometers": 523.500
                               }
                             }
                           }
@@ -612,7 +613,7 @@ class executionSpecPhoto extends ExecutionTestSupportForGmos {
                             "instrumentConfig": {
                               "gratingConfig": {
                                 "wavelength" : {
-                                  "nanometers" : 523.501
+                                  "nanometers" : 500.000
                                 }
                               }
                             }
@@ -622,7 +623,7 @@ class executionSpecPhoto extends ExecutionTestSupportForGmos {
                             "instrumentConfig": {
                               "gratingConfig": {
                                 "wavelength": {
-                                  "nanometers": 523.501
+                                  "nanometers": 500.000
                                 }
                               }
                             }
@@ -638,5 +639,83 @@ class executionSpecPhoto extends ExecutionTestSupportForGmos {
       )
     }
   }
+
+  test("spec photo, dithers on both sides"):
+    // the standard covers both ends of the dither range and 0 nm, in that order
+    val setup: IO[Observation.Id] =
+      for
+        p <- createProgram
+        t <- createTargetWithProfileAs(pi, p)
+        o <- createObservationWithModeAs(pi, p, List(t),
+               """
+                 gmosNorthLongSlit: {
+                   grating: R831_G5302,
+                   filter: R_PRIME,
+                   fpu: LONG_SLIT_0_50,
+                   centralWavelength: {
+                     nanometers: 500
+                   },
+                   explicitWavelengthDithers: [
+                     { nanometers: -50.0 },
+                     { nanometers:   5.0 },
+                     { nanometers:  50.0 },
+                     { nanometers:  50.0 }
+                   ],
+                   explicitYBin: TWO
+                 }
+               """
+             )
+        _ <- setObservationCalibrationRole(List(o), CalibrationRole.SpectroPhotometric)
+      yield o
+
+    def atom(nm: BigDecimal): Json =
+      val step = json"""
+        {
+          "observeClass": "NIGHT_CAL",
+          "instrumentConfig": { "gratingConfig": { "wavelength": { "nanometers": $nm } } }
+        }
+      """
+      json"""{ "steps": [ $step, $step ] }"""
+
+    setup.flatMap: oid =>
+      expect(
+        user  = pi,
+        query =
+          s"""
+             query {
+               executionConfig(observationId: "$oid") {
+                 gmosNorth {
+                   science {
+                     nextAtom {
+                       steps {
+                         observeClass
+                         instrumentConfig { gratingConfig { wavelength { nanometers } } }
+                       }
+                     }
+                     possibleFuture {
+                       steps {
+                         observeClass
+                         instrumentConfig { gratingConfig { wavelength { nanometers } } }
+                       }
+                     }
+                   }
+                 }
+               }
+             }
+           """,
+        expected =
+          json"""
+            {
+              "executionConfig": {
+                "gmosNorth": {
+                  "science": {
+                    "nextAtom": ${atom(BigDecimal("550.000"))},
+                    "possibleFuture": [ ${atom(BigDecimal("500.000"))}, ${atom(BigDecimal("450.000"))} ]
+                  }
+                }
+              }
+            }
+          """.asRight
+      )
 
 }
