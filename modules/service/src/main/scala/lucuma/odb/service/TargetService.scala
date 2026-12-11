@@ -12,6 +12,7 @@ import fs2.Stream
 import grackle.Problem
 import grackle.Result
 import grackle.ResultT
+import io.circe.ACursor
 import io.circe.Json
 import io.circe.syntax.*
 import lucuma.core.enums.ArcType
@@ -25,6 +26,7 @@ import lucuma.core.math.Arc.Partial
 import lucuma.core.math.Parallax
 import lucuma.core.math.ProperMotion
 import lucuma.core.math.RadialVelocity
+import lucuma.core.model.Attachment
 import lucuma.core.model.Ephemeris
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
@@ -48,6 +50,7 @@ import lucuma.odb.json.sourceprofile.given
 import lucuma.odb.json.wavelength.query.given
 import lucuma.odb.otel.ProgramIdKey
 import lucuma.odb.otel.given
+import lucuma.odb.service.AttachmentFileService.AttachmentException
 import lucuma.odb.service.Services.ServiceAccess
 import lucuma.odb.service.Services.SuperUserAccess
 import lucuma.odb.service.TargetService.UpdateTargetsResponse.SourceProfileUpdatesFailed
@@ -70,6 +73,7 @@ import skunk.implicits.*
 import Services.Syntax.*
 
 trait TargetService[F[_]] {
+  import TargetService.CopiedTarget
   def createTarget(
     input: CheckedWithId[TargetPropertiesInput.Create, Program.Id],
     disposition: TargetDisposition = TargetDisposition.Science,
@@ -78,6 +82,14 @@ trait TargetService[F[_]] {
   def updateTargets(checked: AccessControl.Checked[TargetPropertiesInput.Edit])(using Transaction[F]): F[Result[List[Target.Id]]]
   def cloneTarget(input: AccessControl.CheckedWithId[CloneTargetInput, Program.Id])(using Transaction[F]): F[Result[(Target.Id, Target.Id)]]
   def cloneTargetInto(targetId: Target.Id, programId: Program.Id)(using Transaction[F], ServiceAccess): F[Result[(Target.Id, Target.Id)]]
+
+  /**
+   * The identical science target already in the program, the oldest when there
+   * are several, or else a new copy of the target.  A custom SED is compared by
+   * its origin, and its file is copied when the target is.  No access is checked.
+   */
+  def findOrCopyTargetInto(targetId: Target.Id, programId: Program.Id)(using Transaction[F], ServiceAccess): F[Result[CopiedTarget]]
+
   def deleteOrphanCalibrationTargets(pid: Program.Id)(using Transaction[F], ServiceAccess): F[Result[Unit]]
 }
 
@@ -103,6 +115,18 @@ object TargetService {
     case NoSuchTarget(targetId: Target.Id)
     case NoSuchProgram(programId: Program.Id)
     case UpdateFailed(problem: UpdateTargetsError)
+
+  /**
+   * The target a copy resolved to.  `newFile` is the stored custom SED file the
+   * copy made, to remove if the transaction fails.
+   */
+  case class CopiedTarget(id: Target.Id, newFile: Option[NonEmptyString])
+
+  // The custom SED attachment a stored source profile names, with a cursor on its SED.
+  private def customSed(profile: Json): Option[(ACursor, Attachment.Id)] =
+    List("point", "uniform", "gaussian")
+      .map(profile.hcursor.downField(_).downField("bandNormalized").downField("sed"))
+      .collectFirstSome(c => c.get[Attachment.Id]("fluxDensitiesAttachment").toOption.tupleLeft(c))
 
   def instantiate[F[_]: {Concurrent, Services, Tracer as T, Logger as L}]: TargetService[F] =
     new TargetService[F] {
@@ -196,8 +220,8 @@ object TargetService {
             }
         }
 
-      private def clone(targetId: Target.Id, pid: Program.Id): F[Target.Id] =
-        val stmt = Statements.cloneTarget(pid, targetId)
+      private def clone(targetId: Target.Id, pid: Program.Id, sourceProfile: Option[Json] = none): F[Target.Id] =
+        val stmt = Statements.cloneTarget(pid, targetId, sourceProfile)
         session.prepareR(stmt.fragment.query(target_id)).use(_.unique(stmt.argument))
 
       override def cloneTarget(input: AccessControl.CheckedWithId[CloneTargetInput, Program.Id])(using Transaction[F]): F[Result[(Target.Id, Target.Id)]] =
@@ -249,6 +273,33 @@ object TargetService {
 
       override def cloneTargetInto(targetId: Target.Id, programId: Program.Id)(using Transaction[F], ServiceAccess): F[Result[(Target.Id, Target.Id)]] =
         cloneTargetIntoImpl(targetId, programId).map(cloneResultTranslation)
+
+      override def findOrCopyTargetInto(targetId: Target.Id, programId: Program.Id)(using Transaction[F], ServiceAccess): F[Result[CopiedTarget]] =
+        def cloneWith(profile: Json): F[Target.Id] =
+          clone(targetId, programId, profile.some)
+
+        def findOrClone(profile: Json): F[Target.Id] =
+          val stmt = Statements.findIdenticalTarget(targetId, programId, profile)
+          session.prepareR(stmt.fragment.query(target_id)).use(_.option(stmt.argument))
+            .flatMap(_.fold(cloneWith(profile))(_.pure[F]))
+
+        session.prepareR(sql"select c_source_profile from t_target where c_target_id = $target_id".query(jsonb)).use(_.option(targetId)).flatMap:
+          case None          => OdbError.InvalidTarget(targetId, Some(s"No such target: $targetId")).asFailureF
+          case Some(profile) =>
+            customSed(profile) match
+              case None             => findOrClone(profile).map(t => Result(CopiedTarget(t, none)))
+              case Some((sed, aid)) =>
+                attachmentFileService.copyAttachmentInto(aid, programId).flatMap:
+                  // The file is gone: the copy loses the SED, and so matches nothing.
+                  case Left(AttachmentException.FileNotFound) =>
+                    cloneWith(sed.set(Json.Null).top.getOrElse(profile)).map(t => Result(CopiedTarget(t, none)))
+                  case Left(e)                                =>
+                    OdbError.InvalidTarget(targetId, Some(s"The custom SED of target $targetId cannot be copied: $e")).asFailureF
+                  case Right(copied)                          =>
+                    val profileʹ = sed.downField("fluxDensitiesAttachment").set(copied.id.asJson).top.getOrElse(profile)
+                    findOrClone(profileʹ)
+                      .onError { case _ => attachmentFileService.removeFiles(copied.newFile.toList) }
+                      .map(t => Result(CopiedTarget(t, copied.newFile)))
 
       override def deleteOrphanCalibrationTargets(pid: Program.Id)(using Transaction[F], ServiceAccess): F[Result[Unit]] = {
         val s = Statements.deleteOrphanCalibrationTargets(pid)
@@ -592,66 +643,66 @@ object TargetService {
       updates(SET).fold(ifNone)(update)
     }
 
+    // Everything that makes two targets the same, apart from the source profile.
+    private val IdentityColumns: List[String] =
+      List(
+        "c_name",
+        "c_type",
+        "c_sid_ra",
+        "c_sid_dec",
+        "c_sid_epoch",
+        "c_sid_pm_ra",
+        "c_sid_pm_dec",
+        "c_sid_rv",
+        "c_sid_parallax",
+        "c_sid_catalog_name",
+        "c_sid_catalog_id",
+        "c_sid_catalog_object_type",
+        "c_nsid_des",
+        "c_nsid_key_type",
+        "c_nsid_key",
+        "c_calibration_role",
+        "c_target_disposition",
+        "c_opp_ra_arc_type",
+        "c_opp_ra_arc_start",
+        "c_opp_ra_arc_end",
+        "c_opp_dec_arc_type",
+        "c_opp_dec_arc_start",
+        "c_opp_dec_arc_end"
+      )
+
     // an exact clone, except for c_target_id and c_existence (which are defaulted)
-    def cloneTarget(pid: Program.Id, tid: Target.Id): AppliedFragment =
+    // and the source profile when one is given
+    def cloneTarget(pid: Program.Id, tid: Target.Id, sourceProfile: Option[Json] = none): AppliedFragment =
       sql"""
         INSERT INTO t_target(
           c_program_id,
-          c_name,
-          c_type,
-          c_sid_ra,
-          c_sid_dec,
-          c_sid_epoch,
-          c_sid_pm_ra,
-          c_sid_pm_dec,
-          c_sid_rv,
-          c_sid_parallax,
-          c_sid_catalog_name,
-          c_sid_catalog_id,
-          c_sid_catalog_object_type,
-          c_nsid_des,
-          c_nsid_key_type,
-          c_nsid_key,
           c_source_profile,
-          c_calibration_role,
-          c_target_disposition,
-          c_opp_ra_arc_type,
-          c_opp_ra_arc_start,
-          c_opp_ra_arc_end,
-          c_opp_dec_arc_type,
-          c_opp_dec_arc_start,
-          c_opp_dec_arc_end
+          #${IdentityColumns.mkString(", ")}
         )
         SELECT
           $program_id,
-          c_name,
-          c_type,
-          c_sid_ra,
-          c_sid_dec,
-          c_sid_epoch,
-          c_sid_pm_ra,
-          c_sid_pm_dec,
-          c_sid_rv,
-          c_sid_parallax,
-          c_sid_catalog_name,
-          c_sid_catalog_id,
-          c_sid_catalog_object_type,
-          c_nsid_des,
-          c_nsid_key_type,
-          c_nsid_key,
-          c_source_profile,
-          c_calibration_role,
-          c_target_disposition,
-          c_opp_ra_arc_type,
-          c_opp_ra_arc_start,
-          c_opp_ra_arc_end,
-          c_opp_dec_arc_type,
-          c_opp_dec_arc_start,
-          c_opp_dec_arc_end
+          COALESCE(${jsonb.opt}, c_source_profile),
+          #${IdentityColumns.mkString(", ")}
         FROM t_target
         WHERE c_target_id = $target_id
         RETURNING c_target_id
-      """.apply(pid, tid)
+      """.apply(pid, sourceProfile, tid)
+
+    def findIdenticalTarget(tid: Target.Id, pid: Program.Id, sourceProfile: Json): AppliedFragment =
+      sql"""
+        SELECT d.c_target_id
+        FROM t_target s
+        JOIN t_target d
+          ON #${IdentityColumns.map(c => s"d.$c IS NOT DISTINCT FROM s.$c").mkString(" AND ")}
+        WHERE s.c_target_id          = $target_id
+          AND d.c_program_id         = $program_id
+          AND d.c_existence          = 'present'
+          AND d.c_target_disposition = 'science'
+          AND d.c_source_profile     = $jsonb
+        ORDER BY gid_index(d.c_target_id)
+        LIMIT 1
+      """.apply(tid, pid, sourceProfile)
 
     def dropItcCache(which: NonEmptyList[Observation.Id]): AppliedFragment =
       sql"""
