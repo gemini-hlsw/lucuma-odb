@@ -47,7 +47,7 @@ trait GroupProgressCodec:
   private def decodeWindowInterval(c: ACursor): Decoder.Result[TimestampInterval] =
     for
       s <- c.downField("start").as[Timestamp]
-      e <- c.downField("end").as[Option[Timestamp]]
+      e <- nullable(c.downField("end"))(_.as[Timestamp])
       i <- Either.cond(
              e.forall(s <= _),
              TimestampInterval.between(s, e.getOrElse(Timestamp.Max)),
@@ -63,7 +63,7 @@ trait GroupProgressCodec:
 
   private def decodeWindow(c: ACursor): Decoder.Result[GroupWindow] =
     for
-      p <- c.downField("preferred").as[Option[Json]].flatMap(_.traverse(j => decodeWindowInterval(j.hcursor)))
+      p <- nullable(c.downField("preferred"))(decodeWindowInterval)
       a <- decodeWindowInterval(c.downField("allowed"))
     yield GroupWindow(p, a)
 
@@ -112,6 +112,15 @@ trait GroupProgressCodec:
   // A field that is null or absent, or else decoded.
   private def optional[A](c: ACursor)(decode: ACursor => Decoder.Result[A]): Decoder.Result[Option[A]] =
     c.focus.filterNot(_.isNull).traverse(_ => decode(c))
+
+  // A field that must be present, though it may be null: one whose absence
+  // would otherwise read as a value it doesn't have (no window, no preferred
+  // interval, or no end).
+  private def nullable[A](c: ACursor)(decode: ACursor => Decoder.Result[A]): Decoder.Result[Option[A]] =
+    c.focus match
+      case None                => DecodingFailure(DecodingFailure.Reason.MissingField, c).asLeft
+      case Some(j) if j.isNull => none.asRight
+      case Some(_)             => decode(c).map(_.some)
 
   given Decoder_GroupConstraintViolation: Decoder[GroupConstraintViolation] =
     Decoder.instance: c =>
@@ -207,7 +216,7 @@ trait GroupProgressCodec:
                case GroupStatus.Ongoing       =>
                  for
                    r  <- required
-                   w  <- c.downField("nextWindow").as[Option[Json]].flatMap(_.traverse(j => decodeWindow(j.hcursor)))
+                   w  <- nullable(c.downField("nextWindow"))(decodeWindow)
                    ws <- waived
                    ps <- permitted
                  yield GroupProgress.Ongoing(d, r, w, ws, ps)

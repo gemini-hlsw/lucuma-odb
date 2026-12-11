@@ -78,6 +78,25 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
     assert(waiver("ORDER", element).as[GroupConstraintWaiver].isRight)
     assert(waiver("INSUFFICIENT_ELEMENTS", Json.Null).as[GroupConstraintWaiver].isLeft)
 
+  test("an ongoing group must say whether it has a window, whether that has a preferred interval, and where each interval ends"):
+    val progress = (window: Json) =>
+      json"""
+        {
+          "status": "ONGOING",
+          "completed": 1,
+          "required": 2,
+          "nextWindow": $window,
+          "violations": []
+        }
+      """
+    val interval = json"""{ "start": ${Timestamp.Min}, "end": null }"""
+    assert(progress(json"""{ "preferred": null, "allowed": $interval }""").as[GroupProgress].isRight)
+    assert(progress(json"""{ "allowed": $interval }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": null, "allowed": { "start": ${Timestamp.Min} } }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": { "start": ${Timestamp.Min} }, "allowed": $interval }""").as[GroupProgress].isLeft)
+    assert(progress(Json.Null).as[GroupProgress].isRight)
+    assert(progress(Json.Null).mapObject(_.remove("nextWindow")).as[GroupProgress].isLeft)
+
   test("a permitted violation that can't be waived doesn't decode"):
     val progress = (code: String, element: Json) =>
       json"""
