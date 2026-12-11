@@ -79,9 +79,10 @@ class copyObservations_daytimeMask extends OdbSuite
         """.query(program_id)
       )(oid)
 
-  private val setMaskPrograms  = maskPrograms("t_gmos_north_daytime_calibration_setup", "")
-  private val stepMaskPrograms =
-    maskPrograms("t_gmos_north_dynamic", "JOIN t_step s ON s.c_step_id = d.c_step_id JOIN t_atom a ON a.c_atom_id = s.c_atom_id")
+  private val setMaskPrograms = maskPrograms("t_gmos_north_daytime_calibration_setup", "")
+
+  private def stepMaskPrograms(table: String) =
+    maskPrograms(table, "JOIN t_step s ON s.c_step_id = d.c_step_id JOIN t_atom a ON a.c_atom_id = s.c_atom_id")
 
   test("the mask of a calibration set is copied to the destination"):
     for
@@ -120,8 +121,38 @@ class copyObservations_daytimeMask extends OdbSuite
       m <- insertMosMaskAttachment(a, "GN2026AQ001-03_ODF.fits", Instrument.GmosNorth)
       _ <- query(staff, s"""mutation { replaceGmosNorthSequence(input: ${input(o, SequenceType.Science, atomInput("Mask", step(m)))}) { sequence { description } } }""")
       c <- copy(o, b, "copyMosMasks: true, sequence: ALL_STEPS")
-      s <- stepMaskPrograms(o)
-      d <- stepMaskPrograms(c)
+      s <- stepMaskPrograms("t_gmos_north_dynamic")(o)
+      d <- stepMaskPrograms("t_gmos_north_dynamic")(c)
+    yield
+      assertEquals(s, List(a))
+      assertEquals(d, List(b))
+
+  test("the mask of a copied Flamingos 2 step is copied to the destination"):
+    val step = (aid: Attachment.Id) => s"""
+      {
+        instrumentConfig: {
+          exposure: { seconds: 20 }
+          filter: H
+          readMode: BRIGHT
+          lyotWheel: F16
+          decker: MOS
+          readoutMode: SCIENCE
+          reads: READS_1
+          fpu: { customMask: { slitWidth: CUSTOM_WIDTH_2_PIX, attachmentId: ${aid.asJson} } }
+        }
+        stepConfig: { dark: true }
+        observeClass: DAY_CAL
+      }
+    """
+    for
+      a <- createProgramAs(staff)
+      b <- createProgramAs(staff)
+      o <- createDaytimeCalibrationAs(staff, a, Instrument.Flamingos2)
+      m <- insertMosMaskAttachment(a, "S2026A001-01_ODF.fits", Instrument.Flamingos2)
+      _ <- query(staff, s"""mutation { replaceFlamingos2Sequence(input: ${input(o, SequenceType.Science, atomInput("Mask", step(m)))}) { sequence { description } } }""")
+      c <- copy(o, b, "copyMosMasks: true, sequence: ALL_STEPS")
+      s <- stepMaskPrograms("t_flamingos_2_dynamic")(o)
+      d <- stepMaskPrograms("t_flamingos_2_dynamic")(c)
     yield
       assertEquals(s, List(a))
       assertEquals(d, List(b))
