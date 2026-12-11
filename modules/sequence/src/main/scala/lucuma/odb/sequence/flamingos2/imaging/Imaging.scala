@@ -9,6 +9,7 @@ import cats.data.EitherT
 import cats.effect.Sync
 import fs2.Pure
 import lucuma.core.enums.CalibrationRole
+import lucuma.core.enums.Flamingos2ReadMode
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.flamingos2.Flamingos2DynamicConfig
 import lucuma.core.model.sequence.flamingos2.Flamingos2StaticConfig
@@ -17,6 +18,13 @@ import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.data.StreamingExecutionConfig
 
 import java.util.UUID
+
+/**
+ * The time-and-count read mode of a filter with no explicit read mode: Bright,
+ * whatever the exposure time (V1356).  In signal-to-noise mode the ITC selects
+ * the read mode instead.
+ */
+val DefaultReadMode: Flamingos2ReadMode = Flamingos2ReadMode.Bright
 
 object Imaging:
 

@@ -9,6 +9,7 @@ import cats.syntax.parallel.*
 import eu.timepit.refined.cats.*
 import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
+import lucuma.core.enums.GnirsReadMode
 import lucuma.core.math.Wavelength
 import lucuma.core.model.ExposureTimeMode
 import lucuma.odb.data.Nullable
@@ -16,14 +17,26 @@ import lucuma.odb.graphql.binding.*
 
 /**
  * One GNIRS spectroscopy science configuration: a central wavelength with the
- * exposure time mode and coadds that apply there.  A missing exposure time mode
- * falls back to the observation's requirements; missing coadds default to 1.
+ * exposure time mode, coadds and read mode that apply there.  A missing exposure
+ * time mode falls back to the observation's requirements; missing coadds default
+ * to 1.  The explicit read mode applies in time-and-count mode only: the service
+ * stores none for a wavelength whose exposure time mode turns out to be
+ * signal-to-noise.
  */
 case class GnirsCentralWavelengthConfigInput(
   centralWavelength: Wavelength,
   exposureTimeMode:  Nullable[ExposureTimeMode],
-  coadds:            Option[PosInt]
-) derives Eq
+  coadds:            Option[PosInt],
+  explicitReadMode:  Option[GnirsReadMode] = None
+) derives Eq:
+
+  /**
+   * This configuration as stored once its exposure time mode is known: the
+   * explicit read mode is dropped unless the mode is time-and-count.
+   */
+  def forResolvedExposureTimeMode(etm: ExposureTimeMode): GnirsCentralWavelengthConfigInput =
+    if ExposureTimeMode.timeAndCount.getOption(etm).isDefined then this
+    else copy(explicitReadMode = None)
 
 object GnirsCentralWavelengthConfigInput:
 
@@ -32,10 +45,11 @@ object GnirsCentralWavelengthConfigInput:
       case List(
         WavelengthInput.Binding("centralWavelength", rCentralWavelength),
         ExposureTimeModeInput.Binding.Nullable("exposureTimeMode", rEtm),
-        PosIntBinding.Option("coadds", rCoadds)
+        PosIntBinding.Option("coadds", rCoadds),
+        GnirsReadModeBinding.Option("explicitReadMode", rReadMode)
       ) =>
-        (rCentralWavelength, rEtm, rCoadds).parMapN: (w, etm, coadds) =>
-          GnirsCentralWavelengthConfigInput(w, etm, coaddsForEtm(etm.toOption, coadds))
+        (rCentralWavelength, rEtm, rCoadds, rReadMode).parMapN: (w, etm, coadds, readMode) =>
+          GnirsCentralWavelengthConfigInput(w, etm, coaddsForEtm(etm.toOption, coadds), readMode)
 
   /**
    * Signal-to-noise exposure time mode does not support coadds.  When the ETM is

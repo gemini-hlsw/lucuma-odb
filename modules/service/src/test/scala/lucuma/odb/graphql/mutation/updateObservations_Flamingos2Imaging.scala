@@ -31,7 +31,6 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
             { filter: J_LOW },
             { filter: J }
           ]
-          explicitReadMode: BRIGHT
           explicitDecker: IMAGING
           explicitReadoutMode: SCIENCE
         }
@@ -46,10 +45,6 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
           flamingos2Imaging {
             filters { filter }
             initialFilters { filter }
-            defaultReadMode
-            explicitReadMode
-            defaultReads
-            explicitReads
             decker
             defaultDecker
             explicitDecker
@@ -78,10 +73,6 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                     { "filter": "J" },
                     { "filter": "J_LOW" }
                   ],
-                  "defaultReadMode": "BRIGHT",
-                  "explicitReadMode": "BRIGHT",
-                  "defaultReads": "READS_1",
-                  "explicitReads": null,
                   "decker": "IMAGING",
                   "defaultDecker": "IMAGING",
                   "explicitDecker": "IMAGING",
@@ -195,7 +186,6 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
             { filter: J_LOW },
             { filter: J }
           ]
-          explicitReadMode: BRIGHT
           explicitDecker: IMAGING
           explicitReadoutMode: SCIENCE
         }
@@ -208,9 +198,8 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
         observingMode {
           mode
           flamingos2Imaging {
-            filters { filter }
+            filters { filter explicitReadMode explicitReads }
             initialFilters { filter }
-            explicitReadMode
             explicitDecker
             explicitReadoutMode
           }
@@ -229,14 +218,13 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                 "mode": "FLAMINGOS_2_IMAGING",
                 "flamingos2Imaging": {
                   "filters": [
-                    { "filter": "J" },
-                    { "filter": "J_LOW" }
+                    { "filter": "J", "explicitReadMode": null, "explicitReads": null },
+                    { "filter": "J_LOW", "explicitReadMode": null, "explicitReads": null }
                   ],
                   "initialFilters": [
                     { "filter": "J" },
                     { "filter": "J_LOW" }
                   ],
-                  "explicitReadMode": "BRIGHT",
                   "explicitDecker": "IMAGING",
                   "explicitReadoutMode": "SCIENCE"
                 }
@@ -252,10 +240,15 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
         flamingos2Imaging: {
           filters: [
             { filter: J_LOW },
-            { filter: H },
-            { filter: K_SHORT }
+            {
+              filter: H
+              exposureTimeMode: {
+                timeAndCount: { time: { seconds: 30.0 }, count: 2, at: { nanometers: 1650.0 } }
+              }
+              explicitReadMode: FAINT
+            },
+            { filter: K_SHORT, explicitReadMode: FAINT }
           ]
-          explicitReadMode: FAINT
           explicitReadoutMode: ENGINEERING
         }
       }
@@ -272,15 +265,14 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                 "mode": "FLAMINGOS_2_IMAGING",
                 "flamingos2Imaging": {
                   "filters": [
-                    { "filter": "H" },
-                    { "filter": "J_LOW" },
-                    { "filter": "K_SHORT" }
+                    { "filter": "H", "explicitReadMode": "FAINT", "explicitReads": null },
+                    { "filter": "J_LOW", "explicitReadMode": null, "explicitReads": null },
+                    { "filter": "K_SHORT", "explicitReadMode": null, "explicitReads": null }
                   ],
                   "initialFilters": [
                     { "filter": "J" },
                     { "filter": "J_LOW" }
                   ],
-                  "explicitReadMode": "FAINT",
                   "explicitDecker": "IMAGING",
                   "explicitReadoutMode": "ENGINEERING"
                 }
@@ -775,28 +767,36 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
       )
     )
 
-  test("observing mode: update F2 imaging readMode without filters"):
-
-    val update = """
+  test("observing mode: an F2 imaging filter's read mode and reads are cleared in signal-to-noise mode (sc-11587)"):
+    def filters(etm: String): String = s"""
       observingMode: {
         flamingos2Imaging: {
-          explicitReadMode: BRIGHT
+          filters: [ { filter: J, $etm explicitReadMode: FAINT, explicitReads: READS_8 } ]
         }
       }
     """
+
+    val timeAndCount =
+      filters("exposureTimeMode: { timeAndCount: { time: { seconds: 30.0 }, count: 2, at: { nanometers: 1250.0 } } }")
+
+    val signalToNoise =
+      filters("exposureTimeMode: { signalToNoise: { value: 50.0, at: { nanometers: 1250.0 } } }")
+
+    // No exposure time mode: it falls back to the requirements, which are signal-to-noise.
+    val fromRequirements =
+      filters("")
 
     val query = """
       observations {
         observingMode {
           flamingos2Imaging {
-            filters { filter }
-            explicitReadMode
+            filters { filter explicitReadMode explicitReads }
           }
         }
       }
     """
 
-    val expected =
+    def expected(readMode: Option[String], reads: Option[String]) =
       json"""
         {
           "updateObservations": {
@@ -804,11 +804,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
               {
                 "observingMode": {
                   "flamingos2Imaging": {
-                    "filters": [
-                      { "filter": "J" },
-                      { "filter": "J_LOW" }
-                    ],
-                    "explicitReadMode": "BRIGHT"
+                    "filters": [ { "filter": "J", "explicitReadMode": $readMode, "explicitReads": $reads } ]
                   }
                 }
               }
@@ -816,4 +812,13 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
           }
         }
       """.asRight
-    oneUpdateTest(pi, update, query, expected, ObservingModeType.Flamingos2Imaging.some)
+
+    multiUpdateTest(pi,
+      List(
+        (timeAndCount,     query, expected("FAINT".some, "READS_8".some)),
+        (signalToNoise,    query, expected(none, none)),
+        (timeAndCount,     query, expected("FAINT".some, "READS_8".some)),
+        (fromRequirements, query, expected(none, none))
+      ),
+      ObservingModeType.Flamingos2Imaging.some
+    )

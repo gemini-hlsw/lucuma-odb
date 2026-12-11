@@ -7,7 +7,6 @@ import cats.Eq
 import cats.data.NonEmptyList
 import cats.derived.*
 import lucuma.core.enums.GnirsCamera
-import lucuma.core.enums.GnirsReadMode
 import lucuma.core.enums.GnirsWellDepth
 import lucuma.core.model.sequence.gnirs.GnirsStaticConfig
 import lucuma.odb.sequence.gnirs.AcquisitionConfig
@@ -26,7 +25,6 @@ case class Config(
   variant:           Variant,
   filters:           NonEmptyList[Filter],
   camera:            GnirsCamera,
-  explicitReadMode:  Option[GnirsReadMode],
   defaultWellDepth:  GnirsWellDepth,
   explicitWellDepth: Option[GnirsWellDepth],
   acquisition:       AcquisitionConfig
@@ -50,7 +48,6 @@ case class Config(
       out.write(f.hashBytes)
 
     out.writeChars(camera.tag)
-    out.writeChars(explicitReadMode.fold("")(_.tag))
     out.writeChars(wellDepth.tag)
 
     out.write(acquisition.hashBytes)

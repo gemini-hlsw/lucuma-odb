@@ -22,10 +22,12 @@ import lucuma.core.data.Zipper
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.Flamingos2Filter
 import lucuma.core.enums.Flamingos2ReadMode
+import lucuma.core.enums.Flamingos2Reads
 import lucuma.core.enums.ObserveClass
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.StepGuideState
 import lucuma.core.math.Offset
+import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.StepConfig
 import lucuma.core.model.sequence.TelescopeConfig
@@ -61,21 +63,19 @@ object Science:
     def runSetup(config: Config): F2 =
       setup(config).runS(initialDynamicConfig).value
 
-    // The explicit read mode if set, else the ITC's (its choice in S/N mode, the requested
-    // default in time-and-count mode).  The reads follow it.
-    def setFilter(config: Config, filter: Flamingos2Filter, time: IntegrationTime, readMode: Flamingos2ReadMode): State[F2, Unit] =
-      val resolvedReadMode: Flamingos2ReadMode = config.explicitReadMode.getOrElse(readMode)
+    // The read mode and reads come from `ScienceGenerator.readout`.
+    def setFilter(filter: Flamingos2Filter, time: IntegrationTime, readout: Readout): State[F2, Unit] =
       for
         _ <- F2.filter   := filter
         _ <- F2.exposure := time.exposureTime
-        _ <- F2.readMode := resolvedReadMode
-        _ <- F2.reads    := config.explicitReads.getOrElse(resolvedReadMode.readCount)
+        _ <- F2.readMode := readout.readMode
+        _ <- F2.reads    := readout.reads
       yield ()
 
     def grouped(
       config:             Config,
       time:               NonEmptyMap[Flamingos2Filter, Zipper[Result]],
-      readModes:          NonEmptyMap[Flamingos2Filter, Flamingos2ReadMode],
+      readouts:           NonEmptyMap[Flamingos2Filter, Readout],
       offsets:            List[TelescopeConfig],
       skyOffsets:         List[TelescopeConfig],
       exposuresPerOffset: PosInt
@@ -84,7 +84,7 @@ object Science:
       def oneFilter(filter: Flamingos2Filter): State[F2, Stream[Pure, ProtoAtom[ProtoStep[F2]]]] =
         val integrationTime = time(filter).get.focus._2
         for
-          _   <- setFilter(config, filter, integrationTime, readModes(filter).get)
+          _   <- setFilter(filter, integrationTime, readouts(filter).get)
           sky <- skyOffsets
                    .traverse: offset =>
                      scienceStep(offset, ObserveClass.Science)
@@ -107,7 +107,7 @@ object Science:
     def interleaved(
       config:             Config,
       time:               NonEmptyMap[Flamingos2Filter, Zipper[Result]],
-      readModes:          NonEmptyMap[Flamingos2Filter, Flamingos2ReadMode],
+      readouts:           NonEmptyMap[Flamingos2Filter, Readout],
       offsets:            List[TelescopeConfig],
       skyOffsets:         List[TelescopeConfig],
       exposuresPerOffset: PosInt
@@ -125,7 +125,7 @@ object Science:
       def skySteps(skyList: List[(Flamingos2Filter, TelescopeConfig)]): State[F2, List[ProtoStep[F2]]] =
         skyList.traverse: (filter, offset) =>
           for
-            _ <- setFilter(config, filter, filterTimes(filter), readModes(filter).get)
+            _ <- setFilter(filter, filterTimes(filter), readouts(filter).get)
             s <- scienceStep(offset, ObserveClass.Science)
           yield s
 
@@ -136,7 +136,7 @@ object Science:
       def oneGroup(group: List[(Flamingos2Filter, Int)]): State[F2, List[(F2, Int)]] =
         group.traverse: (filter, size) =>
           for
-            _ <- setFilter(config, filter, filterTimes(filter), readModes(filter).get)
+            _ <- setFilter(filter, filterTimes(filter), readouts(filter).get)
             d <- State.get
           yield (d, size)
 
@@ -166,7 +166,22 @@ object Science:
 
       prog.runA(initialDynamicConfig).value
 
+  /** The read mode and reads of a filter's science steps. */
+  case class Readout(readMode: Flamingos2ReadMode, reads: Flamingos2Reads)
+
   object ScienceGenerator:
+
+    /**
+     * The filter's explicit read mode in time-and-count mode, else the ITC's (its
+     * choice in signal-to-noise mode, the requested `DefaultReadMode` in
+     * time-and-count mode).  The reads follow the read mode unless they too are
+     * explicit.
+     */
+    def readout(config: Config, filter: Flamingos2Filter, itcReadMode: Flamingos2ReadMode): Readout =
+      val explicit: Option[Filter] =
+        config.filters.find(f => f.filter === filter && ExposureTimeMode.timeAndCount.getOption(f.exposureTimeMode).isDefined)
+      val readMode: Flamingos2ReadMode = explicit.flatMap(_.explicitReadMode).getOrElse(itcReadMode)
+      Readout(readMode, explicit.flatMap(_.explicitReads).getOrElse(readMode.readCount))
 
     def instantiate[F[_]: Sync](
       observationId: Observation.Id,
@@ -177,14 +192,16 @@ object Science:
       time:          Either[OdbError, NonEmptyMap[Flamingos2Filter, Zipper[Result]]]
     )(using Order[Flamingos2Filter]): F[Either[OdbError, SequenceGenerator[F2]]] =
 
-      // Every filter's ITC result carries the read mode its steps take.
-      val resolved: Either[OdbError, (NonEmptyMap[Flamingos2Filter, Zipper[Result]], NonEmptyMap[Flamingos2Filter, Flamingos2ReadMode])] =
+      // Every filter's ITC result carries the read mode its steps take, unless the
+      // filter overrides it.
+      val resolved: Either[OdbError, (NonEmptyMap[Flamingos2Filter, Zipper[Result]], NonEmptyMap[Flamingos2Filter, Readout])] =
         time.flatMap: nem =>
           nem.toNel
-            .traverse((filter, zipper) => itcReadMode(zipper.focus._2).bimap(definitionError(observationId, _), filter -> _))
-            .map(readModes => (nem, readModes.toNem))
+            .traverse: (filter, zipper) =>
+              itcReadMode(zipper.focus._2).bimap(definitionError(observationId, _), rm => filter -> readout(config, filter, rm))
+            .map(readouts => (nem, readouts.toNem))
 
-      resolved.traverse: (nem, readModes) =>
+      resolved.traverse: (nem, readouts) =>
 
         // Pre-generate enough object and sky offsets to cover the sequence.
         def generateOffsets(
@@ -210,7 +227,7 @@ object Science:
             // The same pattern is repeated for each filter so we need enough
             // offsets to cover the filter with the most stops.
             generateOffsets(offsets, skyCount, skyOffsets)(ExposuresPerOffset.groupedOffsetCount(_, exposuresPerOffset)).map: (o, s) =>
-              ProtoSequences.grouped(config, nem, readModes, o, s, exposuresPerOffset)
+              ProtoSequences.grouped(config, nem, readouts, o, s, exposuresPerOffset)
 
           case Variant.Interleaved(offsets, skyCount, skyOffsets, exposuresPerOffset) =>
             // The offset pattern is applied to the sequence as a whole so we
@@ -218,7 +235,7 @@ object Science:
             // per filter.
             val sc = NonNegInt.unsafeFrom(skyCount.value * nem.length)
             generateOffsets(offsets, sc, skyOffsets)(ExposuresPerOffset.interleavedOffsetCount(_, exposuresPerOffset)).map: (o, s) =>
-              ProtoSequences.interleaved(config, nem, readModes, o, s, exposuresPerOffset)
+              ProtoSequences.interleaved(config, nem, readouts, o, s, exposuresPerOffset)
 
           case Variant.PreImaging(o1, o2, o3, o4, exposuresPerOffset) =>
             // Pre-imaging is grouped imaging over the four named positions,
@@ -227,7 +244,7 @@ object Science:
               NonEmptyList.of(o1, o2, o3, o4).map(o => TelescopeConfig(o, StepGuideState.Enabled, OffsetPurpose.Object))
             val skyOffsets = TelescopeConfigGenerator.NoGenerator
             generateOffsets(offsets, NonNegInt.MinValue, skyOffsets)(ExposuresPerOffset.groupedOffsetCount(_, exposuresPerOffset)).map: (o, s) =>
-              ProtoSequences.grouped(config, nem, readModes, o, s, exposuresPerOffset)
+              ProtoSequences.grouped(config, nem, readouts, o, s, exposuresPerOffset)
 
         protoAtoms.map: v =>
           ImagingSequence.makeGenerator(estimator, static, namespace, v)

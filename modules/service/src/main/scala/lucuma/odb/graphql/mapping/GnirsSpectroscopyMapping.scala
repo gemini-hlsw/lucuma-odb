@@ -67,7 +67,7 @@ trait GnirsSpectroscopyMapping[F[_]]
 
   /**
    * One entry in the ordered central wavelength list: a wavelength with the exposure
-   * time mode and coadds that apply there.  Keyed on (observation, version, index) to
+   * time mode, coadds and read mode that apply there.  Keyed on (observation, version, index) to
    * match the table's primary key -- the wavelength itself may repeat, so it cannot
    * identify the row.
    */
@@ -80,6 +80,7 @@ trait GnirsSpectroscopyMapping[F[_]]
       SqlField("index",             GnirsCentralWavelengthConfigTable.Index, key = true, hidden = true),
       SqlObject("centralWavelength"),
       SqlField("coadds",            GnirsCentralWavelengthConfigTable.Coadds),
+      SqlField("explicitReadMode",  GnirsCentralWavelengthConfigTable.ReadMode),
       SqlObject("exposureTimeMode", Join(GnirsCentralWavelengthConfigTable.ExposureTimeModeId, ExposureTimeModeView.Id))
     )
 
@@ -117,10 +118,6 @@ trait GnirsSpectroscopyMapping[F[_]]
       SqlField("decker",         GnirsSpectroscopyView.DeckerEffective),
       SqlField("defaultDecker",  GnirsSpectroscopyView.DefaultDecker),
       SqlField("explicitDecker", GnirsSpectroscopyView.ExplicitDecker),
-
-      // Read mode: explicit override only; when null the read mode is computed
-      // from the exposure time at sequence-generation time (mirrors Flamingos2).
-      SqlField("explicitReadMode", GnirsSpectroscopyView.ExplicitReadMode),
 
       // Well depth: effective (DB-computed COALESCE), default, explicit
       SqlField("wellDepth",         GnirsSpectroscopyView.WellDepthEffective),

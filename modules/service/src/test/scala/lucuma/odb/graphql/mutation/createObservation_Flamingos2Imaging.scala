@@ -39,10 +39,16 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                 observingMode: {
                   flamingos2Imaging: {
                     filters: [
-                      { filter: J_LOW },
-                      { filter: J }
+                      { filter: J_LOW, explicitReadMode: FAINT },
+                      {
+                        filter: J
+                        exposureTimeMode: {
+                          timeAndCount: { time: { seconds: 30.0 }, count: 2, at: { nanometers: 1250.0 } }
+                        }
+                        explicitReadMode: FAINT
+                        explicitReads: READS_8
+                      }
                     ]
-                    explicitReadMode: BRIGHT
                     explicitDecker: IMAGING
                     explicitReadoutMode: SCIENCE
                   }
@@ -54,12 +60,8 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                 observingMode {
                   mode
                   flamingos2Imaging {
-                    filters { filter }
-                    initialFilters { filter }
-                    defaultReadMode
-                    explicitReadMode
-                    defaultReads
-                    explicitReads
+                    filters { filter explicitReadMode explicitReads }
+                    initialFilters { filter explicitReadMode explicitReads }
                     decker
                     defaultDecker
                     explicitDecker
@@ -81,17 +83,13 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                   "mode": "FLAMINGOS_2_IMAGING",
                   "flamingos2Imaging": {
                     "filters": [
-                      { "filter": "J" },
-                      { "filter": "J_LOW" }
+                      { "filter": "J", "explicitReadMode": "FAINT", "explicitReads": "READS_8" },
+                      { "filter": "J_LOW", "explicitReadMode": null, "explicitReads": null }
                     ],
                     "initialFilters": [
-                      { "filter": "J" },
-                      { "filter": "J_LOW" }
+                      { "filter": "J", "explicitReadMode": "FAINT", "explicitReads": "READS_8" },
+                      { "filter": "J_LOW", "explicitReadMode": null, "explicitReads": null }
                     ],
-                    "defaultReadMode": "BRIGHT",
-                    "explicitReadMode": "BRIGHT",
-                    "defaultReads": "READS_1",
-                    "explicitReads": null,
                     "decker": "IMAGING",
                     "defaultDecker": "IMAGING",
                     "explicitDecker": "IMAGING",

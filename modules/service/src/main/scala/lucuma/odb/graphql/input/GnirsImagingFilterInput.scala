@@ -7,14 +7,30 @@ import cats.syntax.parallel.*
 import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import lucuma.core.enums.GnirsFilter
+import lucuma.core.enums.GnirsReadMode
 import lucuma.core.model.ExposureTimeMode
 import lucuma.odb.graphql.binding.*
 
+/**
+ * One GNIRS imaging filter.  A missing exposure time mode falls back to the
+ * observation's requirements; missing coadds default to 1.  The explicit read
+ * mode applies in time-and-count mode only: the service stores none for a filter
+ * whose exposure time mode turns out to be signal-to-noise.
+ */
 case class GnirsImagingFilterInput(
   filter:           GnirsFilter,
   exposureTimeMode: Option[ExposureTimeMode],
-  coadds:           Option[PosInt]
-)
+  coadds:           Option[PosInt],
+  explicitReadMode: Option[GnirsReadMode] = None
+):
+
+  /**
+   * This filter as stored once its exposure time mode is known: the explicit
+   * read mode is dropped unless the mode is time-and-count.
+   */
+  def forResolvedExposureTimeMode(etm: ExposureTimeMode): GnirsImagingFilterInput =
+    if ExposureTimeMode.timeAndCount.getOption(etm).isDefined then this
+    else copy(explicitReadMode = None)
 
 object GnirsImagingFilterInput:
 
@@ -23,10 +39,11 @@ object GnirsImagingFilterInput:
       case List(
         GnirsFilterBinding("filter", rFilter),
         ExposureTimeModeInput.Binding.Option("exposureTimeMode", rEtm),
-        PosIntBinding.Option("coadds", rCoadds)
+        PosIntBinding.Option("coadds", rCoadds),
+        GnirsReadModeBinding.Option("explicitReadMode", rReadMode)
       ) =>
-        (rFilter, rEtm, rCoadds).parMapN: (filter, etm, coadds) =>
-          GnirsImagingFilterInput(filter, etm, coaddsForEtm(etm, coadds))
+        (rFilter, rEtm, rCoadds, rReadMode).parMapN: (filter, etm, coadds, readMode) =>
+          GnirsImagingFilterInput(filter, etm, coaddsForEtm(etm, coadds), readMode)
 
   /**
    * Signal-to-noise exposure time mode does not support coadds.  When the ETM is

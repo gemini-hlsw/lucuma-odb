@@ -39,6 +39,7 @@ trait GnirsImagingMapping[F[_]]
       SqlField("filter",            GnirsImagingFilterTable.Filter, key = true),
       SqlField("version",           GnirsImagingFilterTable.Version, key = true, hidden = true),
       SqlField("coadds",            GnirsImagingFilterTable.Coadds),
+      SqlField("explicitReadMode",  GnirsImagingFilterTable.ReadMode),
       SqlObject("exposureTimeMode", Join(GnirsImagingFilterTable.ExposureTimeModeId, ExposureTimeModeView.Id))
     )
 
@@ -124,8 +125,6 @@ trait GnirsImagingMapping[F[_]]
       SqlObject("initialFilters", Join(GnirsImagingView.ObservationId, GnirsImagingFilterTable.ObservationId)),
 
       SqlField("camera", GnirsImagingView.Camera),
-
-      SqlField("explicitReadMode", GnirsImagingView.ReadMode),
 
       explicitOrElseDefault[GnirsWellDepth]("wellDepth", "explicitWellDepth", "defaultWellDepth"),
       SqlField("defaultWellDepth",  GnirsImagingView.WellDepthDefault),

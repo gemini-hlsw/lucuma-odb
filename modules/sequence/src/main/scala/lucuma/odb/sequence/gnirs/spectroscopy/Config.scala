@@ -11,7 +11,6 @@ import lucuma.core.enums.GnirsDecker
 import lucuma.core.enums.GnirsFilter
 import lucuma.core.enums.GnirsGrating
 import lucuma.core.enums.GnirsPrism
-import lucuma.core.enums.GnirsReadMode
 import lucuma.core.enums.GnirsWellDepth
 import lucuma.core.math.Wavelength
 import lucuma.core.model.TelluricType
@@ -34,7 +33,6 @@ case class Config(
   wavelengths:             NonEmptyList[CentralWavelengthConfig],
   camera:                  GnirsCamera,
   focus:                   GnirsFocus,
-  explicitReadMode:        Option[GnirsReadMode],
   wellDepth:               GnirsWellDepth,
   telescopeConfigs:        NonEmptyList[TelescopeConfig],
   acquisition:             AcquisitionConfig,
@@ -93,7 +91,6 @@ case class Config(
       case GnirsFocus.Custom(qty)   =>
         out.writeByte(1)
         out.writeInt(qty.value.value.value)
-    out.writeChars(explicitReadMode.fold("")(_.tag))
     out.writeChars(wellDepth.tag)
 
     telescopeConfigs.toList.foreach: tc =>

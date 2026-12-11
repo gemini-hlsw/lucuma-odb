@@ -13,12 +13,13 @@ import lucuma.core.enums.SequenceType
 import lucuma.core.math.Wavelength
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.StepViolation
+import lucuma.odb.service.workflow.validator.ExplicitReadModeValidator
 import lucuma.odb.service.workflow.validator.GnirsSpectroscopyValidator
 import lucuma.odb.service.workflow.validator.StepViolationValidator
 
 class observation_workflow_gnirs extends ExecutionTestSupportForGnirs:
 
-  private def centralWavelength(nm: Int, seconds: BigDecimal): String =
+  private def centralWavelength(nm: Int, seconds: BigDecimal, explicitReadMode: Option[String] = None): String =
     s"""
       {
         centralWavelength: { nanometers: $nm }
@@ -29,6 +30,7 @@ class observation_workflow_gnirs extends ExecutionTestSupportForGnirs:
             at: { nanometers: $nm }
           }
         }
+        ${explicitReadMode.foldMap(m => s"explicitReadMode: $m")}
       }
     """
 
@@ -42,7 +44,8 @@ class observation_workflow_gnirs extends ExecutionTestSupportForGnirs:
     seconds:          BigDecimal   = 30,
     explicitReadMode: Option[String] = None,
     explicitDecker:   Option[String] = None,
-    acqFilter:        Option[String] = None
+    acqFilter:        Option[String] = None,
+    repeat:           Int            = 1
   ): String =
     s"""
       gnirsLongSlit: {
@@ -51,8 +54,7 @@ class observation_workflow_gnirs extends ExecutionTestSupportForGnirs:
         camera: $camera
         fpu: LONG_SLIT_0_30
         filter: $filter
-        centralWavelengths: [ ${centralWavelength(nm, seconds)} ]
-        ${explicitReadMode.foldMap(m => s"explicitReadMode: $m")}
+        centralWavelengths: [ ${List.fill(repeat)(centralWavelength(nm, seconds, explicitReadMode)).mkString} ]
         ${explicitDecker.foldMap(d => s"explicitDecker: $d")}
         ${acqFilter.foldMap(f => s"acquisition: { explicitFilter: $f }")}
       }
@@ -102,8 +104,8 @@ class observation_workflow_gnirs extends ExecutionTestSupportForGnirs:
   private def exposureWarning(msgs: String*): (ObservationValidationCode, List[String]) =
     (ObservationValidationCode.ExposureTimeWarning, msgs.toList)
 
-  // Read mode exposure limits are reported per sequence by the
-  // StepViolationValidator rather than per wavelength by the GNIRS validator.
+  // Read mode exposure warnings are reported per sequence by the
+  // StepViolationValidator.
   private val veryBrightUnusuallyLong: String =
     StepViolationValidator.message(
       SequenceType.Science,
@@ -113,9 +115,12 @@ class observation_workflow_gnirs extends ExecutionTestSupportForGnirs:
       )
     )
 
-  private val veryFaintTooShort: String =
-    StepViolationValidator.message(
-      SequenceType.Science,
+  // An explicit read mode that the exposure time rules out is reported for the
+  // central wavelength by the ExplicitReadModeValidator, and not again by the
+  // StepViolationValidator (sc-11587).
+  private def veryFaintTooShort(label: String = "Central wavelength 2.200 µm"): String =
+    ExplicitReadModeValidator.message(
+      label,
       StepViolation(
         ObservationValidationCode.ConfigurationError,
         "Exposure times for GNIRS very faint read mode must be at least 18 s."
@@ -199,7 +204,13 @@ class observation_workflow_gnirs extends ExecutionTestSupportForGnirs:
   test("explicit read mode with an exposure below its minimum is an error"):
     expectConfigurationValidations(
       gnirsLongSlit(seconds = 5, explicitReadMode = "VERY_FAINT".some),
-      error(veryFaintTooShort)
+      error(veryFaintTooShort())
+    )
+
+  test("each repeated central wavelength with a bad explicit read mode is named (sc-11587)"):
+    expectConfigurationValidations(
+      gnirsLongSlit(seconds = 5, explicitReadMode = "VERY_FAINT".some, repeat = 2),
+      error(veryFaintTooShort("Central wavelength 2.200 µm #1"), veryFaintTooShort("Central wavelength 2.200 µm #2"))
     )
 
   test("explicit read mode with an unusually long exposure is a warning"):
@@ -211,7 +222,7 @@ class observation_workflow_gnirs extends ExecutionTestSupportForGnirs:
   test("a configuration warning does not hide an exposure error"):
     expectConfigurationValidations(
       gnirsLongSlit(filter = "ORDER4", seconds = 5, explicitReadMode = "VERY_FAINT".some),
-      error(veryFaintTooShort),
+      error(veryFaintTooShort()),
       warning(GnirsSpectroscopyValidator.filterMismatch(GnirsFilter.Order4, nm(2200)))
     )
 

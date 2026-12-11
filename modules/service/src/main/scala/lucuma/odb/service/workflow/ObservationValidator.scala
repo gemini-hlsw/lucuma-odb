@@ -74,6 +74,7 @@ object ObservationValidator:
       ExchangeValidator                        |+|
       CfpRaDecValidator                        |+|
       BandValidator                            |+|
+      ExplicitReadModeValidator                |+|
       GhostVMagnitudeValidator                 |+|
       GnirsSpectroscopyValidator.configuration |+|
       GuideProbeValidator                      |+|

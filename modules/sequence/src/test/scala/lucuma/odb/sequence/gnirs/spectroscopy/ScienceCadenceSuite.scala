@@ -75,7 +75,7 @@ class ScienceCadenceSuite extends FunSuite:
     ExposureTimeMode.SignalToNoiseMode(SignalToNoise.unsafeFromBigDecimalExact(BigDecimal(100)), w)
 
   private def wavelength(w: Wavelength): CentralWavelengthConfig =
-    CentralWavelengthConfig(w, etm(w), PosInt.unsafeFrom(1))
+    CentralWavelengthConfig(w, etm(w), PosInt.unsafeFrom(1), none)
 
   private def config(ws: Wavelength*): Config =
     Config(
@@ -87,7 +87,6 @@ class ScienceCadenceSuite extends FunSuite:
       wavelengths      = NonEmptyList.fromListUnsafe(ws.toList.map(wavelength)),
       camera           = GnirsCamera.ShortBlue,
       focus            = GnirsFocus.Best,
-      explicitReadMode = none,
       wellDepth        = GnirsWellDepth.Shallow,
       telescopeConfigs = abbaOffsets,
       acquisition      = AcquisitionConfig(none, none, etm(ws.head), false, PosInt.unsafeFrom(1)),

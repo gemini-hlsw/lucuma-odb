@@ -78,6 +78,7 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                         centralWavelengths {
                           centralWavelength { nanometers }
                           coadds
+                          explicitReadMode
                           exposureTimeMode {
                             timeAndCount { time { seconds } count at { nanometers } }
                           }
@@ -85,7 +86,6 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                         initialCentralWavelengths {
                           centralWavelength { nanometers }
                         }
-                        explicitReadMode
                         wellDepth
                         defaultWellDepth
                         explicitWellDepth
@@ -138,6 +138,7 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                         {
                           "centralWavelength": { "nanometers": 2200.000 },
                           "coadds": 1,
+                          "explicitReadMode": null,
                             "exposureTimeMode": {
                             "timeAndCount": {
                               "time": { "seconds": 30.000000 },
@@ -150,7 +151,6 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                       "initialCentralWavelengths": [
                         { "centralWavelength": { "nanometers": 2200.000 } }
                       ],
-                      "explicitReadMode": null,
                       "wellDepth": "SHALLOW",
                       "defaultWellDepth": "SHALLOW",
                       "explicitWellDepth": null,
@@ -370,6 +370,7 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                           {
                             centralWavelength: { nanometers: 2100 }
                             coadds: 2
+                            explicitReadMode: BRIGHT
                             exposureTimeMode: {
                               timeAndCount: {
                                 time: { seconds: 10.0 }
@@ -380,7 +381,6 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                           }
                         ]
                         explicitDecker: ACQUISITION
-                        explicitReadMode: BRIGHT
                         explicitWellDepth: SHALLOW
                         explicitFocusMotorSteps: 500
                       }
@@ -401,6 +401,7 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                         centralWavelengths {
                           centralWavelength { nanometers }
                           coadds
+                          explicitReadMode
                           exposureTimeMode {
                             timeAndCount { time { seconds } count at { nanometers } }
                           }
@@ -408,7 +409,6 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                         initialCentralWavelengths {
                           centralWavelength { nanometers }
                         }
-                        explicitReadMode
                         wellDepth
                         defaultWellDepth
                         explicitWellDepth
@@ -437,6 +437,7 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                         {
                           "centralWavelength": { "nanometers": 2100.000 },
                           "coadds": 2,
+                          "explicitReadMode": "BRIGHT",
                           "exposureTimeMode": {
                             "timeAndCount": {
                               "time": { "seconds": 10.000000 },
@@ -449,7 +450,6 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                       "initialCentralWavelengths": [
                         { "centralWavelength": { "nanometers": 2100.000 } }
                       ],
-                      "explicitReadMode": "BRIGHT",
                       "wellDepth": "SHALLOW",
                       "defaultWellDepth": "DEEP",
                       "explicitWellDepth": "SHALLOW",
@@ -554,7 +554,6 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                       observingMode: {
                         gnirsSpectroscopy: {
                           explicitDecker: LONG_CAM_LONG_SLIT
-                          explicitReadMode: VERY_FAINT
                           explicitWellDepth: DEEP
                         }
                       }
@@ -565,7 +564,6 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                       observingMode {
                         gnirsSpectroscopy {
                           explicitDecker
-                          explicitReadMode
                           explicitWellDepth
                         }
                       }
@@ -581,7 +579,6 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                       "observingMode": {
                         "gnirsSpectroscopy": {
                           "explicitDecker": "LONG_CAM_LONG_SLIT",
-                          "explicitReadMode": "VERY_FAINT",
                           "explicitWellDepth": "DEEP"
                         }
                       }
@@ -1463,6 +1460,62 @@ class createObservation_GnirsLongSlit extends OdbSuite:
                             "timeAndCount": { "time": { "seconds": 60.000000 }, "count": 7 }
                           }
                         }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          """)
+        )
+
+  test("create GNIRS Long Slit keeps an explicit read mode per time-and-count wavelength only (sc-11587)"):
+    createProgramAs(pi).flatMap: pid =>
+      createTargetAs(pi, pid).flatMap: tid =>
+        expect(
+          user  = pi,
+          query = createWithWavelengths(
+            pid.toString,
+            tid.toString,
+            s"""[
+              {
+                centralWavelength: { nanometers: 2200 }
+                exposureTimeMode: {
+                  timeAndCount: { time: { seconds: 30.0 } count: 3 at: { nanometers: 2200 } }
+                }
+                explicitReadMode: FAINT
+              }
+              {
+                centralWavelength: { nanometers: 2200 }
+                exposureTimeMode: {
+                  timeAndCount: { time: { seconds: 60.0 } count: 7 at: { nanometers: 2200 } }
+                }
+              }
+              {
+                centralWavelength: { nanometers: 2100 }
+                exposureTimeMode: {
+                  signalToNoise: { value: 50.0 at: { nanometers: 2100 } }
+                }
+                explicitReadMode: VERY_FAINT
+              }
+            ]""",
+            """
+              centralWavelengths {
+                centralWavelength { nanometers }
+                explicitReadMode
+              }
+            """
+          ),
+          expected = Right(json"""
+            {
+              "createObservation": {
+                "observation": {
+                  "observingMode": {
+                    "gnirsSpectroscopy": {
+                      "centralWavelengths": [
+                        { "centralWavelength": { "nanometers": 2200.000 }, "explicitReadMode": "FAINT" },
+                        { "centralWavelength": { "nanometers": 2200.000 }, "explicitReadMode": null },
+                        { "centralWavelength": { "nanometers": 2100.000 }, "explicitReadMode": null }
                       ]
                     }
                   }

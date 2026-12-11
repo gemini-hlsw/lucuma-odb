@@ -12007,6 +12007,19 @@ type Flamingos2ImagingFilter {
   """
   exposureTimeMode: ExposureTimeMode!
 
+  """
+  Explicitly specified read mode for this filter in time-and-count mode.  When
+  null (Auto), the Bright read mode is used in time-and-count mode.  Always null
+  in signal-to-noise mode, where the ITC selects the read mode instead.
+  """
+  explicitReadMode: Flamingos2ReadMode
+
+  """
+  Explicitly specified reads for this filter in time-and-count mode.  When null,
+  the reads follow the read mode.  Always null in signal-to-noise mode.
+  """
+  explicitReads: Flamingos2Reads
+
 }
 
 """
@@ -12024,6 +12037,19 @@ input Flamingos2ImagingFilterInput {
   If not specified, it is taken from the observation's requirements.
   """
   exposureTimeMode: ExposureTimeModeInput
+
+  """
+  Explicit read mode for this filter in time-and-count mode.  If not specified,
+  the read mode is Auto.  Ignored, and stored as Auto, in signal-to-noise mode,
+  where the ITC selects the read mode instead.
+  """
+  explicitReadMode: Flamingos2ReadMode
+
+  """
+  Explicit reads for this filter in time-and-count mode.  If not specified, the
+  reads follow the read mode.  Ignored in signal-to-noise mode.
+  """
+  explicitReads: Flamingos2Reads
 
 }
 
@@ -12046,26 +12072,6 @@ type Flamingos2Imaging {
   Filters as initially selected when creating the imaging mode.
   """
   initialFilters: [Flamingos2ImagingFilter!]!
-
-  """
-  Default read mode.
-  """
-  defaultReadMode: Flamingos2ReadMode!
-
-  """
-  Optional explicitly specified F2 ReadMode. If set it overrides the default.
-  """
-  explicitReadMode: Flamingos2ReadMode
-
-  """
-  Default reads.
-  """
-  defaultReads: Flamingos2Reads!
-
-  """
-  Optional explicitly specified F2 Reads. If set it overrides the default.
-  """
-  explicitReads: Flamingos2Reads
 
   """
   The decker field is either explicitly specified in explicitDecker or else taken
@@ -12118,16 +12124,6 @@ input Flamingos2ImagingInput {
   unset with a null value.
   """
   filters: [Flamingos2ImagingFilterInput!]
-
-  """
-  The explicitReadMode field may be unset by assigning a null value, or ignored by skipping it altogether
-  """
-  explicitReadMode: Flamingos2ReadMode
-
-  """
-  The explicitReads field may be unset by assigning a null value, or ignored by skipping it altogether
-  """
-  explicitReads: Flamingos2Reads
 
   """
   The explicitDecker field may be unset by assigning a null value, or ignored by skipping it altogether
@@ -12706,6 +12702,13 @@ type GnirsImagingFilter {
   """
   coadds: PosInt!
 
+  """
+  Explicitly specified read mode for this filter in time-and-count mode.  When
+  null (Auto), the read mode is derived from the filter's exposure time.  Always
+  null in signal-to-noise mode, where the ITC selects the read mode instead.
+  """
+  explicitReadMode: GnirsReadMode
+
 }
 
 """
@@ -12730,6 +12733,14 @@ input GnirsImagingFilterInput {
   coadds instead.
   """
   coadds: PosInt
+
+  """
+  Explicit read mode for this filter in time-and-count mode.  If not specified,
+  the read mode is Auto: derived from the filter's exposure time.  Ignored, and
+  stored as Auto, in signal-to-noise mode, where the ITC selects the read mode
+  instead.
+  """
+  explicitReadMode: GnirsReadMode
 
 }
 
@@ -12789,12 +12800,6 @@ type GnirsImaging {
   The camera (determines the pixel scale).
   """
   camera: GnirsCamera!
-
-  """
-  Optional explicitly specified read mode.  If not set, the read mode is
-  derived from each filter's exposure time.
-  """
-  explicitReadMode: GnirsReadMode
 
   """
   The wellDepth field is either explicitly specified in explicitWellDepth or
@@ -12860,11 +12865,6 @@ input GnirsImagingInput {
   camera: GnirsCamera
 
   """
-  The explicitReadMode field may be unset by assigning a null value, or ignored by skipping it altogether
-  """
-  explicitReadMode: GnirsReadMode
-
-  """
   The explicitWellDepth field may be unset by assigning a null value, or ignored by skipping it altogether
   """
   explicitWellDepth: GnirsWellDepth
@@ -12918,6 +12918,14 @@ type GnirsCentralWavelengthConfig {
   """
   coadds: PosInt!
 
+  """
+  Explicitly specified read mode for this central wavelength in time-and-count
+  mode.  When null (Auto), the read mode is derived from the exposure time.
+  Always null in signal-to-noise mode, where the ITC selects the read mode
+  instead, and on a telluric calibration.
+  """
+  explicitReadMode: GnirsReadMode
+
 }
 
 """
@@ -12943,6 +12951,14 @@ input GnirsCentralWavelengthConfigInput {
   chooses the coadds instead.
   """
   coadds: PosInt
+
+  """
+  Explicit read mode for this central wavelength in time-and-count mode.  If not
+  specified, the read mode is Auto: derived from the exposure time.  Ignored, and
+  stored as Auto, in signal-to-noise mode, where the ITC selects the read mode
+  instead.  A telluric calibration's read mode cannot be set.
+  """
+  explicitReadMode: GnirsReadMode
 
 }
 
@@ -12995,8 +13011,6 @@ type GnirsSpectroscopy {
   decker: GnirsDecker!
   explicitDecker: GnirsDecker
   defaultDecker: GnirsDecker!
-
-  explicitReadMode: GnirsReadMode
 
   wellDepth: GnirsWellDepth!
   explicitWellDepth: GnirsWellDepth
@@ -13102,8 +13116,6 @@ type GnirsLongSlit {
   explicitDecker: GnirsDecker
   defaultDecker: GnirsDecker!
 
-  explicitReadMode: GnirsReadMode
-
   wellDepth: GnirsWellDepth!
   explicitWellDepth: GnirsWellDepth
   defaultWellDepth: GnirsWellDepth!
@@ -13165,8 +13177,6 @@ type GnirsIfu {
   decker: GnirsDecker!
   explicitDecker: GnirsDecker
   defaultDecker: GnirsDecker!
-
-  explicitReadMode: GnirsReadMode
 
   wellDepth: GnirsWellDepth!
   explicitWellDepth: GnirsWellDepth
@@ -13295,8 +13305,6 @@ input GnirsSpectroscopyInput {
 
   explicitFocusMotorSteps: Int
 
-  explicitReadMode: GnirsReadMode
-
   explicitWellDepth: GnirsWellDepth
 
   acquisition: GnirsSpectroscopyAcquisitionInput
@@ -13343,8 +13351,6 @@ input GnirsLongSlitInput {
   explicitPrism: GnirsPrism
 
   explicitFocusMotorSteps: Int
-
-  explicitReadMode: GnirsReadMode
 
   explicitWellDepth: GnirsWellDepth
 
@@ -13395,8 +13401,6 @@ input GnirsIfuInput {
   explicitPrism: GnirsPrism
 
   explicitFocusMotorSteps: Int
-
-  explicitReadMode: GnirsReadMode
 
   explicitWellDepth: GnirsWellDepth
 
