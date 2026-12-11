@@ -84,6 +84,9 @@ trait AttachmentFileService[F[_]] {
   def copyAttachmentInto(attachmentId: Attachment.Id, programId: Program.Id)(using
     Transaction[F], ServiceAccess
   ): F[Either[AttachmentException, CopiedAttachment]]
+
+  /** Removes stored files that copies made and no attachment will use.  Failures are ignored. */
+  def removeFiles(paths: List[NonEmptyString])(using ServiceAccess): F[Unit]
 }
 
 object AttachmentFileService {
@@ -683,6 +686,9 @@ object AttachmentFileService {
                                   case SqlState.UniqueViolation(e) if e.detail.exists(_.contains("c_file_name")) =>
                                     InvalidRequest(DuplicateFileNameMsg).asLeft
                     } yield aid.map(CopiedAttachment(_, path.some))
+
+      def removeFiles(paths: List[NonEmptyString])(using ServiceAccess): F[Unit] =
+        paths.traverse_(p => Services.asSuperUser(s3FileSvc.delete(p)).attempt.void)
 
     }
   }

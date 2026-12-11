@@ -1018,7 +1018,7 @@ object ObservationService {
     }
 
 
-  private object Statements {
+  private[service] object Statements {
 
     val ObservationExists: Query[Observation.Id, Boolean] =
       sql"""
@@ -1610,9 +1610,9 @@ object ObservationService {
 
     /**
      * Clone the base slice (just t_observation) and return the new obs id, or none if the original
-     * doesn't exist or isn't accessible.
+     * doesn't exist or isn't accessible.  With `destPid` the new row goes to that program.
      */
-    def cloneObservation(oid: Observation.Id, destGid: Option[Group.Id], gix: NonNegShort): AppliedFragment =
+    def cloneObservation(oid: Observation.Id, destGid: Option[Group.Id], gix: NonNegShort, destPid: Option[Program.Id] = none): AppliedFragment =
       sql"""
         INSERT INTO t_observation (
           c_program_id,
@@ -1660,7 +1660,7 @@ object ObservationService {
           c_priority
         )
         SELECT
-          c_program_id,
+          COALESCE(${program_id.opt}, c_program_id),
           ${group_id.opt},
           $int2_nonneg,
           c_title,
@@ -1708,7 +1708,7 @@ object ObservationService {
       FROM t_observation
       WHERE c_observation_id = $observation_id
       RETURNING c_observation_id
-      """.apply(destGid, gix, oid)
+      """.apply(destPid, destGid, gix, oid)
 
     def moveObservations(gid: Option[Group.Id], index: Option[NonNegShort], which: AppliedFragment): AppliedFragment =
       sql"""
