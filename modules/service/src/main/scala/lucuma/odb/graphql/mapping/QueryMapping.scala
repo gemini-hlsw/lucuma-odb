@@ -515,7 +515,7 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       )) =>
         withUser:
           Elab.transformChild: child =>
-            val rOffset: Result[Predicate] = PagingOffset.predicate(Predicates.group.id, Result(None), rOFFSET_AT, rOFFSET_AFTER)
+            val rOffset: Result[Predicate] = PagingOffset.predicate(Predicates.group.id, rOFFSET_AT, rOFFSET_AFTER)
             (rWHERE, rOffset, rLIMIT, rIncludeDeleted).parFlatMapN: (WHERE, offset, LIMIT, includeDeleted) =>
               val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
               ResultMapping.selectResult(child, limit): q =>
@@ -764,7 +764,7 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       )) =>
         withUser:
           Elab.transformChild: child =>
-            val rOffset: Result[Predicate] = PagingOffset.predicate(Predicates.attachment.id, Result(none), rOFFSET_AT, rOFFSET_AFTER)
+            val rOffset: Result[Predicate] = PagingOffset.predicate(Predicates.attachment.id, rOFFSET_AT, rOFFSET_AFTER)
             (rInstruments, rWHERE, rOffset, rLIMIT).parFlatMapN: (instruments, WHERE, offset, LIMIT) =>
               val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
               ResultMapping.selectResult(child, limit): q =>
@@ -882,7 +882,7 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
         Elab.transformChild: child =>
           // Only the matches start at the offset.  Entries at a site never
           // overlap, so their start identifies them.
-          val rOffset = PagingOffset.predicate(Predicates.unchargedTime.start, Result(None), rOFFSET_AT, rOFFSET_AFTER)
+          val rOffset = PagingOffset.predicate(Predicates.unchargedTime.start, rOFFSET_AT, rOFFSET_AFTER)
           (rSite, rFirstNight, rLastNight, rWHERE, rOffset, rLIMIT).parFlatMapN: (site, firstNight, lastNight, WHERE, offset, LIMIT) =>
             val limit = LIMIT.foldLeft(ResultMapping.MaxLimit)(_ min _.value)
 

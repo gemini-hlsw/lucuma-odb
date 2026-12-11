@@ -14,7 +14,9 @@ import lucuma.odb.graphql.predicate.LeafPredicates
 /**
  * Turns the paging arguments of a list query into a predicate on the paging
  * key. `OFFSET` (deprecated) and `OFFSET_AT` start the page at the given key,
- * `OFFSET_AFTER` after it, and at most one of the three may be given.
+ * `OFFSET_AFTER` after it, and at most one of them may be given.  A query
+ * that never had `OFFSET` uses the overloads without it, so that an error
+ * names only the arguments it has.
  */
 object PagingOffset:
 
@@ -47,3 +49,20 @@ object PagingOffset:
     rOFFSET_AFTER: Result[Option[A]]
   ): Result[Predicate] =
     (rOFFSET, rOFFSET_AT, rOFFSET_AFTER).parFlatMapN(predicate(key, _, _, _))
+
+  def predicate[A: Order](
+    key:          LeafPredicates[A],
+    OFFSET_AT:    Option[A],
+    OFFSET_AFTER: Option[A]
+  ): Result[Predicate] =
+    oneOrDefault[Predicate](True)(
+      OFFSET_AT.map(key.gtEql) -> "OFFSET_AT",
+      OFFSET_AFTER.map(key.gt) -> "OFFSET_AFTER"
+    )
+
+  def predicate[A: Order](
+    key:           LeafPredicates[A],
+    rOFFSET_AT:    Result[Option[A]],
+    rOFFSET_AFTER: Result[Option[A]]
+  ): Result[Predicate] =
+    (rOFFSET_AT, rOFFSET_AFTER).parFlatMapN(predicate(key, _, _))

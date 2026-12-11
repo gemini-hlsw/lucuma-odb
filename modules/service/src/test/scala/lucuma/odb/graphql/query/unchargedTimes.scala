@@ -638,7 +638,7 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
       expect(
         user     = staff,
         query    = unchargedTimesQuery("matches { category }", offset = s"${offsetAt(dusk)} ${offsetAfter(dusk)}".some),
-        expected = List("Expected at most one of OFFSET, OFFSET_AT, OFFSET_AFTER").asLeft
+        expected = List("Expected at most one of OFFSET_AT, OFFSET_AFTER").asLeft
       )
 
   test("totals follow WHERE"):
