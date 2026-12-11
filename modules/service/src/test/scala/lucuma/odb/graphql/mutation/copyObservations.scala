@@ -108,6 +108,33 @@ class copyObservations extends OdbSuite:
       assertEquals(mode, b)
       assertEquals(tPid, b)
 
+  test("a mode that is cloned with its source's program is pointed at the destination"):
+    for
+      a    <- createProgramAs(pi)
+      b    <- createProgramAs(pi)
+      t    <- createTargetAs(pi, a, "Vega")
+      o    <- createObservationAs(pi, a, ObservingModeType.ScorpioLongSlit.some, t)
+      r    <- copyAs(pi, List(o), b)
+      mode <- withSession(_.unique(sql"select c_program_id from t_scorpio_long_slit where c_observation_id = $observation_id".query(program_id))(r.head._2))
+    yield assertEquals(mode, b)
+
+  test("a failure midway leaves nothing in the destination"):
+    val file = "GN2015AQ023-09_ODF.fits"
+    for
+      a  <- createProgramAs(pi)
+      b  <- createProgramAs(pi)
+      t  <- createTargetAs(pi, a, "Vega")
+      o1 <- createObservationAs(pi, a, t)
+      o2 <- createObservationAs(pi, a, ObservingModeType.GmosNorthMos.some, t)
+      m  <- plant(a, "mos_mask", file, "GN2015AQ023-09".some)
+      _  <- withSession(_.execute(sql"update t_gmos_north_mos set c_mask_attachment_id = $attachment_id, c_mask_attachment_type = 'mos_mask' where c_observation_id = $observation_id".command)(m, o2))
+      _  <- plant(b, "pre_imaging", file)
+      _  <- expectOdbError(pi, mutation(List(o1, o2), b, "copyMosMasks: true"), { case OdbError.InvalidArgument(_) => })
+      n  <- observationCount(b)
+      ts <- targetCount(b)
+      as <- withSession(_.unique(sql"select count(*) from t_attachment where c_program_id = $program_id".query(int8))(b))
+    yield assertEquals((n, ts, as), (0L, 0L, 1L))
+
   test("the copy can be read back with its mode"):
     for
       a <- createProgramAs(pi)
@@ -240,19 +267,30 @@ class copyObservations extends OdbSuite:
       n <- observationCount(b)
     yield assertEquals(n, 0L)
 
-  test("a daytime calibration is copied by staff only, and keeps its role"):
+  test("a daytime calibration is copied by staff only, and keeps its role and sets"):
+    val sets = (oid: Observation.Id) =>
+      withSession(_.unique(sql"""
+        select (select count(*) from t_daytime_calibration_set where c_observation_id = $observation_id),
+               (select count(*) from t_igrins_2_daytime_calibration_setup where c_observation_id = $observation_id)
+      """.query(int8 *: int8))(oid, oid))
     for
-      a <- createProgramAs(staff)
-      b <- createProgramAs(staff)
-      j <- query(staff, s"""mutation { createObservation(input: { programId: ${a.asJson}, SET: { observingMode: { daytimeCalibration: { instrument: GMOS_NORTH } } } }) { observation { id } } }""")
-      o  = j.hcursor.downField("createObservation").downField("observation").get[Observation.Id]("id").toOption.get
-      p <- createProgramAs(pi)
-      _ <- addProgramUserAs(staff, a).flatMap(linkUserAs(staff, _, pi.id))
-      _ <- expectFailure(pi, List(o), p, ObservationCopyService.daytimeCalibrationMsg(o))
-      r <- copyAs(staff, List(o), b)
-      q <- query(staff, s"""query { observation(observationId: "${r.head._2}") { calibrationRole observingMode { mode } } }""")
+      a  <- createProgramAs(staff)
+      b  <- createProgramAs(staff)
+      j  <- query(staff, s"""mutation { createObservation(input: { programId: ${a.asJson}, SET: { observingMode: { daytimeCalibration: { instrument: IGRINS2, calibrationSets: [{ kind: DARK, explicitCount: 10, igrins2: { exposure: { seconds: 60 } } }] } } } }) { observation { id } } }""")
+      o   = j.hcursor.downField("createObservation").downField("observation").get[Observation.Id]("id").toOption.get
+      p  <- createProgramAs(pi)
+      _  <- addProgramUserAs(staff, a).flatMap(linkUserAs(staff, _, pi.id))
+      _  <- expectFailure(pi, List(o), p, ObservationCopyService.daytimeCalibrationMsg(o))
+      r  <- copyAs(staff, List(o), b)
+      q  <- query(staff, s"""query { observation(observationId: "${r.head._2}") { calibrationRole observingMode { mode instrument } } }""")
+      s0 <- sets(o)
+      s1 <- sets(r.head._2)
     yield
-      assertEquals(q.hcursor.downField("observation").get[String]("calibrationRole").toOption, "DAYTIME_CALIBRATION".some)
+      val obs = q.hcursor.downField("observation")
+      assertEquals(obs.get[String]("calibrationRole").toOption, "DAYTIME_CALIBRATION".some)
+      assertEquals(obs.downField("observingMode").get[String]("instrument").toOption, "IGRINS2".some)
+      assertEquals(s0, (1L, 1L))
+      assertEquals(s1, s0)
 
   test("a destination program that does not exist is refused"):
     for

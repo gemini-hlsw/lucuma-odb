@@ -84,6 +84,9 @@ object ObservationCopyService:
   // copy, or none for the end of the group.
   private type Placement = (Option[Group.Id], Option[NonNegShort])
 
+  // A mode's table, whether it keeps a program id, and whether it has a mask.
+  private type ModeTable = (String, Boolean, Boolean)
+
   def instantiate[F[_]: Concurrent](using Services[F]): ObservationCopyService[F] =
     new ObservationCopyService[F]:
 
@@ -188,14 +191,14 @@ object ObservationCopyService:
       // The mode was cloned as it is in the source program.  Mode tables keep
       // their own program id, and MOS ones a mask of that program.
       private def repointMode(
-        mode:     ObservingModeType,
+        table:    Option[ModeTable],
         src:      Observation.Id,
         copy:     Observation.Id,
         pid:      Program.Id,
         copyMask: Boolean,
         files:    Ref[F, List[NonEmptyString]]
       )(using Transaction[F], Services.ServiceAccess): F[Result[Unit]] =
-        session.option(Statements.SelectModeTable)(mode).flatMap:
+        table match
           case Some((table, true, hasMask)) =>
             val mask: F[Result[Option[Attachment.Id]]] =
               if hasMask && copyMask then
@@ -214,6 +217,7 @@ object ObservationCopyService:
         input:     CopyObservationsInput,
         placement: Placement,
         bands:     Set[ScienceBand],
+        tables:    Map[ObservingModeType, ModeTable],
         files:     Ref[F, List[NonEmptyString]]
       )(using Transaction[F]): F[Result[(Observation.Id, NonNegShort)]] =
         val pid = input.programId
@@ -224,7 +228,7 @@ object ObservationCopyService:
             copy  <- ResultT.liftF(session.prepareR(ins.fragment.query(observation_id)).use(_.unique(ins.argument)))
             tids  <- ResultT(copyAsterism(src.id, copy, pid, files))
             _     <- ResultT.liftF(src.mode.traverse_(observingModeServices.clone(_, src.id, copy)))
-            _     <- ResultT(src.mode.fold(Result.unit.pure[F])(repointMode(_, src.id, copy, pid, input.copyMosMasks, files)))
+            _     <- ResultT(repointMode(src.mode.flatMap(tables.get), src.id, copy, pid, input.copyMosMasks, files))
             _     <- ResultT.liftF(timingWindowService.cloneTimingWindows(src.id, copy))
             _     <- ResultT(if input.copyFinderCharts then copyFinderCharts(src.id, copy, pid, files) else Result.unit.pure[F])
             blind <- ResultT(src.blindOffsetId.traverse(copyTarget(_, pid, files)).map(_.sequence))
@@ -242,15 +246,16 @@ object ObservationCopyService:
             srcs:      List[Source],
             placement: Placement,
             bands:     Set[ScienceBand],
+            tables:    Map[ObservingModeType, ModeTable],
             done:      List[(Observation.Id, Observation.Id)]
           ): F[Result[List[(Observation.Id, Observation.Id)]]] =
             srcs match
               case Nil         => Result(done.reverse).pure[F]
               case src :: rest =>
-                copyOne(src, input, placement, bands, files).flatMap:
+                copyOne(src, input, placement, bands, tables, files).flatMap:
                   _.flatTraverse: (copy, gix) =>
                     val next = NonNegShort.unsafeFrom((gix.value + 1).toShort).some
-                    copyAll(rest, (placement._1, next), bands, (src.id, copy) :: done)
+                    copyAll(rest, (placement._1, next), bands, tables, (src.id, copy) :: done)
 
           val copies: ResultT[F, List[(Observation.Id, Observation.Id)]] =
             for
@@ -259,7 +264,10 @@ object ObservationCopyService:
               place <- ResultT(selectPlacement(input))
               bands <- ResultT.liftF(Services.asSuperUser(allocationService.selectScienceBands(input.programId)))
               _     <- ResultT.liftF(session.execute(sql"set constraints all deferred".command))
-              res   <- ResultT(copyAll(srcs, place, bands, Nil))
+              tabs  <- ResultT.liftF:
+                         srcs.flatMap(_.mode).distinct
+                           .traverseFilter(m => session.option(Statements.SelectModeTable)(m).map(_.tupleLeft(m)))
+              res   <- ResultT(copyAll(srcs, place, bands, tabs.toMap, Nil))
             yield res
 
           // Stored files are outside the transaction: remove the ones this
@@ -353,8 +361,7 @@ object ObservationCopyService:
         ON CONFLICT DO NOTHING
       """.command
 
-    // The mode's table, whether it keeps a program id, and whether it has a mask.
-    val SelectModeTable: Query[ObservingModeType, (String, Boolean, Boolean)] =
+    val SelectModeTable: Query[ObservingModeType, ModeTable] =
       sql"""
         SELECT r.c_table_name::text,
                EXISTS (SELECT 1 FROM information_schema.columns c
