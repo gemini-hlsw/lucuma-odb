@@ -24,6 +24,7 @@ import lucuma.core.model.User
 import lucuma.core.util.NewType
 import lucuma.odb.data.MaskDefinition
 import lucuma.odb.json.maskDefinition.given
+import lucuma.odb.service.Services.ServiceAccess
 import lucuma.odb.service.Services.SuperUserAccess
 import lucuma.odb.util.Codecs.*
 import org.http4s.MediaType
@@ -40,6 +41,7 @@ import Services.Syntax.*
 trait AttachmentFileService[F[_]] {
   import AttachmentFileService.AttachmentException
   import AttachmentFileService.AttachmentFile
+  import AttachmentFileService.CopiedAttachment
 
   /** Retrieves the given file from S3 as a stream, with its file name. */
   def getAttachment(
@@ -73,6 +75,15 @@ trait AttachmentFileService[F[_]] {
   def getPresignedUrl(user: User, attachmentId: Attachment.Id)(using
     NoTransaction[F]
   ): F[Either[AttachmentException, String]]
+
+  /**
+   * Gives the program its own copy of a custom SED, finder chart or MOS mask
+   * from another program.  An attachment already there is used instead when it
+   * has the same origin, or for a mask the same name.  No access is checked.
+   */
+  def copyAttachmentInto(attachmentId: Attachment.Id, programId: Program.Id)(using
+    Transaction[F], ServiceAccess
+  ): F[Either[AttachmentException, CopiedAttachment]]
 }
 
 object AttachmentFileService {
@@ -118,6 +129,26 @@ object AttachmentFileService {
     remotePath:     NonEmptyString,
     fileName:       NonEmptyString
   )
+
+  /**
+   * The attachment a copy resolved to.  `newFile` is the stored file the copy
+   * made, to remove if the transaction fails, and is empty when an existing
+   * attachment was used.
+   */
+  case class CopiedAttachment(id: Attachment.Id, newFile: Option[NonEmptyString])
+
+  def notCopyableMsg(at: AttachmentType): String =
+    s"${at.shortName} attachments cannot be copied to another program."
+
+  /** The name, or the name with the first free numeric suffix: `sed (2).dat`. */
+  def freeFileName(name: NonEmptyString, taken: Set[String]): NonEmptyString =
+    if !taken(name.value) then name
+    else
+      val dot         = name.value.lastIndexOf('.')
+      val (base, ext) = if dot > 0 then name.value.splitAt(dot) else (name.value, "")
+      Iterator.from(2).map(n => s"$base ($n)$ext").collectFirst:
+        case NonEmptyString(n) if !taken(n.value) => n
+      .get
 
   /**
    * The media type a download of the named file claims, from its extension.
@@ -622,8 +653,42 @@ object AttachmentFileService {
                   ).right
         } yield res).value
 
+      def copyAttachmentInto(attachmentId: Attachment.Id, programId: Program.Id)(using
+        Transaction[F], ServiceAccess
+      ): F[Either[AttachmentException, CopiedAttachment]] =
+        session.option(Statements.SelectCopySource)(attachmentId).flatMap:
+          case None                                               => FileNotFound.asLeft.pure
+          case Some((at, _, _, _, _)) if !CopyableTypes(at)       => InvalidRequest(notCopyableMsg(at)).asLeft.pure
+          case Some((at, fileName, maskName, remotePath, origin)) =>
+            val isMask = at === AttachmentType.MosMask
+            session.option(Statements.SelectCopyDestination)(programId, at, maskName, origin).flatMap:
+              case Some(aid) => CopiedAttachment(aid, none).asRight.pure
+              case None      =>
+                session.execute(Statements.SelectFileNames)(programId).map(_.toSet).flatMap: taken =>
+                  // A mask's name is its file name, so a mask is never renamed.
+                  if isMask && taken(fileName.value) then InvalidRequest(DuplicateFileNameMsg).asLeft.pure
+                  else
+                    val name = freeFileName(fileName, taken)
+                    for {
+                      uuid <- UUIDGen[F].randomUUID
+                      path  = Services.asSuperUser(filePath(programId, uuid, name))
+                      _    <- Services.asSuperUser(s3FileSvc.copy(remotePath, path))
+                      aid  <- session.unique(Statements.CopyAttachment)(programId, name, path, Option.unless(isMask)(origin), attachmentId)
+                                .onError { case _ => Services.asSuperUser(s3FileSvc.delete(path)).attempt.void }
+                                .map(_.asRight[AttachmentException])
+                                .recover:
+                                  // A concurrent copy took the name between the lookup and the insert.
+                                  case SqlState.UniqueViolation(e) if e.detail.exists(_.contains("c_mask_name")) =>
+                                    InvalidRequest(DuplicateMaskNameMsg).asLeft
+                                  case SqlState.UniqueViolation(e) if e.detail.exists(_.contains("c_file_name")) =>
+                                    InvalidRequest(DuplicateFileNameMsg).asLeft
+                    } yield aid.map(CopiedAttachment(_, path.some))
+
     }
   }
+
+  private val CopyableTypes: Set[AttachmentType] =
+    Set(AttachmentType.CustomSED, AttachmentType.Finder, AttachmentType.MosMask)
 
   object Statements {
 
@@ -666,7 +731,8 @@ object AttachmentFileService {
             c_description     = ${text_nonempty.opt},
             c_checked         = false,
             c_file_size       = $int8,
-            c_remote_path     = $text_nonempty
+            c_remote_path     = $text_nonempty,
+            c_origin          = NULL
         WHERE c_program_id = $program_id AND c_attachment_id = $attachment_id
         RETURNING true
       """.query(bool)
@@ -677,6 +743,62 @@ object AttachmentFileService {
         FROM t_attachment
         WHERE c_attachment_id = $attachment_id
       """.query(program_id *: attachment_type *: text_nonempty *: text_nonempty).to[AttachmentInfo]
+
+    // type, file name, mask name, stored path, origin
+    val SelectCopySource: Query[Attachment.Id, (AttachmentType, NonEmptyString, Option[NonEmptyString], NonEmptyString, NonEmptyString)] =
+      sql"""
+        SELECT c_attachment_type, c_file_name, c_mask_name, c_remote_path, COALESCE(c_origin, c_remote_path)
+        FROM t_attachment
+        WHERE c_attachment_id = $attachment_id
+      """.query(attachment_type *: text_nonempty *: text_nonempty.opt *: text_nonempty *: text_nonempty)
+
+    val SelectCopyDestination: Query[(Program.Id, AttachmentType, Option[NonEmptyString], NonEmptyString), Attachment.Id] =
+      sql"""
+        SELECT c_attachment_id
+        FROM t_attachment
+        WHERE c_program_id      = $program_id
+          AND c_attachment_type = $attachment_type
+          AND CASE c_attachment_type
+                WHEN 'mos_mask' THEN c_mask_name = ${text_nonempty.opt}
+                ELSE COALESCE(c_origin, c_remote_path) = $text_nonempty
+              END
+        ORDER BY gid_index(c_attachment_id)
+        LIMIT 1
+      """.query(attachment_id)
+
+    val SelectFileNames: Query[Program.Id, String] =
+      sql"SELECT c_file_name FROM t_attachment WHERE c_program_id = $program_id".query(text)
+
+    // program, file name, stored path, origin, source
+    val CopyAttachment: Query[(Program.Id, NonEmptyString, NonEmptyString, Option[NonEmptyString], Attachment.Id), Attachment.Id] =
+      sql"""
+        INSERT INTO t_attachment (
+          c_program_id,
+          c_attachment_type,
+          c_file_name,
+          c_mask_name,
+          c_mask_definition,
+          c_description,
+          c_checked,
+          c_file_size,
+          c_remote_path,
+          c_origin
+        )
+        SELECT
+          $program_id,
+          c_attachment_type,
+          $text_nonempty,
+          c_mask_name,
+          c_mask_definition,
+          c_description,
+          c_checked,
+          c_file_size,
+          $text_nonempty,
+          ${text_nonempty.opt}
+        FROM t_attachment
+        WHERE c_attachment_id = $attachment_id
+        RETURNING c_attachment_id
+      """.query(attachment_id)
 
     def checkForDuplicateName(
       programId:    Program.Id,

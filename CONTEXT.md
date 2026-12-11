@@ -289,6 +289,16 @@ _Avoid_: band check, band gate.
 **Inherited Band**:
 The Science Band a calibration observation takes from the science observations it serves: the best band among matching observations for a per-program calibration, a copy of the parent's for a per-science one. Best-effort, which is why the Band Requirement still checks the calibration itself.
 
+### Clone and Copy
+
+**Clone**:
+A new observation, group or target made from an existing one in the same program.
+_Avoid_: copy, duplicate.
+
+**Copy**:
+A new observation made in a different program from an existing one, bringing its targets and attachments with it. The copy starts with no execution history.
+_Avoid_: clone, move, transfer.
+
 ### Sequences
 
 **Materialized Sequence**:
