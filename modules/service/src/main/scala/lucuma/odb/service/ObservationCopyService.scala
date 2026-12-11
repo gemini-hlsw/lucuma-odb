@@ -105,7 +105,7 @@ object ObservationCopyService:
                   case Some(oid) => OdbError.InvalidObservation(oid, notCopyableMsg(oid).some).asFailure
                   case None      =>
                     pids match
-                      case List(pid) if pid === input.programId => OdbError.InvalidArgument(SameProgramMsg.some).asFailure
+                      case List(pid) if pid === input.destinationProgramId => OdbError.InvalidArgument(SameProgramMsg.some).asFailure
                       case List(_)                              =>
                         val calibration = found.find(_.role.exists(_ =!= CalibrationRole.DaytimeCalibration))
                         // Only staff make daytime calibrations, so only staff copy them.
@@ -125,11 +125,11 @@ object ObservationCopyService:
         (input.groupId, input.afterObservationId) match
           case (Some(gid), _)    =>
             session.option(Statements.SelectGroup)(gid).map:
-              case Some((input.programId, false)) => Result((gid.some, none))
+              case Some((input.destinationProgramId, false)) => Result((gid.some, none))
               case _                              => OdbError.InvalidArgument(invalidGroupMsg(gid).some).asFailure
           case (None, Some(oid)) =>
             session.option(Statements.SelectAfter)(oid).map:
-              case Some((input.programId, gid, gix, system, parentGid, parentIndex)) =>
+              case Some((input.destinationProgramId, gid, gix, system, parentGid, parentIndex)) =>
                 // Nothing may be added to a system group: go after the group instead.
                 val (g, i) = if system.contains(true) then (parentGid, parentIndex.getOrElse(gix)) else (gid, gix)
                 Result((g, NonNegShort.unsafeFrom((i.value + 1).toShort).some))
@@ -220,7 +220,7 @@ object ObservationCopyService:
         tables:    Map[ObservingModeType, ModeTable],
         files:     Ref[F, List[NonEmptyString]]
       )(using Transaction[F]): F[Result[(Observation.Id, NonNegShort)]] =
-        val pid = input.programId
+        val pid = input.destinationProgramId
         Services.asSuperUser:
           (for
             gix   <- ResultT.liftF(session.unique(Statements.OpenHole)(pid, placement._1, placement._2))
@@ -260,9 +260,9 @@ object ObservationCopyService:
           val copies: ResultT[F, List[(Observation.Id, Observation.Id)]] =
             for
               srcs  <- ResultT(selectSources(input))
-              _     <- ResultT(checkDestination(input.programId))
+              _     <- ResultT(checkDestination(input.destinationProgramId))
               place <- ResultT(selectPlacement(input))
-              bands <- ResultT.liftF(Services.asSuperUser(allocationService.selectScienceBands(input.programId)))
+              bands <- ResultT.liftF(Services.asSuperUser(allocationService.selectScienceBands(input.destinationProgramId)))
               _     <- ResultT.liftF(session.execute(sql"set constraints all deferred".command))
               tabs  <- ResultT.liftF:
                          srcs.flatMap(_.mode).distinct
