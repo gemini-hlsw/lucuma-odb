@@ -1180,6 +1180,12 @@ input CopyObservationsInput {
   copies have no mask selected.
   """
   copyMosMasks: Boolean! = false
+
+  """
+  Which steps, if any, of each source's materialized sequences are copied.
+  Copied steps that use a MOS mask need `copyMosMasks`.
+  """
+  sequence: CloneSequenceMode! = NONE
 }
 
 """
