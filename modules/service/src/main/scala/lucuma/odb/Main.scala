@@ -34,6 +34,7 @@ import lucuma.odb.graphql.enums.Enums
 import lucuma.odb.logic.TimeEstimateCalculatorImplementation
 import lucuma.odb.sequence.util.CommitHash
 import lucuma.odb.service.EmailWebhookService
+import lucuma.odb.service.InstrumentSiteService
 import lucuma.odb.service.ItcService
 import lucuma.odb.service.S3FileService
 import lucuma.odb.service.TimeService
@@ -424,6 +425,17 @@ object FMain extends MainParams {
         s.unique(TimeService.Statements.TransactionTime).flatMap(TwilightService.refresh(s, _))
       .handleErrorWith(t => Logger[F].error(t)("Failed to update the twilight table."))
 
+  /**
+   * A startup action that brings the site of each instrument up to date.  A
+   * failure stops the service from starting: nothing else would correct a site
+   * left behind by an instrument that has moved.
+   */
+  def refreshInstrumentSites[F[_]: Async: Console: Network: Logger](config: Config.Database): F[Unit] =
+    singleSession(config)
+      .use: s =>
+        s.unique(TimeService.Statements.TransactionTime).flatMap(InstrumentSiteService.refresh(s, _))
+      .onError(t => Logger[F].error(t)("Failed to update the instrument sites."))
+
   def runStartupDiagnostics[F[_]: Async : Console : Network: Logger](
     config:          Config.Database,
     fatal:           Boolean,
@@ -452,6 +464,7 @@ object FMain extends MainParams {
       _  <- Applicative[Resource[F, *]].whenA(reset.isRequested)(Resource.eval(resetDatabase[F](c.database)))
       _  <- Applicative[Resource[F, *]].unlessA(skipMigration.isRequested)(Resource.eval(migrateDatabase[F](c.database)))
       _  <- Resource.eval(refreshTwilight[F](c.database))
+      _  <- Resource.eval(refreshInstrumentSites[F](c.database))
       _  <- Resource.eval(runStartupDiagnostics(c.database, true))
       given OtelServices[F] <- OdbTelemetry.otel(ServiceName, c)
       ap <- routesResource(c)
