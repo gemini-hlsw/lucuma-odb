@@ -20,7 +20,7 @@ flowchart TD
   F --> G[Copy the finder charts, if asked]
   G --> H[Copy the blind offset target]
   H --> I[Set workflow choice, guide star override,<br/>duration and science band]
-  I --> J[Copy the stored sequences, if asked,<br/>and point their steps at the destination's mask]
+  I --> J[Copy the stored sequences, if asked,<br/>with their steps on the destination's mask]
 ```
 
 ## Rules
@@ -81,7 +81,9 @@ flowchart TD
   mask selected, even if the destination has one of the same name.
 - A mask is never renamed. A mask of the same name in the destination is
   used. If only the file name is taken, the copy fails.
-- A Daytime Calibration keeps pointing at the same mask as the source.
+- A Daytime Calibration takes a mask only from its own program, and is not
+  valid without it. Its masks are copied with `copyMosMasks`. Without the
+  flag, a Daytime Calibration that uses a mask is refused.
 
 **Sequences**
 
@@ -89,10 +91,9 @@ flowchart TD
   its own), `ALL_STEPS` (every step, as pending) or `PENDING_STEPS` (only
   steps that have not started). A copied sequence keeps its customized mark.
 - Copied steps that use a MOS mask point at the destination's mask, never at
-  the source program's.
-- If copied steps use a mask and `copyMosMasks` is not set, the whole
-  operation is refused.
-- Steps of a Daytime Calibration keep the mask they had.
+  the source program's. This holds for a Daytime Calibration too.
+- If the source's stored steps use a mask and `copyMosMasks` is not set, the
+  whole operation is refused.
 
 ## When changing this code
 
@@ -104,5 +105,5 @@ flowchart TD
 - **Notifications come from database triggers**: `observationEdit` and
   `targetEdit` for the destination program, delivered at commit.
 - **Steps store their mask by attachment id** on the GMOS North, GMOS South
-  and Flamingos 2 step tables. The sequence clone copies that id as is, so the
-  service replaces it afterwards.
+  and Flamingos 2 step tables. The service copies the masks first and passes
+  `cloneSequence` a map from each source mask to its copy.
