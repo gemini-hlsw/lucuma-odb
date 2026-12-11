@@ -633,6 +633,19 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
       _   <- assertIO(pages(None, Nil), all)
     yield ()
 
+  test("paging with OFFSET_AFTER carries on into the following nights"):
+    val lastNight = date.plusDays(2)
+    def pages(after: Option[Timestamp], acc: List[Entry]): IO[List[Entry]] =
+      entries(lastNight = lastNight, limit = 2.some, offset = after.map(offsetAfter)).flatMap: es =>
+        if es.isEmpty then acc.pure[IO] else pages(es.lastOption.map(_.start), acc ++ es)
+    for
+      _   <- nightWithEverything
+      all <- entries(lastNight = lastNight)
+      _   <- assertIO(pages(None, Nil), all)
+    yield
+      // The night with visits, then two without.
+      assertEquals(all.map(_.kind).takeRight(3), List("END_OF_NIGHT", "NO_VISITS", "NO_VISITS"))
+
   test("OFFSET_AT and OFFSET_AFTER may not both be given"):
     reset *>
       expect(
