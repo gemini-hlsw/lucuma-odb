@@ -206,6 +206,30 @@ class attachments extends AttachmentsSuite:
     } yield ()
   }
 
+  test("a custom SED used by a target cannot be deleted until the target is deleted") {
+    def sedProfile(aid: Attachment.Id): String =
+      s"""
+        sourceProfile: {
+          point: {
+            bandNormalized: {
+              sed: { fluxDensitiesAttachment: "$aid" }
+              brightnesses: []
+            }
+          }
+        }
+      """
+    for {
+      pid <- createProgramAs(pi)
+      aid <- insertAttachment(pi, pid, customSedDAT).toAttachmentId
+      tid <- createTargetAs(pi, pid, sourceProfile = sedProfile(aid))
+      _   <- deleteAttachment(pi, aid).withExpectation(Status.Conflict, AttachmentFileService.AttachmentInUseMsg)
+      _   <- assertAttachmentsGql(pi, pid, (aid, customSedDAT))
+      _   <- deleteTargetAs(pi, tid)
+      _   <- deleteAttachment(pi, aid).expectOk
+      _   <- assertAttachmentsGql(pi, pid)
+    } yield ()
+  }
+
   test("can download via presigned url") {
     for {
       pid    <- createProgramAs(pi)
@@ -941,7 +965,7 @@ class attachments extends AttachmentsSuite:
                                    (aid, newTa)
               )
     } yield ()
-  
+
   test("staff can update checked for all attachments in a program"):
     for {
       pid  <- createProgramAs(pi)
@@ -973,7 +997,7 @@ class attachments extends AttachmentsSuite:
                                      (aid2, newTa2)
                 )
     } yield ()
-  
+
   test("bulk update attachments metadata: by ids"):
     for {
       pid   <- createProgramAs(pi)
@@ -1009,7 +1033,7 @@ class attachments extends AttachmentsSuite:
                                     (aid3, newTa3)
                )
     } yield ()
-  
+
   test("update attachments metadata: by decription"):
     for {
       pid   <- createProgramAs(pi)
@@ -1025,7 +1049,7 @@ class attachments extends AttachmentsSuite:
                                     (aid3, newTa3)
                )
     } yield ()
-  
+
   test("update attachments metadata: by null decription"):
     for {
       pid   <- createProgramAs(pi)
@@ -1039,7 +1063,7 @@ class attachments extends AttachmentsSuite:
                                     (aid1, newTa1)
                )
     } yield ()
-  
+
   test("update attachments metadata: by attachment type"):
     for {
       pid   <- createProgramAs(pi)
@@ -1162,4 +1186,3 @@ class attachments extends AttachmentsSuite:
                                   List("Unknown field(s) 'maskName' for input object value of type AttachmentPropertiesInput in field 'updateAttachments' of type 'Mutation'").asLeft
              )
     } yield ()
-
