@@ -73,6 +73,9 @@ class attachmentRoutes extends AttachmentRoutesSuite {
 
     def copyAttachmentInto(attachmentId: Attachment.Id, programId: Program.Id)(using Transaction[IO], ServiceAccess): IO[Either[AttachmentException, CopiedAttachment]] =
       AttachmentException.FileNotFound.asLeft.pure
+
+    def removeFiles(paths: List[NonEmptyString])(using ServiceAccess): IO[Unit] =
+      IO.unit
   }
 
   private val routes: HttpApp[IO] = AttachmentRoutes(service, ssoClient, 1).orNotFound
