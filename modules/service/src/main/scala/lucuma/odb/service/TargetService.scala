@@ -297,7 +297,9 @@ object TargetService {
                     OdbError.InvalidTarget(targetId, Some(s"The custom SED of target $targetId cannot be copied: $e")).asFailureF
                   case Right(copied)                          =>
                     val profileʹ = sed.downField("fluxDensitiesAttachment").set(copied.id.asJson).top.getOrElse(profile)
-                    findOrClone(profileʹ).map(t => Result(CopiedTarget(t, copied.newFile)))
+                    findOrClone(profileʹ)
+                      .onError { case _ => attachmentFileService.removeFiles(copied.newFile.toList) }
+                      .map(t => Result(CopiedTarget(t, copied.newFile)))
 
       override def deleteOrphanCalibrationTargets(pid: Program.Id)(using Transaction[F], ServiceAccess): F[Result[Unit]] = {
         val s = Statements.deleteOrphanCalibrationTargets(pid)

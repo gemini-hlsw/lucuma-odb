@@ -33,6 +33,7 @@ import skunk.*
 import skunk.circe.codec.all.*
 import skunk.codec.all.*
 import skunk.syntax.all.*
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException
 
 import java.util.UUID
 
@@ -84,6 +85,9 @@ trait AttachmentFileService[F[_]] {
   def copyAttachmentInto(attachmentId: Attachment.Id, programId: Program.Id)(using
     Transaction[F], ServiceAccess
   ): F[Either[AttachmentException, CopiedAttachment]]
+
+  /** Removes stored files that copies made and no attachment will use.  Failures are ignored. */
+  def removeFiles(paths: List[NonEmptyString])(using ServiceAccess): F[Unit]
 }
 
 object AttachmentFileService {
@@ -669,23 +673,33 @@ object AttachmentFileService {
                   if isMask && taken(fileName.value) then InvalidRequest(DuplicateFileNameMsg).asLeft.pure
                   else
                     val name = freeFileName(fileName, taken)
+                    val insert: NonEmptyString => F[Either[AttachmentException, Attachment.Id]] = path =>
+                      session.unique(Statements.CopyAttachment)(programId, name, path, Option.unless(isMask)(origin), attachmentId)
+                        .onError { case _ => removeFiles(List(path)) }
+                        .map(_.asRight[AttachmentException])
+                        .recover:
+                          // A concurrent copy took the name between the lookup and the insert.
+                          case SqlState.UniqueViolation(e) if e.detail.exists(_.contains("c_mask_name")) =>
+                            InvalidRequest(DuplicateMaskNameMsg).asLeft
+                          case SqlState.UniqueViolation(e) if e.detail.exists(_.contains("c_file_name")) =>
+                            InvalidRequest(DuplicateFileNameMsg).asLeft
                     for {
                       uuid <- UUIDGen[F].randomUUID
                       path  = Services.asSuperUser(filePath(programId, uuid, name))
-                      _    <- Services.asSuperUser(s3FileSvc.copy(remotePath, path))
-                      aid  <- session.unique(Statements.CopyAttachment)(programId, name, path, Option.unless(isMask)(origin), attachmentId)
-                                .onError { case _ => Services.asSuperUser(s3FileSvc.delete(path)).attempt.void }
-                                .map(_.asRight[AttachmentException])
-                                .recover:
-                                  // A concurrent copy took the name between the lookup and the insert.
-                                  case SqlState.UniqueViolation(e) if e.detail.exists(_.contains("c_mask_name")) =>
-                                    InvalidRequest(DuplicateMaskNameMsg).asLeft
-                                  case SqlState.UniqueViolation(e) if e.detail.exists(_.contains("c_file_name")) =>
-                                    InvalidRequest(DuplicateFileNameMsg).asLeft
+                      // The row is there but its stored file is not.
+                      had  <- Services.asSuperUser(s3FileSvc.copy(remotePath, path)).as(true).recover:
+                                case e if isNoSuchKey(e) => false
+                      aid  <- if had then insert(path) else FileNotFound.asLeft[Attachment.Id].pure
                     } yield aid.map(CopiedAttachment(_, path.some))
+
+      def removeFiles(paths: List[NonEmptyString])(using ServiceAccess): F[Unit] =
+        paths.traverse_(p => Services.asSuperUser(s3FileSvc.delete(p)).attempt.void)
 
     }
   }
+
+  private def isNoSuchKey(e: Throwable): Boolean =
+    e.isInstanceOf[NoSuchKeyException] || Option(e.getCause).exists(_.isInstanceOf[NoSuchKeyException])
 
   private val CopyableTypes: Set[AttachmentType] =
     Set(AttachmentType.CustomSED, AttachmentType.Finder, AttachmentType.MosMask)
