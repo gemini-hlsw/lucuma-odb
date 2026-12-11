@@ -1156,7 +1156,7 @@ input CopyObservationsInput {
   """
   The destination program, which must differ from the observations' program.
   """
-  programId: ProgramId!
+  destinationProgramId: ProgramId!
 
   """
   The group to place the copies in.  When neither this nor `afterObservationId`

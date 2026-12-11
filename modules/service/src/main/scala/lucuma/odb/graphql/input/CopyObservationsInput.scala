@@ -13,12 +13,12 @@ import lucuma.core.model.Program
 import lucuma.odb.graphql.binding.*
 
 final case class CopyObservationsInput(
-  observationIds:     List[Observation.Id],
-  programId:          Program.Id,
-  groupId:            Option[Group.Id],
-  afterObservationId: Option[Observation.Id],
-  copyFinderCharts:   Boolean,
-  copyMosMasks:       Boolean
+  observationIds:       List[Observation.Id],
+  destinationProgramId: Program.Id,
+  groupId:              Option[Group.Id],
+  afterObservationId:   Option[Observation.Id],
+  copyFinderCharts:     Boolean,
+  copyMosMasks:         Boolean
 )
 
 object CopyObservationsInput:
@@ -27,7 +27,7 @@ object CopyObservationsInput:
     ObjectFieldsBinding.rmap:
       case List(
         ObservationIdBinding.List("observationIds", rObservationIds),
-        ProgramIdBinding("programId", rProgramId),
+        ProgramIdBinding("destinationProgramId", rProgramId),
         GroupIdBinding.Option("groupId", rGroupId),
         ObservationIdBinding.Option("afterObservationId", rAfter),
         BooleanBinding.Option("copyFinderCharts", rFinderCharts),
