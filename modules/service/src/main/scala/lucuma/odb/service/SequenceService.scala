@@ -1609,6 +1609,7 @@ object SequenceService:
         masks:         Map[Attachment.Id, Attachment.Id]
       )(using Transaction[F]): F[Result[Unit]] =
 
+        // Swaps a mask for the one it maps to.  A mask not in `masks` is kept.
         val remap: MaskDefinition => MaskDefinition =
           case Defined(aid) => Defined(masks.getOrElse(aid, aid))
           case other        => other
