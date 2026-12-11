@@ -126,6 +126,7 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
       SetProgramReference,
       SetProgramResourceLimit,
       SetProposalStatus,
+      SetSemesterParameters,
       SetTacFeedback,
       DeleteTacFeedback,
       UnlinkUser,
@@ -905,6 +906,13 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
         requirePiAccess:
           proposalService.setProposalStatus(input, commitHash, itcClient, timeEstimateCalculator).nestMap: pid =>
             Unique(Filter(Predicates.setProposalStatusResult.programId.eql(pid), child))
+
+  private lazy val SetSemesterParameters: MutationField =
+    MutationField("setSemesterParameters", SetSemesterParametersInput.Binding): (input, child) =>
+      services.useTransactionally:
+        requireStaffAccess:
+          semesterParametersService.setParameters(input).nestMap: semester =>
+            Unique(Filter(Predicates.setSemesterParametersResult.semester.eql(semester), child))
 
   private lazy val UpdateAsterisms: MutationField =
     MutationField("updateAsterisms", UpdateAsterismsInput.binding(Path.from(ObservationType))) { (input, child) =>
