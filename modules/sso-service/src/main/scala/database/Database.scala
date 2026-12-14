@@ -225,7 +225,7 @@ object Database extends Codecs {
 
       def deleteSessionToken(token: SessionToken): F[Boolean] =
         T.span("deleteSessionToken").surround:
-          s.prepareR(sql"DELETE FROM lucuma_session WHERE refresh_token = $session_token".command)
+          s.prepareR(sql"DELETE FROM lucuma_session WHERE refresh_token_hash = hash_refresh_token($session_token)".command)
             .use(_.execute(token))
             .map:
               case Delete(n) => n > 0
@@ -426,9 +426,7 @@ object Database extends Codecs {
   private val UpdateProfile: Query[(OrcidAccess, OrcidPerson), (User.Id, Boolean)] =
     sql"""
       UPDATE lucuma_user
-      SET orcid_access_token     = $uuid,
-       -- orcid_token_expiration -- TODO
-          orcid_given_name       = ${varchar.opt},
+      SET orcid_given_name       = ${varchar.opt},
           orcid_credit_name      = ${varchar.opt},
           orcid_family_name      = ${varchar.opt},
           orcid_email            = ${varchar.opt}
@@ -438,7 +436,6 @@ object Database extends Codecs {
       .query(user_id *: bool)
       .contramap[(OrcidAccess, OrcidPerson)] {
         case (access, person) =>
-          access.accessToken               *: // TODO: expiration
           person.name.givenName            *:
           person.name.creditName           *:
           person.name.familyName           *:
@@ -451,8 +448,6 @@ object Database extends Codecs {
       UPDATE lucuma_user
       SET user_type              = 'standard',
           orcid_id               = $orcid_id,
-          orcid_access_token     = $uuid,
-       -- orcid_token_expiration -- TODO
           orcid_given_name       = ${varchar.opt},
           orcid_credit_name      = ${varchar.opt},
           orcid_family_name      = ${varchar.opt},
@@ -465,7 +460,6 @@ object Database extends Codecs {
       .contramap[(User.Id, OrcidAccess, OrcidPerson)] {
         case (id, access, person) =>
           access.orcidId                   *:
-          access.accessToken               *: // TODO: expiration
           person.name.givenName            *:
           person.name.creditName           *:
           person.name.familyName           *:
@@ -478,8 +472,6 @@ object Database extends Codecs {
       INSERT INTO lucuma_user (
         user_type,
         orcid_id,
-        orcid_access_token,
-     -- orcid_token_expiration, -- TODO
         orcid_given_name,
         orcid_credit_name,
         orcid_family_name,
@@ -488,7 +480,6 @@ object Database extends Codecs {
       VALUES (
         'standard',
         $orcid_id,
-        $uuid,
         ${varchar.opt},
         ${varchar.opt},
         ${varchar.opt},
@@ -500,7 +491,6 @@ object Database extends Codecs {
       .contramap[(OrcidAccess, OrcidPerson)] {
         case (access, person) =>
           access.orcidId                   *:
-          access.accessToken               *: // TODO: expiration
           person.name.givenName            *:
           person.name.creditName           *:
           person.name.familyName           *:
@@ -528,8 +518,8 @@ object Database extends Codecs {
       FROM lucuma_session s
       JOIN lucuma_user    u on u.user_id = s.user_id
       JOIN lucuma_role    r on r.user_id = s.user_id
-      WHERE s.refresh_token = $session_token
-      AND   s.user_type     = 'standard'
+      WHERE s.refresh_token_hash = hash_refresh_token($session_token)
+      AND   s.user_type = 'standard'
       AND   u.user_enabled
     """.query(
         role_id *:
@@ -627,20 +617,29 @@ object Database extends Codecs {
   /** Create a session token for a guest user. */
   private val InsertGuestUserSessionToken: Query[User.Id, SessionToken] =
     sql"""
-      INSERT INTO lucuma_session (user_id, user_type, role_id)
-      VALUES ($user_id, 'guest', null)
-      RETURNING refresh_token
+      WITH t AS (SELECT gen_random_uuid() AS token),
+           i AS (
+             INSERT INTO lucuma_session (refresh_token_hash, user_id, user_type, role_id)
+             SELECT hash_refresh_token(t.token), $user_id, 'guest', null
+             FROM t
+             RETURNING 1
+           )
+      SELECT token FROM t, i
       """.query(session_token)
 
   /** Create a session token for a standard user [role]. */
   private val InsertStandardUserSessionToken: Query[StandardRole.Id, SessionToken] =
     sql"""
-      INSERT INTO lucuma_session (user_id, user_type, role_id)
-      SELECT user_id, user_type, role_id
-      FROM lucuma_role
-      WHERE role_id = $role_id
-      AND user_type = 'standard' -- sanity check
-      RETURNING refresh_token
+      WITH t AS (SELECT gen_random_uuid() AS token),
+           i AS (
+             INSERT INTO lucuma_session (refresh_token_hash, user_id, user_type, role_id)
+             SELECT hash_refresh_token(t.token), user_id, user_type, role_id
+             FROM lucuma_role, t
+             WHERE role_id = $role_id
+             AND user_type = 'standard' -- sanity check
+             RETURNING 1
+           )
+      SELECT token FROM t, i
       """.query(session_token)
 
   private val SelectGuestUserForSessionToken: Query[SessionToken, GuestUser] =
@@ -648,8 +647,8 @@ object Database extends Codecs {
       SELECT s.user_id
       FROM lucuma_session s
       JOIN lucuma_user    u on u.user_id = s.user_id
-      WHERE s.user_type     = 'guest'
-      AND   s.refresh_token = $session_token
+      WHERE s.user_type = 'guest'
+      AND   s.refresh_token_hash = hash_refresh_token($session_token)
       AND   u.user_enabled
     """.query(user_id).map(GuestUser(_))
 

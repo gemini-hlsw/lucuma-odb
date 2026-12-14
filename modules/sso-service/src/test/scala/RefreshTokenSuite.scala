@@ -6,6 +6,11 @@ package lucuma.sso.service
 import cats.effect.*
 import org.http4s.*
 import org.http4s.headers.Cookie
+import skunk.codec.all.*
+import skunk.implicits.*
+
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 class RefreshTokenSuite extends SsoSuite with Fixture {
 
@@ -22,6 +27,18 @@ class RefreshTokenSuite extends SsoSuite with Fixture {
       sso.run(Request(Method.POST, SsoRoot / "api" / "v1" / "auth-as-guest"))
         .use(CookieReader[IO].getSessionToken(_))
         .map(tok => assertEquals(tok.value.version, 4))
+    }
+
+  test("SSO stores only the SHA-384 hash of the session token."):
+    val pool = FMain.databasePoolResource[IO](SsoSimulator.config.database)
+    val q    = sql"SELECT refresh_token_hash FROM lucuma_session".query(bytea)
+    SsoSimulator[IO].use { case (_, _, sso, _, _) =>
+      for {
+        tok    <- sso.run(Request(Method.POST, SsoRoot / "api" / "v1" / "auth-as-guest")).use(CookieReader[IO].getSessionToken(_))
+        stored <- pool.use(_.use(_.execute(q)))
+      } yield
+        val hash = MessageDigest.getInstance("SHA-384").digest(tok.value.toString.getBytes(StandardCharsets.UTF_8)).toList
+        assert(stored.map(_.toList).contains(hash))
     }
 
   test("SomeSite should be Strict (simulator is pretending it's using https)") {
