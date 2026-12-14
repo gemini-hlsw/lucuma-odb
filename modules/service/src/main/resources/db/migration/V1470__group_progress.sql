@@ -34,3 +34,18 @@ CREATE OR REPLACE VIEW v_group_standing AS
 -- Calculate every existing tree, to store its progress.
 INSERT INTO t_group_standing_mark (c_root_group_id)
   SELECT c_group_id FROM t_group WHERE c_parent_id IS NULL AND c_existence = 'present';
+
+-- An observation's completion time, for its group's progress, is the latest
+-- end of its visits, and every execution event moves its visit's end
+-- (update_visit_times).  Events after the completion, which the obscalc
+-- trigger (V1409) doesn't see, since the execution state stays the same,
+-- move it later, and with it the group's next window.  So once obscalc has
+-- stored the observation as completed, a change to a visit's end marks the
+-- tree, as a dataset change does then.  (Before that, the completion itself
+-- marks the tree, and the refresh reads the end as it is.)  Events while
+-- the observation executes mark nothing.
+CREATE TRIGGER group_standing_visit_end_mark_trigger
+  AFTER UPDATE OF c_end ON t_visit
+  FOR EACH ROW
+  WHEN (OLD.c_end IS DISTINCT FROM NEW.c_end)
+  EXECUTE FUNCTION group_standing_dataset_mark();

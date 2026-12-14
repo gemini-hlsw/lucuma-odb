@@ -182,21 +182,11 @@ object GroupProgressEvaluator:
 
   /**
    * Evaluates every group in each of the trees, which should hold no deleted
-   * elements.  An observation missing from `facts` is taken as not started.
-   * `waivers` are each group's waivers; revoked ones are ignored.
+   * elements: its progress, and when it may change (`Evaluation`).  An
+   * observation missing from `facts` is taken as not started.  `waivers` are
+   * each group's waivers; revoked ones are ignored.
    */
   def evaluate(
-    trees:   List[GroupTree.Branch],
-    facts:   Map[Observation.Id, ObservationFacts],
-    waivers: Map[Group.Id, List[GroupConstraintWaiver]],
-    now:     Timestamp
-  ): Map[Group.Id, GroupProgress] =
-    evaluateWithDeadlines(trees, facts, waivers, now).view.mapValues(_.progress).toMap
-
-  /**
-   * As `evaluate`, with the time from which each progress may change.
-   */
-  def evaluateWithDeadlines(
     trees:   List[GroupTree.Branch],
     facts:   Map[Observation.Id, ObservationFacts],
     waivers: Map[Group.Id, List[GroupConstraintWaiver]],

@@ -12,6 +12,7 @@ import io.circe.Json
 import io.circe.literal.*
 import lucuma.core.enums.DatasetQaState
 import lucuma.core.enums.ObservationWorkflowState
+import lucuma.core.enums.SequenceCommand
 import lucuma.core.enums.SlewStage
 import lucuma.core.enums.StepStage
 import lucuma.core.enums.VisitorObservingModeType
@@ -487,6 +488,56 @@ class groupStanding extends GroupTestSupport:
     yield
       assertEquals(b, standingJson("READY", "COMPLETE", Some(g)))
       assertEquals(a, standingJson("PENDING", "COMPLETE", Some(g)))
+
+  // The stored progress's calculation state, and the start of its allowed window.
+  def allowedStart(gid: Group.Id): IO[(String, Option[Timestamp])] =
+    query(pi, s"""query { group(groupId: "$gid") { progress { calculationState value { nextWindow { allowed { start } } } } } }""")
+      .map: js =>
+        val c = js.hcursor.downFields("group", "progress")
+        (
+          c.downField("calculationState").require[String],
+          c.downFields("value", "nextWindow", "allowed", "start").as[Option[Timestamp]].toOption.flatten
+        )
+
+  test("an execution event after its observation completed marks the tree, and moves the next window with the completion"):
+    val minI = 1.hrTimeSpan
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2), minI = Some(minI), strict = true)
+      v  <- recordVisitAs(serviceUser, o1)
+      ss <- scienceStepIds(serviceUser, o1)
+      _  <- ss.traverse_(sid => addEndStepEvent(sid, v))
+      _  <- runObscalcUpdate(p, o1)
+      _  <- refresh
+      t0 <- completionTime(o1)
+      b  <- allowedStart(g)
+      _  <- addSequenceEventAs(serviceUser, v, SequenceCommand.Stop)
+      m  <- allowedStart(g)
+      _  <- refresh
+      t1 <- completionTime(o1)
+      a  <- allowedStart(g)
+    yield
+      assert(t1 > t0, "the event moves the completion")
+      assertEquals(b, ("READY", Some(t0 +| minI)))
+      assertEquals(m, ("PENDING", Some(t0 +| minI)))
+      assertEquals(a, ("READY", Some(t1 +| minI)))
+
+  test("an execution event while its observation executes leaves the tree ready"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2), minI = Some(1.hrTimeSpan), strict = true)
+      v  <- recordVisitAs(serviceUser, o1)
+      ss <- scienceStepIds(serviceUser, o1)
+      _  <- addStepEventAs(serviceUser, ss.head, v, StepStage.StartStep)
+      _  <- runObscalcUpdate(p, o1)
+      _  <- refresh
+      _  <- addStepEventAs(serviceUser, ss.head, v, StepStage.EndStep)
+      js <- allowedStart(g)
+    yield assertEquals(js._1, "READY")
 
   test("writing observation or group columns without changing them leaves the tree ready"):
     for

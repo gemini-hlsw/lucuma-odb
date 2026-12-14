@@ -132,7 +132,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
       case u @ GroupProgress.Unschedulable(c, r, _, _, _) => Progress.Unschedulable(c, r, u.codes.toSortedSet.toSet)
 
   def evalFull(n: Node, now: Timestamp = t0, waivers: List[GroupConstraintWaiver] = Nil): Map[Group.Id, GroupProgress] =
-    GroupProgressEvaluator.evaluate(List(n.branch), n.facts, waivers.groupBy(_.groupId), now)
+    GroupProgressEvaluator.evaluate(List(n.branch), n.facts, waivers.groupBy(_.groupId), now).view.mapValues(_.progress).toMap
 
   def evalAll(n: Node, now: Timestamp = t0): Map[Group.Id, Progress] =
     evalFull(n, now).view.mapValues(summary).toMap
@@ -1225,7 +1225,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("an observation without facts is not started"):
     val g = branch(1, List(done(1, t0), leaf(2)))
     assertEquals(
-      summary(GroupProgressEvaluator.evaluate(List(g.branch), g.facts - oid(2), Map.empty, t0)(gid(1))),
+      summary(GroupProgressEvaluator.evaluate(List(g.branch), g.facts - oid(2), Map.empty, t0)(gid(1)).progress),
       ongoing(1, 2)
     )
 
@@ -1405,7 +1405,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   def reevaluateAt(n: Node, now: Timestamp = t0): Option[Timestamp] =
     GroupProgressEvaluator
-      .evaluateWithDeadlines(List(n.branch), n.facts, Map.empty, now)(n.branch.groupId)
+      .evaluate(List(n.branch), n.facts, Map.empty, now)(n.branch.groupId)
       .reevaluateAt
 
   def nightEndAt(t: Timestamp, site: Site = Site.GN): Timestamp =
@@ -1447,6 +1447,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   test("re-evaluation: a subgroup's deadline is its own"):
     val g = branch(1, List(branch(2, List(done(1, t0), leaf(2)), maxI = Some(hours(2))), leaf(3)))
-    val r = GroupProgressEvaluator.evaluateWithDeadlines(List(g.branch), g.facts, Map.empty, t0 +| hours(1))
+    val r = GroupProgressEvaluator.evaluate(List(g.branch), g.facts, Map.empty, t0 +| hours(1))
     assertEquals(r(gid(2)).reevaluateAt, Some(t0 +| hours(2)))
     assertEquals(r(gid(1)).reevaluateAt, None)
