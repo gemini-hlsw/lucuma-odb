@@ -557,3 +557,27 @@ class tooTriggerWorkflow extends ExecutionTestSupportForGmos with TooTriggerSetu
       _        <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ongoing)
       ts       <- triggers(oid)
     yield assertEquals(ts, List((Accepted, None)))
+
+  // Restoring it doesn't ask again: that is left to the PI.
+  test("deleting a triggered observation withdraws the trigger, and restoring it doesn't request another"):
+    for
+      (pid, oid, _) <- createTooObservationAs(pi, staff)
+      _             <- setWorkflowState(oid, ObservationWorkflowState.Ready)
+      _             <- deleteObservation(pi, oid)
+      deleted       <- triggers(oid)
+      _             <- restoreObservation(pi, oid)
+      restored      <- triggers(oid)
+      s             <- getWorkflowState(pid, oid)
+    yield
+      assertEquals(deleted, List((Withdrawn, None)))
+      assertEquals(restored, List((Withdrawn, None)))
+      assertEquals(s, ObservationWorkflowState.Defined)
+
+  test("deleting and restoring a Ready observation that isn't a ToO leaves it Ready"):
+    for
+      (pid, oid) <- createTriggerableObservationAs(pi, staff)
+      _          <- setWorkflowState(oid, ObservationWorkflowState.Ready)
+      _          <- deleteObservation(pi, oid)
+      _          <- restoreObservation(pi, oid)
+      s          <- getWorkflowState(pid, oid)
+    yield assertEquals(s, ObservationWorkflowState.Ready)

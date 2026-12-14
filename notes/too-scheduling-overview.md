@@ -337,7 +337,7 @@ came with its own scheduling windows keeps them. See [§7](#7-scheduling-windows
 stateDiagram-v2
     [*] --> Requested: observation is Ready
     Requested --> Accepted: execution begins
-    Requested --> Withdrawn: PI clears Ready, or the ceiling drops beneath it
+    Requested --> Withdrawn: PI clears Ready, the ceiling drops beneath it, or the observation is deleted
     Requested --> Declined: observer says no, with a reason
     Requested --> Superseded: activation changes, replaced by a new request
 ```
@@ -350,6 +350,9 @@ move the observation to `Ongoing` by hand. A trigger cannot be withdrawn out fro
 running observation, since the workflow forbids backing out of `Ongoing`. The exception is
 that staff may move a visitor observation back to `Ready`, which requests a new trigger and
 leaves the old one `Accepted`.
+
+Deleting an observation withdraws its outstanding trigger. Restoring it does not trigger it
+again: the PI has to set it `Ready`.
 
 `Declined`, `Withdrawn` and `Superseded` are, for the purpose of triggering again,
 equivalent to never having been triggered: setting the observation `Ready` once more

@@ -19416,7 +19416,8 @@ enum TooTriggerStatus {
 
   """
   A WITHDRAWN ToO is one that has been rescinded before it was acted upon,
-  typically by the PI marking the observation DEFINED.
+  typically by the PI marking the observation DEFINED.  Deleting the observation also
+  withdraws it.
   """
   WITHDRAWN
 
