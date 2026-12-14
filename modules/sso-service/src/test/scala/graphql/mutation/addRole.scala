@@ -36,7 +36,8 @@ class addRole extends GraphQLSuite with SsoSuite with Fixture:
                         {
                           "errors" : [
                             {
-                              "message" : ${s"User $alice is not authorized to perform this action."}
+                              "message" : ${s"User $alice is not authorized to perform this action."},
+                              "locations" : [ { "line" : 3, "column" : 27 } ]
                             }
                           ]                  
                         }

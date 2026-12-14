@@ -806,7 +806,8 @@ class exactConstraintsSuite extends GraphQLSuite:
         {
           "errors": [
             {
-              "message" : "Exactly one key must be specified for oneOf input object ImageQualityInput in field 'spectroscopy' of type 'Query', but found 'preset', 'arcsec'"
+              "message" : "Exactly one key must be specified for oneOf input object ImageQualityInput in field 'spectroscopy' of type 'Query', but found 'preset', 'arcsec'",
+              "locations" : [ { "line" : 3, "column" : 11 } ]
             }
           ]
         }
@@ -878,7 +879,8 @@ class exactConstraintsSuite extends GraphQLSuite:
         {
           "errors": [
             {
-              "message" : "Exactly one key must be specified for oneOf input object CloudExtinctionInput in field 'spectroscopy' of type 'Query', but found 'preset', 'extinction'"
+              "message" : "Exactly one key must be specified for oneOf input object CloudExtinctionInput in field 'spectroscopy' of type 'Query', but found 'preset', 'extinction'",
+              "locations" : [ { "line" : 3, "column" : 11 } ]
             }
           ]
         }
@@ -1091,7 +1093,8 @@ class exactConstraintsSuite extends GraphQLSuite:
         {
           "errors": [
             {
-              "message" : "Exactly one key must be specified for oneOf input object ImageQualityInput in field 'spectroscopy' of type 'Query'"
+              "message" : "Exactly one key must be specified for oneOf input object ImageQualityInput in field 'spectroscopy' of type 'Query'",
+              "locations" : [ { "line" : 3, "column" : 11 } ]
             }
           ]
         }
@@ -1160,7 +1163,8 @@ class exactConstraintsSuite extends GraphQLSuite:
         {
           "errors": [
             {
-              "message" : "Exactly one key must be specified for oneOf input object CloudExtinctionInput in field 'spectroscopy' of type 'Query'"
+              "message" : "Exactly one key must be specified for oneOf input object CloudExtinctionInput in field 'spectroscopy' of type 'Query'",
+              "locations" : [ { "line" : 3, "column" : 11 } ]
             }
           ]
         }
