@@ -82,6 +82,8 @@ trait BaseMapping[F[_]]
   lazy val CloneObservationResultType              = schema.ref("CloneObservationResult")
   lazy val CloneTargetResultType                   = schema.ref("CloneTargetResult")
   lazy val CloudExtinctionPresetType               = schema.ref("CloudExtinctionPreset")
+  lazy val CopiedObservationType                   = schema.ref("CopiedObservation")
+  lazy val CopyObservationsResultType              = schema.ref("CopyObservationsResult")
   lazy val CommissioningProgramReferenceType       = schema.ref("CommissioningProgramReference")
   lazy val ConditionsEntryType                     = schema.ref("ConditionsEntry")
   lazy val ConditionsMeasurementType               = schema.ref("ConditionsMeasurement")
