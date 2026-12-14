@@ -170,6 +170,7 @@ object OdbMapping {
           with TooTriggerMapping[F]
           with TooTriggerEditMapping[F]
           with TooInterruptLimitMapping[F]
+          with TooInterruptUsageMapping[F]
           with TooTriggerResultMappings[F]
           with TooTriggerSelectResultMapping[F]
           with TooTriggerChronicleEntryMapping[F]
@@ -735,6 +736,7 @@ object OdbMapping {
                 TelescopeConfigMappings,
                 TimeSpanMappings,
                 TooInterruptLimitMappings,
+                TooInterruptUsageMappings,
                 UnchargedTimeMappings,
                 UserProfileMappings,
                 WavelengthMappings

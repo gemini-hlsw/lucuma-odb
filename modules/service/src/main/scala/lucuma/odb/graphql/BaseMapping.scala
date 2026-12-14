@@ -546,6 +546,7 @@ trait BaseMapping[F[_]]
   lazy val TooTriggerChronicleEntryType            = schema.ref("TooTriggerChronicleEntry")
   lazy val TooTriggerEditType                      = schema.ref("TooTriggerEdit")
   lazy val TooInterruptLimitType                   = schema.ref("TooInterruptLimit")
+  lazy val TooInterruptUsageType                   = schema.ref("TooInterruptUsage")
   lazy val TooTriggerIdType                        = schema.ref("TooTriggerId")
   lazy val TooTriggerSelectResultType              = schema.ref("TooTriggerSelectResult")
   lazy val TooTriggerStatusType                    = schema.ref("TooTriggerStatus")

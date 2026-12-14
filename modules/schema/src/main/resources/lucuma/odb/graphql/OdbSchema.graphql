@@ -10278,8 +10278,14 @@ type Execution {
   """
   originalEstimate: ObservationTimeEstimate
 
-  "Time accounting calculation for this observation."
-  timeCharge: CategorizedTime!
+  """
+  Time charged for this observation: the final charges of its visits, and the
+  overhead if it interrupted ongoing work.
+  """
+  charge: ObservationTimeCharge!
+
+  "Final charges of the observation's visits, without any overhead for interrupting."
+  timeCharge: CategorizedTime! @deprecated(reason: "Use `charge.total`, which includes the overhead for interrupting, or `charge.execution`.")
 
   "When execution events were recorded for this observation, and when it completed."
   timestamps: ExecutionTimestamps!
@@ -20309,9 +20315,16 @@ type Program {
   timeEstimateBanded: [CalculatedBandedTime!]!
 
   """
-  Program-wide time charge, summing all corrected observation time charges.
+  Time charged to the program: the final charges of its visits, and the overhead
+  for interrupting ongoing work.
   """
-  timeCharge: [BandedTime!]!
+  charge: ProgramTimeCharge!
+
+  """
+  Final charges of the program's visits by science band, without the overhead for
+  interrupting.
+  """
+  timeCharge: [BandedTime!]! @deprecated(reason: "Use `charge.total`, which includes the overhead for interrupting, or `charge.execution`.")
 
   """
   All user invitations associated with this program.
@@ -20390,6 +20403,12 @@ type Program {
   tooInterruptLimit: TooInterruptLimit!
 
   """
+  How much of `tooInterruptLimit` the program has used at each site.  See `charge` for
+  what it cost.
+  """
+  tooInterruptUsage: TooInterruptUsage!
+
+  """
   The most restrictive scheduling mode among the program's observations, or
   `UNCONSTRAINED` if it has none.  A summary of what the observations ask for.
   """
@@ -20444,6 +20463,91 @@ type SiteTooInterruptLimit {
   may do so on any program, through `ProgramPropertiesInput.tooInterruptLimit`.
   """
   explicitLimit: NonNegInt
+}
+
+"""
+How often a program has interrupted ongoing work at each site.  See
+`Program.charge` for what it cost.
+"""
+type TooInterruptUsage {
+  "Gemini North"
+  gn: SiteTooInterruptUsage!
+
+  "Gemini South"
+  gs: SiteTooInterruptUsage!
+}
+
+"""
+How often a program has interrupted ongoing work at one site.
+
+Each trigger of an interrupting Target of Opportunity is one interrupt, and follows the
+trigger's status.  It is pending while REQUESTED.  Once ACCEPTED it is charged if one of
+its visits is, and until then it stays pending unless the observation is complete or is
+triggered again.  Even then, it stays pending while any of its visits may still be
+charged.  Otherwise it doesn't count.
+"""
+type SiteTooInterruptUsage {
+  """
+  The number of interrupts charged: those accepted, and with a program time charge for
+  any of their visits.  An interrupt stops being charged if its visits' charges are all
+  discounted or corrected to zero.
+  """
+  charged: NonNegInt!
+
+  """
+  The number of interrupts that aren't charged yet but may be.  The end of the
+  observation's timing windows doesn't change this.
+  """
+  pending: NonNegInt!
+
+  """
+  The limit in effect, less the interrupts charged and pending.  It is negative if the
+  limit was lowered below what has been used.
+  """
+  remaining: Int!
+}
+
+"""
+Time charged to a program.
+"""
+type ProgramTimeCharge {
+  """
+  Final charges of the program's visits, by the science band of their observations.
+  """
+  execution: [BandedTime!]!
+
+  """
+  Overhead charged for interrupting ongoing work.  Each interrupt counted as charged in
+  `Program.tooInterruptUsage` costs the semester's `interruptOverhead` as it was when
+  requested.  This is always Band 1 time.
+  """
+  interrupt: TimeSpan!
+
+  """
+  The `execution` time, with `interrupt` added to the program time of Band 1.
+  """
+  total: [BandedTime!]!
+}
+
+"""
+Time charged for an observation.
+"""
+type ObservationTimeCharge {
+  """
+  Final charges of the observation's visits.
+  """
+  execution: CategorizedTime!
+
+  """
+  Overhead charged because the observation interrupted ongoing work, once for each of
+  its triggers that was charged.  This is always Band 1 time.
+  """
+  interrupt: TimeSpan!
+
+  """
+  The `execution` time, with `interrupt` added to the program time.
+  """
+  total: CategorizedTime!
 }
 
 """
@@ -21669,7 +21773,7 @@ type SemesterParameters {
   this semester.  If staff haven't set it for this semester, it is the value of the
   latest earlier semester for which they have, or else 30 minutes.
 
-  This is not charged yet.
+  A change applies only to requests made after it (see `Program.charge`).
   """
   interruptOverhead: TimeSpan!
 }

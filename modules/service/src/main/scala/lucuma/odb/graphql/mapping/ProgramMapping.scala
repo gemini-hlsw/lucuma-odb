@@ -32,6 +32,7 @@ import lucuma.core.model.sequence.CategorizedTimeRange
 import lucuma.core.util.CalculatedValue
 import lucuma.itc.client.ItcClient
 import lucuma.odb.Config
+import lucuma.odb.data.ProgramTimeCharge
 import lucuma.odb.graphql.predicate.Predicates
 import lucuma.odb.json.calculatedValue.given
 import lucuma.odb.json.time.query.given
@@ -62,6 +63,7 @@ trait ProgramMapping[F[_]]
      with KeyValueEffectHandler[F]
      with AllocationTable[F]
      with TooInterruptLimitView[F]
+     with TooInterruptUsageView[F]
      with TacFeedbackTable[F]
      with EmailTable[F] {
 
@@ -101,6 +103,7 @@ trait ProgramMapping[F[_]]
       EffectField("timeEstimateRange", estimateRangeHandler, List("id")),
       EffectField("timeEstimateBanded", estimateBandedHandler, List("id")),
 
+      EffectField("charge", chargeHandler, List("id")),
       EffectField("timeCharge", timeChargeHandler, List("id")),
       SqlObject("userInvitations", Join(ProgramView.Id, UserInvitationTable.ProgramId)),
       SqlObject("allocations", Join(ProgramView.Id, AllocationTable.ProgramId)),
@@ -115,6 +118,7 @@ trait ProgramMapping[F[_]]
       SqlField("maxTooActivation", ProgramView.MaxTooActivation),
       SqlField("maxSchedulingMode", ProgramView.MaxSchedulingMode),
       SqlObject("tooInterruptLimit", Join(ProgramView.Id, TooInterruptLimitView.ProgramId)),
+      SqlObject("tooInterruptUsage", Join(ProgramView.Id, TooInterruptUsageView.ProgramId)),
       SqlField("ngoPartners", ProgramView.NgoPartners, hidden = true),
       SqlObject("emails", Join(ProgramView.Id, EmailTable.ProgramId)),
     )
@@ -275,6 +279,12 @@ trait ProgramMapping[F[_]]
         timeEstimateService
           .estimateProgramBanded(gid)
           .map(_.toList.sortBy(_._1).map((b, cv) => Monad[CalculatedValue].map(cv)(t => BandedTime(b, t))))
+
+  private val chargeHandler: EffectHandler[F] =
+    keyValueEffectHandler[Program.Id, ProgramTimeCharge]("id"): pid =>
+      services.useTransactionally:
+        Services.asSuperUser:
+          timeAccountingService.selectProgramCharge(pid)
 
   private val timeChargeHandler: EffectHandler[F] =
     keyValueEffectHandler[Program.Id, List[BandedTime]]("id") { pid =>
