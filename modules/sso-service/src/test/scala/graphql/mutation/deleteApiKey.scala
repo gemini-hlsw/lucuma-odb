@@ -19,7 +19,8 @@ class deleteApiKey extends GraphQLSuite with SsoSuite with Fixture:
       expected = json"""{
         "errors" : [
           {
-            "message" : "Not a valid API key id: bogus"
+            "message" : "Not a valid API key id: bogus",
+            "locations" : [ { "line" : 3, "column" : 11 } ]
           }
         ]
       }"""

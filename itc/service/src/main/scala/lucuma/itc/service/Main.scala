@@ -17,10 +17,11 @@ import dev.profunktor.redis4cats.data.RedisCodec
 import dev.profunktor.redis4cats.log4cats.*
 import fs2.compression.Compression
 import fs2.io.net.Network
+import grackle.http4s.Authenticator
+import grackle.http4s.GraphQLRoutes
+import grackle.http4s.RoutesConfig
 import lucuma.common.middleware.HstsMiddleware
-import lucuma.graphql.routes.Authenticator
-import lucuma.graphql.routes.GraphQLRoutes
-import lucuma.graphql.routes.RoutesConfig
+import lucuma.common.middleware.PlaygroundRedirect
 import lucuma.itc.cache.BinaryEffectfulCache
 import lucuma.itc.cache.NoOpBinaryCache
 import lucuma.itc.cache.RedisEffectfulCache
@@ -175,9 +176,8 @@ object Main extends IOApp with ItcCacheOrRemote {
       customSedResolver          <- CustomSedOdbAttachmentResolver[F](cfg.odbBaseUrl, cfg.odbServiceToken)
       given CustomSed.Resolver[F] = CustomSedCachedResolver(customSedResolver, cache, CustomSedTTL)
       mapping                    <- Resource.eval(ItcMapping[F](cache, itc, cfg))
-      graphQL                    <- Resource.eval(
-                                      GraphQLRoutes[F](mapping, Authenticator.open, RoutesConfig(graphQLPath = "itc"))
-                                    )
+      routesConfig                = RoutesConfig(graphQLPath = "itc", wsPath = "ws".some)
+      graphQL                    <- Resource.eval(GraphQLRoutes[F](mapping, Authenticator.open, routesConfig))
       instrumentation            <- Resource.eval(HttpInstrumentation.server[F]())
     yield wsb =>
       instrumentation:
@@ -185,7 +185,7 @@ object Main extends IOApp with ItcCacheOrRemote {
           GZip:
             corsPolicy:
               cacheMiddleware:
-                graphQL.routes(wsb)
+                graphQL.routes(wsb) <+> PlaygroundRedirect[F](routesConfig)
         HstsMiddleware
           .hsts[F](cfg.environment)
           .apply:

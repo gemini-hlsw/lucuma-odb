@@ -7,11 +7,11 @@ import cats.Monad
 import cats.data.EitherT
 import cats.syntax.all.*
 import grackle.Env
+import grackle.http4s.Auth
+import grackle.http4s.Authenticator
+import grackle.http4s.RequestContext
 import lucuma.common.middleware.UserAttributes.given
 import lucuma.core.model.User
-import lucuma.graphql.routes.Auth
-import lucuma.graphql.routes.Authenticator
-import lucuma.graphql.routes.RequestContext
 import lucuma.sso.client.SsoClient
 import org.typelevel.otel4s.Attributes
 

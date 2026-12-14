@@ -13,12 +13,14 @@ import fs2.*
 import fs2.compression.Compression
 import fs2.io.file.Files
 import fs2.io.net.*
+import grackle.http4s.GraphQLRoutes
+import grackle.http4s.RoutesConfig
 import grackle.skunk.SkunkMonitor
 import lucuma.common.config.Environment
 import lucuma.common.middleware.HstsMiddleware
+import lucuma.common.middleware.PlaygroundRedirect
 import lucuma.common.middleware.UserContext
 import lucuma.core.model.User
-import lucuma.graphql.routes.GraphQLRoutes
 import lucuma.odb.StartupChecks.runChecks
 import lucuma.otel.OtelServices
 import lucuma.otel.OtelServices.given
@@ -44,6 +46,8 @@ import resource.server.graphql.ResourceMapping
 import skunk.*
 
 object ResourceMain extends IOApp.Simple {
+
+  private val GraphQLConfig: RoutesConfig = RoutesConfig.Default
 
   override def run: IO[Unit] = webServer[IO].useForever
 
@@ -89,7 +93,7 @@ object ResourceMain extends IOApp.Simple {
     graphQL:         GraphQLRoutes[F]
   )(wsb: WebSocketBuilder2[F]): HttpRoutes[F] = Router[F](
     "/"         -> new StaticRoutes().service,
-    "/resource" -> graphQL.routes(wsb)
+    "/resource" -> (graphQL.routes(wsb) <+> PlaygroundRedirect[F](GraphQLConfig))
   )
 
   def routesResource[
@@ -106,7 +110,8 @@ object ResourceMain extends IOApp.Simple {
       schema     <- GraphQlRoutes.loadSchema[F].toResource
       graphQL    <- GraphQLRoutes[F](
                       ResourceMapping(pool, SkunkMonitor.noopMonitor[F])(schema),
-                      UserContext.authenticator(ssoClient)
+                      UserContext.authenticator(ssoClient),
+                      GraphQLConfig
                     ).toResource
       r           = routes(graphQL)
       middleware  = ServerMiddleware(environment, domain, ssoClient)
