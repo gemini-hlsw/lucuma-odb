@@ -348,16 +348,22 @@ class copyObservations extends OdbSuite:
       c    <- createProgramAs(pi)
       _    <- setOneAllocationAs(staff, a, TimeAccountingCategory.US, ScienceBand.Band1, 1.hourTimeSpan)
       _    <- setOneAllocationAs(staff, c, TimeAccountingCategory.US, ScienceBand.Band1, 1.hourTimeSpan)
+      d    <- createProgramAs(pi)
+      _    <- setOneAllocationAs(staff, d, TimeAccountingCategory.US, ScienceBand.Band2, 1.hourTimeSpan)
       o    <- createObservationAs(pi, a)
       _    <- setScienceBandAs(pi, o, ScienceBand.Band1.some)
       inB  <- copyAs(pi, List(o), b)
       inC  <- copyAs(pi, List(o), c)
+      inD  <- copyAs(pi, List(o), d)
       band  = (oid: Observation.Id) => withSession(_.unique(sql"select c_science_band from t_observation where c_observation_id = $observation_id".query(science_band.opt))(oid))
       bB   <- band(inB.head._2)
       bC   <- band(inC.head._2)
+      bD   <- band(inD.head._2)
     yield
       assertEquals(bB, none)
       assertEquals(bC, ScienceBand.Band1.some)
+      // The only band of the destination, as a new observation there gets.
+      assertEquals(bD, ScienceBand.Band2.some)
 
   test("a guide star override follows its target, and a catalog star keeps its name"):
     val guide = (oid: Observation.Id) =>
@@ -377,6 +383,18 @@ class copyObservations extends OdbSuite:
     yield
       assertEquals(g1, (none, true, ts.headOption))
       assertEquals(g2, ("Gaia DR3 1234".some, false, none))
+
+  test("a guide star override on a deleted target is dropped"):
+    for
+      a <- createProgramAs(pi)
+      b <- createProgramAs(pi)
+      t <- createTargetAs(pi, a, "Vega")
+      o <- createObservationAs(pi, a, t)
+      _ <- withSession(_.execute(sql"update t_observation set c_guide_observation_target = true, c_guide_observation_target_id = $target_id where c_observation_id = $observation_id".command)(t, o))
+      _ <- withSession(_.execute(sql"update t_target set c_existence = 'deleted' where c_target_id = $target_id".command)(t))
+      r <- copyAs(pi, List(o), b)
+      g <- withSession(_.unique(sql"select c_guide_observation_target, c_guide_observation_target_id from t_observation where c_observation_id = $observation_id".query(bool *: target_id.opt))(r.head._2))
+    yield assertEquals(g, (false, none))
 
   test("a blind offset target is always copied as a new one"):
     val blind = (oid: Observation.Id) =>

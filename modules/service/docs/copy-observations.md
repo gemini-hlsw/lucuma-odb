@@ -58,7 +58,8 @@ flowchart TD
 - The user's workflow choice and the duration. Ready is kept only where the
   destination permits it: its proposal is accepted, or its program type has no
   proposal. Otherwise the copy shows its validation state.
-- The science band, only if the destination has time in that band.
+- The science band, if the destination has time in that band. Otherwise the
+  only band the destination has time in, as a new observation gets, or none.
 - No execution history, and no state that comes from execution or review.
 
 **Targets**
@@ -77,7 +78,8 @@ flowchart TD
   copied target has no SED.
 - A custom SED or finder chart whose file name is taken gets a new name
   (`sed (2).dat`).
-- Finder charts are copied only with `copyFinderCharts`.
+- Finder charts are copied only with `copyFinderCharts`. One whose stored file is
+  missing is left out.
 - MOS masks are copied only with `copyMosMasks`. Otherwise the copy has no
   mask selected, even if the destination has one of the same name.
 - A mask is never renamed. A mask of the same name in the destination is

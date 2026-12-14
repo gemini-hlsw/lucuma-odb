@@ -191,8 +191,13 @@ object ObservationCopyService:
       )(using Transaction[F], Services.ServiceAccess): F[Result[Unit]] =
         session.execute(Statements.SelectFinderCharts)(src).flatMap:
           _.traverse: aid =>
-            copyAttachment(aid, pid, files).flatMap:
-              _.traverse(newAid => session.execute(Statements.InsertFinderChart)(pid, copy, newAid).void)
+            attachmentFileService.copyAttachmentInto(aid, pid).flatMap:
+              // The file is gone: the copy goes without this chart.
+              case Left(AttachmentFileService.AttachmentException.FileNotFound) => Result.unit.pure[F]
+              case Left(e)  => OdbError.InvalidArgument(s"Attachment $aid cannot be copied: $e".some).asFailureF
+              case Right(c) =>
+                files.update(c.newFile.toList ++ _) *>
+                  session.execute(Statements.InsertFinderChart)(pid, copy, c.id).as(Result.unit)
           .map(_.sequence.void)
 
       // The mode was cloned as it is in the source program.  Mode tables keep
@@ -240,7 +245,9 @@ object ObservationCopyService:
             _     <- ResultT(if input.copyFinderCharts then copyFinderCharts(src.id, copy, pid, files) else Result.unit.pure[F])
             blind <- ResultT(src.blindOffsetId.traverse(copyTarget(_, pid, files)).map(_.sequence))
             guide  = src.guideTargetId.flatMap(tids.get)
-            _     <- ResultT.liftF(session.execute(Statements.Finish)(Statements.WithProposal, guide, blind, bands.toList, src.id, copy))
+            // As a new observation gets the only band its program has time in.
+            only   = Option.when(bands.size === 1)(bands.head)
+            _     <- ResultT.liftF(session.execute(Statements.Finish)(Statements.WithProposal, guide.isDefined, guide, blind, bands.toList, only, only, src.id, copy))
           yield (copy, gix)).value
 
       override def copyObservations(
@@ -402,7 +409,7 @@ object ObservationCopyService:
       ProgramType.values.toList.filter(_.hasProposal)
 
     // Ready is kept only where the destination permits it: see isReadyPermitted.
-    val Finish: Command[(List[ProgramType], Option[Target.Id], Option[Target.Id], List[ScienceBand], Observation.Id, Observation.Id)] =
+    val Finish: Command[(List[ProgramType], Boolean, Option[Target.Id], Option[Target.Id], List[ScienceBand], Option[ScienceBand], Option[ScienceBand], Observation.Id, Observation.Id)] =
       sql"""
         UPDATE t_observation c
         SET    c_workflow_user_state         = CASE
@@ -413,11 +420,14 @@ object ObservationCopyService:
                  ELSE s.c_workflow_user_state
                END,
                c_guide_target_name           = s.c_guide_target_name,
-               c_guide_observation_target    = s.c_guide_observation_target,
+               c_guide_observation_target    = s.c_guide_observation_target AND $bool,
                c_guide_observation_target_id = ${target_id.opt},
                c_blind_offset_target_id      = ${target_id.opt},
                c_observation_duration        = s.c_observation_duration,
-               c_science_band                = CASE WHEN s.c_science_band = ANY($_science_band) THEN s.c_science_band END
+               c_science_band                = CASE
+                 WHEN s.c_science_band = ANY($_science_band) THEN s.c_science_band
+                 WHEN s.c_too_activation <> 'interrupting' OR ${science_band.opt} = 'band1' THEN ${science_band.opt}
+               END
         FROM   t_observation s, t_program p
         WHERE  s.c_observation_id = $observation_id
           AND  c.c_observation_id = $observation_id
