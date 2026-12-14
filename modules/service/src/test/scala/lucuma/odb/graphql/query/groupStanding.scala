@@ -59,8 +59,26 @@ class groupStanding extends GroupTestSupport:
       .map(_.hcursor.downFields("group", "standing").focus.getOrElse(Json.Null))
 
   def groupStatus(gid: Group.Id): IO[String] =
-    query(pi, s"""query { group(groupId: "$gid") { progress { status } } }""")
-      .map(_.hcursor.downFields("group", "progress", "status").require[String])
+    query(pi, s"""query { group(groupId: "$gid") { progress { value { status } } } }""")
+      .map(_.hcursor.downFields("group", "progress", "value", "status").require[String])
+
+  // The stored progress, with its calculation state.
+  def groupProgress(gid: Group.Id): IO[Json] =
+    query(pi, s"""query { group(groupId: "$gid") { progress { calculationState value { status completed required permitted { code } } } } }""")
+      .map(_.hcursor.downFields("group", "progress").focus.getOrElse(Json.Null))
+
+  def progressJson(state: String, status: String, completed: Int, required: Int, permitted: List[String] = Nil): Json =
+    json"""
+      {
+        "calculationState": $state,
+        "value": {
+          "status": $status,
+          "completed": $completed,
+          "required": $required,
+          "permitted": ${permitted.map(c => Json.obj("code" -> Json.fromString(c)))}
+        }
+      }
+    """
 
   def setMinimumRequired(gid: Group.Id, min: Int): IO[Unit] =
     query(pi, s"""mutation { updateGroups(input: { SET: { minimumRequired: $min }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
@@ -112,6 +130,62 @@ class groupStanding extends GroupTestSupport:
       assertEquals(b, viable("PENDING"))
       assertEquals(a, viable())
       assertEquals(ga, viable())
+
+  // Progress, stored with the standing
+
+  test("a new group's progress is pending, with no value, until calculated"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2))
+      b  <- groupProgress(g)
+      _  <- refresh
+      a  <- groupProgress(g)
+    yield
+      assertEquals(b, json"""{ "calculationState": "PENDING", "value": null }""")
+      assertEquals(a, progressJson("READY", "PENDING", 0, 2))
+
+  test("an edit leaves the progress last calculated, pending, until it is recalculated"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2))
+      _  <- completeObservation(o1)
+      _  <- refresh
+      _  <- setMinimumRequired(g, 1)
+      b  <- groupProgress(g)
+      _  <- refresh
+      a  <- groupProgress(g)
+    yield
+      assertEquals(b, progressJson("PENDING", "ONGOING", 1, 2))
+      assertEquals(a, progressJson("READY", "COMPLETE", 1, 1))
+
+  test("a subgroup's progress is stored with its tree"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1))
+      s  <- group(p, List(o2), parent = Some(g))
+      _  <- completeObservation(o2)
+      _  <- refresh
+      js <- groupProgress(s)
+      jg <- groupProgress(g)
+    yield
+      assertEquals(js, progressJson("READY", "COMPLETE", 1, 1))
+      assertEquals(jg, progressJson("READY", "ONGOING", 1, 2))
+
+  test("a deleted group has no progress"):
+    for
+      p  <- createProgram
+      g  <- group(p, Nil)
+      _  <- refresh
+      _  <- deleteGroup(g)
+      _  <- refresh
+      js <- groupProgress(g)
+    yield assertEquals(js, Json.Null)
 
   test("an obscalc result that changes the execution state marks the tree pending"):
     for
@@ -491,7 +565,20 @@ class groupStanding extends GroupTestSupport:
       assertEquals(ra, Some(t +| maxI))
       assertEquals(js, viable())
 
-  test("a maximum interval that isn't strict ends only the preferred window, and sets no re-evaluation time"):
+  test("a maximum interval that isn't strict ends the preferred window, whose end is the re-evaluation time"):
+    val maxI = 1.hrTimeSpan
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2), maxI = Some(maxI))
+      _  <- completeObservation(o1)
+      _  <- refresh
+      t  <- completionTime(o1)
+      ra <- reevaluateAt(g)
+    yield assertEquals(ra, Some(t +| maxI))
+
+  test("a missed maximum interval that isn't strict is permitted once the tree is re-evaluated, with no edit"):
     for
       p  <- createProgram
       o1 <- newObservation(p)
@@ -499,8 +586,21 @@ class groupStanding extends GroupTestSupport:
       g  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan))
       _  <- completeObservation(o1)
       _  <- refresh
-      ra <- reevaluateAt(g)
-    yield assertEquals(ra, None)
+      // The preferred window has now closed, but nothing says so yet.
+      _  <- ageVisits(o1)
+      _  <- refresh
+      b  <- groupProgress(g)
+      _  <- reachReevaluateAt(g)
+      bs <- observationStanding(o2)
+      _  <- refresh
+      a  <- groupProgress(g)
+      as <- observationStanding(o2)
+    yield
+      assertEquals(b, progressJson("READY", "ONGOING", 1, 2))
+      assertEquals(a, progressJson("READY", "ONGOING", 1, 2, List("MAXIMUM_INTERVAL")))
+      // The standing can't change, but reads pending until the tree is re-evaluated.
+      assertEquals(bs, viable("PENDING"))
+      assertEquals(as, viable())
 
   test("time accounting moving a visitor observation's charge end marks its tree"):
     val maxI = 1.hrTimeSpan
@@ -529,24 +629,26 @@ class groupStanding extends GroupTestSupport:
       assertEquals(js, viable("PENDING"))
       assertEquals(ra, Some(c +| 2.hrTimeSpan +| maxI))
 
-  test("an ongoing group's window inside a group already decided sets no re-evaluation time"):
+  test("an ongoing group's window inside a group already decided still sets the re-evaluation time, for its own progress"):
+    val maxI = 1.hrTimeSpan
     for
       p  <- createProgram
       a  <- newObservation(p)
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(a), min = Some(1))
-      s  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan), parent = Some(g))
+      s  <- group(p, List(o1, o2), maxI = Some(maxI), strict = true, parent = Some(g))
       _  <- completeObservation(o1)
       _  <- completeObservation(a)
       _  <- refresh
+      t  <- completionTime(o1)
       st <- groupStatus(s)
       js <- groupStanding(s)
       ra <- reevaluateAt(g)
     yield
       assertEquals(st, "ONGOING")
       assertEquals(js, standingJson("READY", "COMPLETE", Some(g)))
-      assertEquals(ra, None)
+      assertEquals(ra, Some(t +| maxI))
 
   test("a tree is recalculated at its re-evaluation time, with no edit"):
     for
@@ -676,14 +778,18 @@ class groupStanding extends GroupTestSupport:
       jg <- groupStanding(g)
       js <- groupStanding(sg)
       jo <- observationStanding(o)
+      jp <- groupProgress(sg)
       _  <- reachRetryAt(g)
       _  <- refresh
       ja <- groupStanding(sg)
+      pa <- groupProgress(sg)
     yield
       assertEquals(jg, viable("RETRY"))
       assertEquals(js, viable("RETRY"))
       assertEquals(jo, viable("RETRY"))
+      assertEquals(jp, json"""{ "calculationState": "RETRY", "value": null }""")
       assertEquals(ja, viable())
+      assertEquals(pa, progressJson("READY", "PENDING", 0, 1))
 
   test("each failure in a row doubles the time to the retry"):
     for

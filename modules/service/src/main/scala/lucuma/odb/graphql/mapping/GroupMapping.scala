@@ -23,7 +23,6 @@ import io.circe.syntax.*
 import lucuma.core.model.Group
 import lucuma.core.model.User
 import lucuma.core.model.group.GroupConstraintWaiver
-import lucuma.core.model.group.GroupProgress
 import lucuma.core.model.sequence.BandedTime
 import lucuma.core.util.CalculatedValue
 import lucuma.core.util.Timestamp
@@ -38,7 +37,6 @@ import lucuma.odb.graphql.table.GroupStandingView
 import lucuma.odb.graphql.table.GroupView
 import lucuma.odb.graphql.table.ProgramView
 import lucuma.odb.json.calculatedValue.given
-import lucuma.odb.json.groupprogress.given
 import lucuma.odb.json.time.query.given
 import lucuma.odb.json.timeaccounting.given
 import lucuma.odb.logic.TimeEstimateCalculatorImplementation
@@ -80,7 +78,7 @@ trait GroupMapping[F[_]] extends GroupView[F] with ProgramView[F] with GroupElem
 
       EffectField(RangeField,    groupHandler, List("id")),
       EffectField(BandedField,   groupHandler, List("id")),
-      EffectField(ProgressField, groupHandler, List("id")),
+      SqlObject("progress", Join(GroupView.Id, GroupStandingView.GroupId)),
       SqlObject("standing", Join(GroupView.Id, GroupStandingView.GroupId)),
       SqlObject("waivers", Join(GroupView.Id, GroupConstraintWaiverView.GroupId)),
       SqlField("hasWaiver", GroupView.HasWaiver, hidden = true),
@@ -144,49 +142,29 @@ trait GroupMapping[F[_]] extends GroupView[F] with ProgramView[F] with GroupElem
           )
       }
 
-  private val RangeField    = "timeEstimateRange"
-  private val BandedField   = "timeEstimateBanded"
-  private val ProgressField = "progress"
+  private val RangeField  = "timeEstimateRange"
+  private val BandedField = "timeEstimateBanded"
 
-  // What the calculated group fields need for one group.  Only the parts for
-  // the fields requested are computed.
-  private case class GroupResults(
-    estimate: TimeEstimateService.GroupEstimate,
-    progress: Option[GroupProgress]
-  )
-
-  // One handler serves every calculated group field.  Grackle batches by
-  // handler, so it receives every requested group, for all of these fields,
-  // at once: each program's group tree is loaded only once and shared by the
-  // estimates and the progress.  Progress then evaluates only the requested
-  // groups' subtrees.  A deleted group has no progress.
+  // One handler serves both time estimate fields.  Grackle batches by handler,
+  // so it receives every requested group, for both fields, at once: each
+  // program's group tree is loaded only once.
   private lazy val groupHandler: EffectHandler[F] =
-    keyedBatchEffectHandler[Group.Id, GroupResults](
+    keyedBatchEffectHandler[Group.Id, TimeEstimateService.GroupEstimate](
       _.fieldAs[Group.Id]("id"),
       (gids, fields) =>
         services.useTransactionally:
           for
             trees    <- groupService.selectProgramTrees(gids)
-            estimate <- if fields.contains(RangeField) || fields.contains(BandedField)
-                        then timeEstimateService.estimateGroups(trees, fields.contains(BandedField))
-                        else Map.empty[Group.Id, TimeEstimateService.GroupEstimate].pure[F]
-            progress <- if fields.contains(ProgressField)
-                        then groupProgressService.selectProgress(trees)
-                        else Map.empty[Group.Id, GroupProgress].pure[F]
+            estimate <- timeEstimateService.estimateGroups(trees, fields.contains(BandedField))
           yield gids.map: gid =>
-            gid -> GroupResults(
-              estimate.getOrElse(gid, TimeEstimateService.GroupEstimate.Empty),
-              progress.get(gid)
-            ).success
+            gid -> estimate.getOrElse(gid, TimeEstimateService.GroupEstimate.Empty).success
           .toMap,
       {
-        case (RangeField, r)    =>
-          r.estimate.range.asJson.success
-        case (BandedField, r)   =>
-          r.estimate.banded.toList.sortBy(_._1).map((b, cv) => Monad[CalculatedValue].map(cv)(t => BandedTime(b, t))).asJson.success
-        case (ProgressField, r) =>
-          r.progress.asJson.success
-        case (field, _)         =>
+        case (RangeField, e)  =>
+          e.range.asJson.success
+        case (BandedField, e) =>
+          e.banded.toList.sortBy(_._1).map((b, cv) => Monad[CalculatedValue].map(cv)(t => BandedTime(b, t))).asJson.success
+        case (field, _)       =>
           Result.internalError(s"Unexpected calculated group field: $field")
       }
     )

@@ -73,7 +73,7 @@ class groupConstraintWaiver extends GroupTestSupport:
     """
 
   def violationCodes(gid: Group.Id): IO[List[String]] =
-    query(pi, s"""query { group(groupId: "$gid") { progress { violations { code } } } }""")
+    queryProgress(pi, s"""query { group(groupId: "$gid") { progress { calculationState value { violations { code } } } } }""")
       .map(_.hcursor.downFields("group", "progress", "violations").require[List[Json]].map(_.hcursor.downField("code").require[String]))
 
   def waivers(gid: Group.Id, includeRevoked: Boolean = false): IO[Json] =
@@ -127,7 +127,7 @@ class groupConstraintWaiver extends GroupTestSupport:
     for
       (g, _, o2) <- outOfOrder
       _          <- waive(pi, g, orderAt(o2), Some("Usable anyway"))
-      js         <- query(pi, s"""query { group(groupId: "$g") { progress { status waived { $WaiverFields } } waivers { $WaiverFields } } }""")
+      js         <- queryProgress(pi, s"""query { group(groupId: "$g") { progress { calculationState value { status waived { $WaiverFields } } } waivers { $WaiverFields } } }""")
     yield
       val c = js.hcursor.downField("group")
       assertEquals(c.downFields("progress", "status").require[String], "ONGOING")
@@ -319,7 +319,7 @@ class groupConstraintWaiver extends GroupTestSupport:
       _  <- startObservation(o2)
       w  <- waive(pi, g, s"""{ code: MINIMUM_INTERVAL, element: { observationId: "$o1" } }""")
       _  <- query(pi, s"""mutation { updateGroups(input: { SET: { strictIntervals: true }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
-      js <- query(pi, s"""query { group(groupId: "$g") { progress { status violations { code } waived { id } permitted { code } } } }""")
+      js <- queryProgress(pi, s"""query { group(groupId: "$g") { progress { calculationState value { status violations { code } waived { id } permitted { code } } } } }""")
     yield
       val c = js.hcursor.downFields("group", "progress")
       assertEquals(c.downField("status").require[String], "ONGOING")

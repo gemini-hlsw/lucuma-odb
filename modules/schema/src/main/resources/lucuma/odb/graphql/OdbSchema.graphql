@@ -16415,15 +16415,16 @@ type Group {
   """
   The group's progress toward satisfying its constraints: how many elements
   are complete, whether the group is complete or can no longer be completed,
-  and when and what may be observed next.  Calculated when queried, so it is
-  never out of date.  Null for a deleted group.
+  and when and what may be observed next.  Calculated in the background with
+  the group's `standing`, whose calculation state it shares: see
+  `CalculatedGroupProgress`.  Null for a deleted group.
   """
-  progress: GroupProgress
+  progress: CalculatedGroupProgress
 
   """
   Whether the groups around this one, itself included, still want work in it.
   Calculated in the background when something relevant changes (or when time
-  passing may change it), so it may briefly lag `progress`: see
+  passing may change it), together with `progress`: see
   `CalculatedGroupStanding`.  Null for a deleted group.
   """
   standing: CalculatedGroupStanding
@@ -16869,6 +16870,26 @@ type CalculatedGroupStanding {
 
   "The standing, as last calculated."
   value: GroupStanding!
+}
+
+"""
+A group's progress, as last calculated in the background, together with its
+standing (`CalculatedGroupStanding`), whose calculation state it shares.
+
+The progress is recalculated whenever something that may change it happens:
+a change to the group or one of its observations, an observation in its tree
+starting or completing, or the time for observing a group's next element
+running out, or no longer being preferred.  Until then `calculationState` is
+`PENDING` (or `RETRY`, after a failed calculation), and `value` is the progress
+last calculated, which may be out of date.  It is `READY` once the progress
+reflects everything recorded.
+"""
+type CalculatedGroupProgress {
+  "The current state of the background calculation."
+  calculationState: CalculationState!
+
+  "The progress, as last calculated.  Null until the group is first calculated."
+  value: GroupProgress
 }
 
 """

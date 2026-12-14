@@ -8,9 +8,11 @@ import cats.syntax.either.*
 import cats.syntax.traverse.*
 import eu.timepit.refined.types.numeric.NonNegShort
 import eu.timepit.refined.types.numeric.PosInt
+import io.circe.Json
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
+import lucuma.core.model.User
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
 import lucuma.itc.IntegrationTime
@@ -55,6 +57,26 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
       maximumInterval = maxI,
       initialContents = Some(oids.map(_.asRight)),
       strictIntervals = Option.when(strict)(true)
+    )
+
+  // A group's progress is stored with its standing, so a query of it first
+  // recalculates the standings that edits have marked.  Each progress in the
+  // result, selected as `progress { calculationState value { ... } }`, must
+  // then be READY, and is replaced by its value.
+  def queryProgress(user: User, q: String): IO[Json] =
+    refreshGroupStandingsAs(serviceUser) *> query(user, q).map(readyProgress)
+
+  private def readyProgress(js: Json): Json =
+    js.arrayOrObject(
+      js,
+      a => Json.fromValues(a.map(readyProgress)),
+      o => Json.fromFields(o.toList.map:
+        case ("progress", p) if p.isObject =>
+          assertEquals(p.hcursor.downField("calculationState").as[String], Right("READY"))
+          "progress" -> p.hcursor.downField("value").focus.getOrElse(Json.Null)
+        case (k, v)                        =>
+          k -> readyProgress(v)
+      )
     )
 
   // Moves an observation's execution two hours into the past, as if that much

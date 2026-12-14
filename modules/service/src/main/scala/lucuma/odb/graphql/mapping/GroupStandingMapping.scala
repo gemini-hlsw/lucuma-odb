@@ -31,7 +31,17 @@ trait GroupStandingMapping[F[_]] extends GroupStandingView[F]:
       )
     )
 
+  // The progress stored with the group's standing, which it shares the
+  // calculation state of.
+  private lazy val calculatedGroupProgressMapping: TypeMapping =
+    ObjectMapping(GroupType / "progress")(
+      SqlField("synthetic_id",     GroupStandingView.GroupId, hidden = true, key = true),
+      SqlField("calculationState", GroupStandingView.CalculationState),
+      SqlJson("value",             GroupStandingView.Progress)
+    )
+
   lazy val GroupStandingMappings: List[TypeMapping] =
+    calculatedGroupProgressMapping ::
     calculatedGroupStandingMappings(
       GroupType / "standing",
       GroupStandingView.GroupId,

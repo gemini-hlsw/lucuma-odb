@@ -233,7 +233,9 @@ trait GroupProgressCodec:
       yield p
 
   // The GraphQL type is flat: fields that don't apply to a status are zero,
-  // null or empty.
+  // null or empty.  The database stores this encoding (t_group_standing's
+  // c_progress, V1470) and serves it as it is, so a change to it needs a
+  // migration that marks every group standing tree to store it again.
   given Encoder_GroupProgress: Encoder[GroupProgress] =
     Encoder.instance: p =>
       val (required, nextWindow, violations) =

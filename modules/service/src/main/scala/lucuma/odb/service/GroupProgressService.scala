@@ -37,6 +37,14 @@ trait GroupProgressService[F[_]]:
     trees: List[GroupService.ProgramTree]
   )(using Transaction[F]): F[Map[Group.Id, GroupProgress]]
 
+  /**
+   * As `selectProgress`, with the time from which time passing alone could
+   * change each progress.
+   */
+  def selectEvaluations(
+    trees: List[GroupService.ProgramTree]
+  )(using Transaction[F]): F[Map[Group.Id, GroupProgressEvaluator.Evaluation]]
+
 object GroupProgressService:
 
   def instantiate[F[_]: Concurrent](using Services[F]): GroupProgressService[F] =
@@ -45,6 +53,11 @@ object GroupProgressService:
       override def selectProgress(
         trees: List[GroupService.ProgramTree]
       )(using Transaction[F]): F[Map[Group.Id, GroupProgress]] =
+        selectEvaluations(trees).map(_.view.mapValues(_.progress).toMap)
+
+      override def selectEvaluations(
+        trees: List[GroupService.ProgramTree]
+      )(using Transaction[F]): F[Map[Group.Id, GroupProgressEvaluator.Evaluation]] =
         // A group's progress depends only on its own subtree, so only the
         // subtrees under the requested groups are evaluated, and the
         // per-observation facts (the costly part) are loaded, in one query
@@ -52,14 +65,14 @@ object GroupProgressService:
         val subtrees: List[(GroupService.ProgramTree, List[GroupTree.Branch])] =
           trees.fproduct(pt => pt.tree.topmostBranches(pt.groupIds.toSet))
 
-        if subtrees.isEmpty then Map.empty[Group.Id, GroupProgress].pure[F]
+        if subtrees.isEmpty then Map.empty[Group.Id, GroupProgressEvaluator.Evaluation].pure[F]
         else
           for
             now     <- timeService.transactionTime
             facts   <- selectFacts(subtrees.flatMap(_._2.flatMap(_.allObservations)))
             waivers <- groupConstraintWaiverService.selectActive(subtrees.flatMap(_._2.flatMap(_.allGroupIds)))
           yield subtrees.flatMap: (pt, branches) =>
-            val all = GroupProgressEvaluator.evaluate(branches, facts, waivers, now)
+            val all = GroupProgressEvaluator.evaluateWithDeadlines(branches, facts, waivers, now)
             pt.groupIds.flatMap(gid => all.get(gid).tupleLeft(gid))
           .toMap
 
