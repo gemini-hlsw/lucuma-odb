@@ -10,6 +10,7 @@ import io.circe.syntax.*
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.ObservingModeType
+import lucuma.core.enums.Partner
 import lucuma.core.enums.ScienceBand
 import lucuma.core.enums.TimeAccountingCategory
 import lucuma.core.model.Group
@@ -29,8 +30,9 @@ class copyObservations extends OdbSuite:
   val pi    = TestUsers.Standard.pi(nextId, nextId)
   val pi2   = TestUsers.Standard.pi(nextId, nextId)
   val staff = TestUsers.Standard.staff(nextId, nextId)
+  val ngo   = TestUsers.Standard.ngo(nextId, nextId, Partner.US)
 
-  lazy val validUsers = List(pi, pi2, staff)
+  lazy val validUsers = List(pi, pi2, staff, ngo)
 
   def mutation(oids: List[Observation.Id], pid: Program.Id, extra: String = ""): String =
     s"""
@@ -285,6 +287,27 @@ class copyObservations extends OdbSuite:
       _ <- expectOdbError(staff, mutation(List(o), Program.Id.fromLong(999999999L).get), { case OdbError.InvalidProgram(_, _) => })
     yield ()
 
+  test("a deleted destination program is refused"):
+    for
+      a <- createProgramAs(pi)
+      b <- createProgramAs(pi)
+      o <- createObservationAs(pi, a)
+      _ <- withSession(_.execute(sql"update t_program set c_existence = 'deleted' where c_program_id = $program_id".command)(b))
+      _ <- expectOdbError(pi, mutation(List(o), b), { case OdbError.InvalidProgram(_, _) => })
+      n <- observationCount(b)
+    yield assertEquals(n, 0L)
+
+  test("an NGO user cannot copy into a program of their partner"):
+    for
+      a <- createProgramAs(pi)
+      b <- createProgramAs(pi)
+      _ <- setOneAllocationAs(staff, a, TimeAccountingCategory.US, ScienceBand.Band1, 1.hourTimeSpan)
+      _ <- setOneAllocationAs(staff, b, TimeAccountingCategory.US, ScienceBand.Band1, 1.hourTimeSpan)
+      o <- createObservationAs(pi, a)
+      _ <- expectOdbError(ngo, mutation(List(o), b), { case OdbError.NotAuthorized(_, _) => })
+      n <- observationCount(b)
+    yield assertEquals(n, 0L)
+
   test("the user's workflow choice is copied"):
     for
       a <- createProgramAs(pi)
@@ -294,6 +317,29 @@ class copyObservations extends OdbSuite:
       r <- copyAs(pi, List(o), b)
       s <- withSession(_.unique(sql"select c_workflow_user_state::text from t_observation where c_observation_id = $observation_id".query(text.opt))(r.head._2))
     yield assertEquals(s, "inactive".some)
+
+  test("ready is kept only where the destination permits it"):
+    val state = (oid: Observation.Id) =>
+      withSession(_.unique(sql"select c_workflow_user_state::text from t_observation where c_observation_id = $observation_id".query(text.opt))(oid))
+    for
+      a   <- createProgramAs(pi)
+      b   <- createProgramAs(pi)
+      c   <- createProgramAs(pi)
+      d   <- createProgramAs(pi)
+      _   <- withSession(_.execute(sql"update t_program set c_semester = '2025A', c_science_subtype = 'queue', c_proposal_status = 'accepted' where c_program_id = $program_id".command)(c))
+      _   <- setProgramReference(staff, d, """calibration: { semester: "2025B", instrument: GMOS_SOUTH }""")
+      o   <- createObservationAs(pi, a)
+      _   <- withSession(_.execute(sql"update t_observation set c_workflow_user_state = 'ready' where c_observation_id = $observation_id".command)(o))
+      inB <- copyAs(pi, List(o), b)
+      inC <- copyAs(pi, List(o), c)
+      inD <- copyAs(pi, List(o), d)
+      sB  <- state(inB.head._2)
+      sC  <- state(inC.head._2)
+      sD  <- state(inD.head._2)
+    yield
+      assertEquals(sB, none)
+      assertEquals(sC, "ready".some)
+      assertEquals(sD, "ready".some)
 
   test("the science band is kept only where the destination has time in it"):
     for

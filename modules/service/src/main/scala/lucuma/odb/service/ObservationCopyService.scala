@@ -14,12 +14,14 @@ import grackle.ResultT
 import lucuma.core.enums.AttachmentType
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.ObservingModeType
+import lucuma.core.enums.ProgramType
 import lucuma.core.enums.ScienceBand
 import lucuma.core.model.Access
 import lucuma.core.model.Attachment
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
+import lucuma.core.model.StandardRole
 import lucuma.core.model.Target
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
@@ -116,7 +118,12 @@ object ObservationCopyService:
                       case _                                    => OdbError.InvalidArgument(MixedProgramsMsg.some).asFailure
 
       private def checkDestination(pid: Program.Id)(using Transaction[F]): F[Result[Unit]] =
+        // An NGO user reads programs but never writes to them.
+        val ngo = user.role match
+          case StandardRole.Ngo(_, _) => true
+          case _                      => false
         (session.option(Statements.SelectProgram)(pid), programUserService.userHasWriteAccess(pid)).mapN:
+          case _ if ngo        => OdbError.NotAuthorized(user.id).asFailure
           case (Some(_), true) => Result.unit
           case (None, true)    => OdbError.InvalidProgram(pid, s"No such program: $pid".some).asFailure
           case _               => OdbError.NotAuthorized(user.id).asFailure
@@ -233,7 +240,7 @@ object ObservationCopyService:
             _     <- ResultT(if input.copyFinderCharts then copyFinderCharts(src.id, copy, pid, files) else Result.unit.pure[F])
             blind <- ResultT(src.blindOffsetId.traverse(copyTarget(_, pid, files)).map(_.sequence))
             guide  = src.guideTargetId.flatMap(tids.get)
-            _     <- ResultT.liftF(session.execute(Statements.Finish)(guide, blind, bands.toList, src.id, copy))
+            _     <- ResultT.liftF(session.execute(Statements.Finish)(Statements.WithProposal, guide, blind, bands.toList, src.id, copy))
           yield (copy, gix)).value
 
       override def copyObservations(
@@ -307,7 +314,7 @@ object ObservationCopyService:
       """.query(observation_id *: program_id *: bool *: calibration_role.opt *: observing_mode_type.opt *: target_id.opt *: target_id.opt).to[Source]
 
     val SelectProgram: Query[Program.Id, Program.Id] =
-      sql"SELECT c_program_id FROM t_program WHERE c_program_id = $program_id".query(program_id)
+      sql"SELECT c_program_id FROM t_program WHERE c_program_id = $program_id AND c_existence = 'present'".query(program_id)
 
     val SelectGroup: Query[Group.Id, (Program.Id, Boolean)] =
       sql"""
@@ -391,17 +398,28 @@ object ObservationCopyService:
 
     // What a clone does not carry: the user's workflow choice and the guide
     // star override.  The band is kept only where the program has time in it.
-    val Finish: Command[(Option[Target.Id], Option[Target.Id], List[ScienceBand], Observation.Id, Observation.Id)] =
+    val WithProposal: List[ProgramType] =
+      ProgramType.values.toList.filter(_.hasProposal)
+
+    // Ready is kept only where the destination permits it: see isReadyPermitted.
+    val Finish: Command[(List[ProgramType], Option[Target.Id], Option[Target.Id], List[ScienceBand], Observation.Id, Observation.Id)] =
       sql"""
         UPDATE t_observation c
-        SET    c_workflow_user_state         = s.c_workflow_user_state,
+        SET    c_workflow_user_state         = CASE
+                 WHEN s.c_workflow_user_state = 'ready'
+                  AND p.c_proposal_status <> 'accepted'
+                  AND p.c_program_type IN (${program_type.list(WithProposal.length)})
+                 THEN NULL
+                 ELSE s.c_workflow_user_state
+               END,
                c_guide_target_name           = s.c_guide_target_name,
                c_guide_observation_target    = s.c_guide_observation_target,
                c_guide_observation_target_id = ${target_id.opt},
                c_blind_offset_target_id      = ${target_id.opt},
                c_observation_duration        = s.c_observation_duration,
                c_science_band                = CASE WHEN s.c_science_band = ANY($_science_band) THEN s.c_science_band END
-        FROM   t_observation s
+        FROM   t_observation s, t_program p
         WHERE  s.c_observation_id = $observation_id
           AND  c.c_observation_id = $observation_id
+          AND  p.c_program_id     = c.c_program_id
       """.command

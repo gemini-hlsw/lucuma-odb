@@ -55,7 +55,9 @@ flowchart TD
 **What a copy keeps**
 
 - Settings, observing mode and timing windows, as a clone does.
-- The user's workflow choice (Inactive or Ready) and the duration.
+- The user's workflow choice and the duration. Ready is kept only where the
+  destination permits it: its proposal is accepted, or its program type has no
+  proposal. Otherwise the copy shows its validation state.
 - The science band, only if the destination has time in that band.
 - No execution history, and no state that comes from execution or review.
 
