@@ -7480,7 +7480,10 @@ type Subscription {
   created or updated.  If a group id is provided, the event is only
   generated for edits to that particular group.  If a program id is
   provided then the event must correspond to a group referenced by
-  that program.
+  that program.  A group is also reported as updated whenever its
+  `standing` and `progress` are recalculated in the background, or a retry
+  of their calculation is scheduled, even if neither changed: see
+  `CalculatedGroupStanding`.
   """
   groupEdit(input: GroupEditInput): GroupEdit!
 
@@ -16863,6 +16866,11 @@ running out.  Until then `calculationState` is `PENDING` (or `RETRY`, after a
 failed calculation), and `value` is the standing last calculated, which may be
 out of date in either direction.  It is `READY` once the standing reflects
 everything recorded.
+
+Each time the standing is recalculated, or a retry is scheduled, the group,
+and every other group in its top-level group's tree, is reported as updated
+by `groupEdit`, even when the value didn't change, since `calculationState`
+did.
 """
 type CalculatedGroupStanding {
   "The current state of the background calculation."
@@ -16882,7 +16890,8 @@ starting or completing, or the time for observing a group's next element
 running out, or no longer being preferred.  Until then `calculationState` is
 `PENDING` (or `RETRY`, after a failed calculation), and `value` is the progress
 last calculated, which may be out of date.  It is `READY` once the progress
-reflects everything recorded.
+reflects everything recorded.  As for the standing, each recalculation is
+announced by `groupEdit`.
 """
 type CalculatedGroupProgress {
   "The current state of the background calculation."
@@ -18853,7 +18862,8 @@ type Observation {
   Whether the groups around the observation still want it: its group's
   standing, or viable outside any group.  Independent of the workflow state.
   Calculated in the background, like the group's: see
-  `CalculatedGroupStanding`.
+  `CalculatedGroupStanding`.  Its recalculation is announced by its group's
+  `groupEdit` event, not by `observationEdit`.
   """
   groupStanding: CalculatedGroupStanding!
 

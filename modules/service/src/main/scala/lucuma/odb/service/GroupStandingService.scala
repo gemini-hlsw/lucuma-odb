@@ -41,6 +41,10 @@ trait GroupStandingService[F[_]]:
    * the rest.  Stops early, leaving the rest for the next refresh, only once
    * the database session itself has failed.  Returns how many were
    * recalculated.
+   *
+   * Each group in a tree that is recalculated, or scheduled for a retry, is
+   * announced on `groupEdit` as updated, whether or not its standing or
+   * progress changed, since their calculation state did.
    */
   def refresh(max: Int)(using ServiceAccess, NoTransaction[F]): F[Int]
 
@@ -139,7 +143,8 @@ object GroupStandingService:
               (
                 lastClaimed.traverse_(m => session.execute(Statements.DeleteClaimed)(root, m)) *>
                 session.execute(Statements.SetRetry)(root) *>
-                session.exec(Statements.insertPlaceholders(root))
+                session.exec(Statements.insertPlaceholders(root)) *>
+                notifyTree(root)
               ).whenA(locked)
             .as(true)
           .handleErrorWith: e =>
@@ -183,7 +188,15 @@ object GroupStandingService:
           (gid, root, s.status, Statements.decidingGroup(s), progress.get(gid))
         session.execute(Statements.SetReady)(root, reevaluateAt) *>
         session.execute(Statements.DeleteOthers)(root, standings.keys.toList, root) *>
-        session.execute(Statements.upsert(rows.length))(rows).void
+        session.execute(Statements.upsert(rows.length))(rows) *>
+        notifyTree(root)
+
+      // Announces each group in the tree as updated.  Postgres delivers the
+      // notifications when the transaction commits, and drops them if it
+      // rolls back.
+      private def notifyTree(root: Group.Id): F[Unit] =
+        val af = Statements.notifyTree(root)
+        session.unique(af.fragment.query(int8))(af.argument).void
 
   object Statements:
 
@@ -286,6 +299,15 @@ object GroupStandingService:
                )
           AND  """.apply((root, root)) |+| inTree(root) |+|
       sql" ON CONFLICT (c_group_id) DO NOTHING".apply(Void)
+
+    // Notifies `groupEdit` that each present group in the tree under `root`
+    // was updated, in the format of the group triggers (V0993), counting the
+    // notifications.
+    def notifyTree(root: Group.Id): AppliedFragment =
+      sql"""
+        SELECT COUNT(pg_notify('ch_group_edit', c_group_id || ',' || c_program_id || ',' || 'UPDATE'))
+        FROM   t_group
+        WHERE  """.apply(Void) |+| inTree(root)
 
     // The program of a present top-level group.
     val SelectTopLevelProgram: Query[Group.Id, Program.Id] =

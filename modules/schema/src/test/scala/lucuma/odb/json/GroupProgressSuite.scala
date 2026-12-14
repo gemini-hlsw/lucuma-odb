@@ -9,16 +9,31 @@ import io.circe.testing.ArbitraryInstances
 import io.circe.testing.CodecTests
 import lucuma.core.model.group.GroupConstraintWaiver
 import lucuma.core.model.group.GroupProgress
+import lucuma.core.model.group.GroupStanding
 import lucuma.core.model.group.arb.ArbGroupProgress
+import lucuma.core.model.group.arb.ArbGroupStanding
 import lucuma.core.util.Timestamp
 import munit.DisciplineSuite
 
 class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
 
   import ArbGroupProgress.given
+  import ArbGroupStanding.given
   import groupprogress.given
 
   checkAll("GroupProgress", CodecTests[GroupProgress].codec)
+  checkAll("GroupStanding", CodecTests[GroupStanding].codec)
+
+  test("a group standing decodes from the GraphQL shape"):
+    assertEquals(json"""{ "status": "VIABLE", "groupId": null }""".as[GroupStanding], Right(GroupStanding.Viable))
+    assertEquals(json"""{ "status": "COMPLETE", "groupId": "g-1" }""".as[GroupStanding].map(_.status.tag), Right("complete"))
+
+  test("a viable group standing with a deciding group doesn't decode"):
+    assert(json"""{ "status": "VIABLE", "groupId": "g-1" }""".as[GroupStanding].isLeft)
+
+  test("a complete or unschedulable group standing without a deciding group doesn't decode"):
+    assert(json"""{ "status": "COMPLETE", "groupId": null }""".as[GroupStanding].isLeft)
+    assert(json"""{ "status": "UNSCHEDULABLE" }""".as[GroupStanding].isLeft)
 
   test("a group that isn't empty but requires nothing doesn't decode"):
     val js =
