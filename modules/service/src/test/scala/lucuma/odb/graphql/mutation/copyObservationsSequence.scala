@@ -87,6 +87,9 @@ class copyObservationsSequence extends query.ExecutionTestSupportForGmos with Re
   private def attachmentProgram(aid: Attachment.Id): IO[Program.Id] =
     withSession(_.unique(sql"SELECT c_program_id FROM t_attachment WHERE c_attachment_id = $attachment_id".query(program_id))(aid))
 
+  private def attachmentCount(pid: Program.Id): IO[Long] =
+    withSession(_.unique(sql"SELECT COUNT(*) FROM t_attachment WHERE c_program_id = $program_id".query(int8))(pid))
+
   private val longSlit: IO[(Program.Id, Observation.Id)] =
     for
       p <- createProgram
@@ -158,3 +161,35 @@ class copyObservationsSequence extends query.ExecutionTestSupportForGmos with Re
       _      <- expectOdbError(pi, copyQuery(o, b, "sequence: ALL_STEPS"), { case OdbError.InvalidArgument(Some(msg)) if msg === ObservationCopyService.sequenceMaskMsg(o) => })
       n      <- withSession(_.unique(sql"SELECT COUNT(*) FROM t_observation WHERE c_program_id = $program_id".query(int8))(b))
     yield assertEquals(n, 0L)
+
+  test("PENDING_STEPS ignores the mask of a step that is not copied"):
+    for
+      (a, o) <- longSlit
+      b      <- createProgramAs(pi)
+      ids    <- replaceScience(o, atomInput("A", mosStepInput(GPrime), stepInput(RPrime)))
+      m      <- insertAttachmentRow(a, "mos_mask", "GN2015AQ023-22_ODF.fits", "GN2015AQ023-22".some, "GMOS_NORTH")
+      _      <- withSession(_.execute(sql"UPDATE t_gmos_north_dynamic SET c_fpu_custom_mask_attachment_id = $attachment_id WHERE c_step_id = $step_id".command)(m, ids(0)._2(0)))
+      v      <- recordVisitAs(serviceUser, o)
+      _      <- addStepEventAs(serviceUser, ids(0)._2(0), v, StepStage.StartStep)
+      _      <- addStepEventAs(serviceUser, ids(0)._2(0), v, StepStage.EndStep)
+      c      <- copyAs(o, b, "sequence: PENDING_STEPS")
+      s      <- storedScience(c)
+      n      <- attachmentCount(b)
+    yield
+      assertEquals(s, List((tag(RPrime), none, false)))
+      assertEquals(n, 0L)
+
+  test("observations that share a mask get one mask in the destination"):
+    for
+      (a, o1) <- longSlit
+      t       <- createTargetWithProfileAs(pi, a)
+      o2      <- createGmosNorthLongSlitObservationAs(pi, a, List(t))
+      b       <- createProgramAs(pi)
+      _       <- replaceScience(o1, atomInput("A", mosStepInput(GPrime)))
+      _       <- replaceScience(o2, atomInput("A", mosStepInput(GPrime)))
+      m       <- insertAttachmentRow(a, "mos_mask", "GN2015AQ023-23_ODF.fits", "GN2015AQ023-23".some, "GMOS_NORTH")
+      _       <- setStepMask(o1, m)
+      _       <- setStepMask(o2, m)
+      _       <- query(pi, s"""mutation { copyObservations(input: { observationIds: ["$o1", "$o2"], destinationProgramId: "$b", sequence: ALL_STEPS, copyMosMasks: true }) { copies { newObservation { id } } } }""")
+      n       <- attachmentCount(b)
+    yield assertEquals(n, 1L)

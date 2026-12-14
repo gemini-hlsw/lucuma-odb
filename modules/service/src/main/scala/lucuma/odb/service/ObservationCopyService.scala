@@ -267,11 +267,10 @@ object ObservationCopyService:
       )(using Transaction[F], Services.ServiceAccess): F[Result[Unit]] =
         if input.sequence === CloneSequenceMode.None then Result.unit.pure[F]
         else
-          (for
-            old   <- ResultT.liftF(session.execute(Statements.SelectStepMasks)(src.id))
-            masks <- ResultT(copyMasks(old, sequenceMaskMsg(src.id), input, files))
-            _     <- ResultT(sequenceService.cloneSequence(src.id, copy, input.sequence, List(SequenceType.Acquisition, SequenceType.Science), masks))
-          yield ()).value
+          val mask: Attachment.Id => F[Result[Attachment.Id]] = aid =>
+            if input.copyMosMasks then copyAttachment(aid, input.destinationProgramId, files)
+            else OdbError.InvalidArgument(sequenceMaskMsg(src.id).some).asFailureF
+          sequenceService.cloneSequence(src.id, copy, input.sequence, List(SequenceType.Acquisition, SequenceType.Science), mask.some)
 
       private def copyOne(
         src:       Source,
@@ -453,20 +452,6 @@ object ObservationCopyService:
                c_mask_attachment_type = ${attachment_type.opt}
         WHERE  c_observation_id = $observation_id
       """.command
-
-    private def masksOf(tables: List[String]): String =
-      tables.map(t => s"SELECT c_step_id, c_fpu_custom_mask_attachment_id FROM $t").mkString(" UNION ALL ")
-
-    val SelectStepMasks: Query[Observation.Id, Attachment.Id] =
-      sql"""
-        SELECT DISTINCT d.c_fpu_custom_mask_attachment_id
-        FROM   t_atom a
-        JOIN   t_step s ON s.c_atom_id = a.c_atom_id
-        JOIN   (#${masksOf(List("t_gmos_north_dynamic", "t_gmos_south_dynamic", "t_flamingos_2_dynamic"))}) d
-          ON   d.c_step_id = s.c_step_id
-        WHERE  a.c_observation_id = $observation_id
-          AND  d.c_fpu_custom_mask_attachment_id IS NOT NULL
-      """.query(attachment_id)
 
     val SetupTables: List[String] =
       List("t_gmos_north_daytime_calibration_setup", "t_gmos_south_daytime_calibration_setup", "t_flamingos_2_daytime_calibration_setup")

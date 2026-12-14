@@ -431,16 +431,16 @@ trait SequenceService[F[_]]:
   /**
    * Copies the materialized `sequenceTypes` sequences of `source` into `clone`,
    * as pending steps, according to `mode`.  A sequence type that is not
-   * materialized, or that has nothing to copy, is left to be generated.  A
-   * step that uses a mask in `masks` gets the mask it maps to, for a clone in
-   * another program.
+   * materialized, or that has nothing to copy, is left to be generated.  For a
+   * clone in another program, `mask` gives the mask that takes the place of
+   * each mask the copied steps use.
    */
   def cloneSequence(
     source:        Observation.Id,
     clone:         Observation.Id,
     mode:          CloneSequenceMode,
     sequenceTypes: List[SequenceType],
-    masks:         Map[Attachment.Id, Attachment.Id] = Map.empty
+    mask:          Option[Attachment.Id => F[Result[Attachment.Id]]] = None
   )(using Transaction[F]): F[Result[Unit]]
 
   /**
@@ -1606,26 +1606,31 @@ object SequenceService:
         clone:         Observation.Id,
         mode:          CloneSequenceMode,
         sequenceTypes: List[SequenceType],
-        masks:         Map[Attachment.Id, Attachment.Id]
+        mask:          Option[Attachment.Id => F[Result[Attachment.Id]]]
       )(using Transaction[F]): F[Result[Unit]] =
 
-        // Swaps a mask for the one it maps to.  A mask not in `masks` is kept.
-        val remap: MaskDefinition => MaskDefinition =
-          case Defined(aid) => Defined(masks.getOrElse(aid, aid))
-          case other        => other
-
-        def remapGmos[A](fpu: Option[GmosFpuMask[A]]): Option[GmosFpuMask[A]] =
+        def remapGmos[A](fpu: Option[GmosFpuMask[A]], to: Attachment.Id => Attachment.Id): Option[GmosFpuMask[A]] =
           fpu.map:
-            case GmosFpuMask.Custom(m, w) => GmosFpuMask.Custom(remap(m), w)
-            case other                    => other
+            case GmosFpuMask.Custom(Defined(aid), w) => GmosFpuMask.Custom(Defined(to(aid)), w)
+            case other                               => other
 
-        def remapSteps[D](f: D => D)(atoms: List[ProtoAtom[ProtoStep[D]]]): List[ProtoAtom[ProtoStep[D]]] =
-          atoms.map(a => a.copy(steps = a.steps.map(s => s.copy(value = f(s.value)))))
+        // Asks for a mask only for the steps that are copied.
+        def remapSteps[D](
+          get:     D => Option[MaskDefinition],
+          set:     (D, Attachment.Id => Attachment.Id) => D,
+          replace: List[ProtoAtom[ProtoStep[D]]] => F[Result[Stream[Pure, Atom[D]]]]
+        )(atoms: List[ProtoAtom[ProtoStep[D]]]): F[Result[Stream[Pure, Atom[D]]]] =
+          mask.fold(replace(atoms)): f =>
+            (for
+              to <- atoms.flatMap(_.steps.toList.flatMap(s => get(s.value))).collect { case Defined(aid) => aid }.distinct.traverse(aid => ResultT(f(aid)).tupleLeft(aid)).map(_.toMap)
+              as <- ResultT(replace(atoms.map(a => a.copy(steps = a.steps.map(s => s.copy(value = set(s.value, to)))))))
+            yield as).value
 
-        val remapFlamingos2 = remapSteps[Flamingos2DynamicConfig](c => c.fpu.custom.fold(c)(m => c.copy(fpu = m.copy(mask = remap(m.mask)))))
-        val remapGmosNorth  = remapSteps[GmosNorth](c => c.copy(fpu = remapGmos(c.fpu)))
-        val remapGmosSouth  = remapSteps[GmosSouth](c => c.copy(fpu = remapGmos(c.fpu)))
-
+        def remapFlamingos2(c: Flamingos2DynamicConfig, to: Attachment.Id => Attachment.Id): Flamingos2DynamicConfig =
+          c.fpu.custom.fold(c): m =>
+            m.mask match
+              case Defined(aid) => c.copy(fpu = m.copy(mask = Defined(to(aid))))
+              case _            => c
         def copy[D](
           instrument:   Instrument,
           sequenceType: SequenceType,
@@ -1639,11 +1644,11 @@ object SequenceService:
         // steps is customized, a copy of generated steps is not.
         def copySequenceType(instrument: Instrument, sequenceType: SequenceType, pendingOnly: Boolean, customized: Boolean): F[Result[Unit]] =
           instrument match
-            case Instrument.Flamingos2 => copy(instrument, sequenceType, Statements.Flamingos2Table, pendingOnly, as => replaceFlamingos2Sequence(clone, sequenceType, remapFlamingos2(as), AtomBatch.Current, abandonOngoingStep = false, customized))
+            case Instrument.Flamingos2 => copy(instrument, sequenceType, Statements.Flamingos2Table, pendingOnly, remapSteps(InstrumentSetup.Flamingos2(_).customMask, remapFlamingos2, replaceFlamingos2Sequence(clone, sequenceType, _, AtomBatch.Current, abandonOngoingStep = false, customized)))
             case Instrument.Ghost      => copy(instrument, sequenceType, Statements.GhostTable,      pendingOnly, replaceGhostSequence(clone, sequenceType, _, AtomBatch.Current, abandonOngoingStep = false, customized))
             case Instrument.Scorpio    => copy(instrument, sequenceType, Statements.ScorpioTable,    pendingOnly, replaceScorpioSequence(clone, sequenceType, _, AtomBatch.Current, abandonOngoingStep = false, customized))
-            case Instrument.GmosNorth  => copy(instrument, sequenceType, Statements.GmosNorthTable,  pendingOnly, as => replaceGmosNorthSequence(clone, sequenceType, remapGmosNorth(as), AtomBatch.Current, abandonOngoingStep = false, customized))
-            case Instrument.GmosSouth  => copy(instrument, sequenceType, Statements.GmosSouthTable,  pendingOnly, as => replaceGmosSouthSequence(clone, sequenceType, remapGmosSouth(as), AtomBatch.Current, abandonOngoingStep = false, customized))
+            case Instrument.GmosNorth  => copy(instrument, sequenceType, Statements.GmosNorthTable,  pendingOnly, remapSteps[GmosNorth](InstrumentSetup.GmosNorth(_).customMask, (c, to) => c.copy(fpu = remapGmos(c.fpu, to)), replaceGmosNorthSequence(clone, sequenceType, _, AtomBatch.Current, abandonOngoingStep = false, customized)))
+            case Instrument.GmosSouth  => copy(instrument, sequenceType, Statements.GmosSouthTable,  pendingOnly, remapSteps[GmosSouth](InstrumentSetup.GmosSouth(_).customMask, (c, to) => c.copy(fpu = remapGmos(c.fpu, to)), replaceGmosSouthSequence(clone, sequenceType, _, AtomBatch.Current, abandonOngoingStep = false, customized)))
             case Instrument.Igrins2    => copy(instrument, sequenceType, Statements.Igrins2Table,    pendingOnly, replaceIgrins2Sequence(clone, sequenceType, _, AtomBatch.Current, abandonOngoingStep = false, customized))
             case Instrument.Gnirs      => copy(instrument, sequenceType, Statements.GnirsTable,      pendingOnly, replaceGnirsSequence(clone, sequenceType, _, AtomBatch.Current, abandonOngoingStep = false, customized))
             case _                     => Result.unit.pure[F]
