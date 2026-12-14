@@ -24,6 +24,8 @@ When a user logs out, the session is deleted from SSO and the (now invalid) cook
 
 HTTP Only cookies are not accessible from Javascript and are only sent with secure requests, so they can only be stolen by a thief who has physical access to a user's machine.
 
+The cookie holds a random session token. SSO stores only the SHA-384 hash of the token, so a copy of the SSO database does not contain working tokens.
+
 ## API Keys
 
 Advanced users can request an API key, which functions much like a JWT but does not expire and must be revoked explicitly. It is otherwise equivalent from the user's point of view and is passed in the same `Authorization: Bearer` header.
