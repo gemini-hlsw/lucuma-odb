@@ -13,9 +13,11 @@ import grackle.Result
 import grackle.ResultT
 import lucuma.core.enums.AttachmentType
 import lucuma.core.enums.CalibrationRole
+import lucuma.core.enums.CloneSequenceMode
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.ProgramType
 import lucuma.core.enums.ScienceBand
+import lucuma.core.enums.SequenceType
 import lucuma.core.model.Access
 import lucuma.core.model.Attachment
 import lucuma.core.model.Group
@@ -65,6 +67,12 @@ object ObservationCopyService:
 
   def daytimeCalibrationMsg(oid: Observation.Id): String =
     s"Observation $oid is a daytime calibration, which only staff can copy."
+
+  def sequenceMaskMsg(oid: Observation.Id): String =
+    s"The sequence of observation $oid uses a MOS mask: copying it requires copyMosMasks."
+
+  def daytimeMaskMsg(oid: Observation.Id): String =
+    s"Daytime calibration $oid uses a MOS mask: copying it requires copyMosMasks."
 
   def invalidGroupMsg(gid: Group.Id): String =
     s"Group $gid is not a group of the destination program that can hold observations."
@@ -224,6 +232,46 @@ object ObservationCopyService:
                 else session.execute(Statements.repointMode(table))(pid, copy).void
           case _                            => Result.unit.pure[F]
 
+      private def copyMasks(
+        masks:   List[Attachment.Id],
+        refused: String,
+        input:   CopyObservationsInput,
+        files:   Ref[F, List[NonEmptyString]]
+      )(using Transaction[F], Services.ServiceAccess): F[Result[Map[Attachment.Id, Attachment.Id]]] =
+        if masks.nonEmpty && !input.copyMosMasks then OdbError.InvalidArgument(refused.some).asFailureF
+        else masks.traverse(m => copyAttachment(m, input.destinationProgramId, files).map(_.tupleLeft(m))).map(_.sequence.map(_.toMap))
+
+      // A daytime calibration needs its masks, and they must be its program's.
+      private def copyDaytimeMasks(
+        src:   Source,
+        copy:  Observation.Id,
+        input: CopyObservationsInput,
+        files: Ref[F, List[NonEmptyString]]
+      )(using Transaction[F], Services.ServiceAccess): F[Result[Unit]] =
+        if src.role.isEmpty then Result.unit.pure[F]
+        else
+          (for
+            old   <- ResultT.liftF(session.execute(Statements.SelectSetupMasks)(copy))
+            masks <- ResultT(copyMasks(old, daytimeMaskMsg(src.id), input, files))
+            _     <- ResultT.liftF:
+                       masks.toList.traverse_ : (from, to) =>
+                         Statements.SetupTables.traverse_(t => session.execute(Statements.repointSetupMask(t))(to, copy, from))
+          yield ()).value
+
+      // Stored steps carry the source program's mask.
+      private def copySequence(
+        src:   Source,
+        copy:  Observation.Id,
+        input: CopyObservationsInput,
+        files: Ref[F, List[NonEmptyString]]
+      )(using Transaction[F], Services.ServiceAccess): F[Result[Unit]] =
+        if input.sequence === CloneSequenceMode.None then Result.unit.pure[F]
+        else
+          val mask: Attachment.Id => F[Result[Attachment.Id]] = aid =>
+            if input.copyMosMasks then copyAttachment(aid, input.destinationProgramId, files)
+            else OdbError.InvalidArgument(sequenceMaskMsg(src.id).some).asFailureF
+          sequenceService.cloneSequence(src.id, copy, input.sequence, List(SequenceType.Acquisition, SequenceType.Science), mask.some)
+
       private def copyOne(
         src:       Source,
         input:     CopyObservationsInput,
@@ -241,6 +289,7 @@ object ObservationCopyService:
             tids  <- ResultT(copyAsterism(src.id, copy, pid, files))
             _     <- ResultT.liftF(src.mode.traverse_(observingModeServices.clone(_, src.id, copy)))
             _     <- ResultT(repointMode(src.mode.flatMap(tables.get), src.id, copy, pid, input.copyMosMasks, files))
+            _     <- ResultT(copyDaytimeMasks(src, copy, input, files))
             _     <- ResultT.liftF(timingWindowService.cloneTimingWindows(src.id, copy))
             _     <- ResultT(if input.copyFinderCharts then copyFinderCharts(src.id, copy, pid, files) else Result.unit.pure[F])
             blind <- ResultT(src.blindOffsetId.traverse(copyTarget(_, pid, files)).map(_.sequence))
@@ -248,6 +297,7 @@ object ObservationCopyService:
             // As a new observation gets the only band its program has time in.
             only   = Option.when(bands.size === 1)(bands.head)
             _     <- ResultT.liftF(session.execute(Statements.Finish)(Statements.WithProposal, guide.isDefined, guide, blind, bands.toList, only, only, src.id, copy))
+            _     <- ResultT(copySequence(src, copy, input, files))
           yield (copy, gix)).value
 
       override def copyObservations(
@@ -401,6 +451,25 @@ object ObservationCopyService:
                c_mask_attachment_id   = ${attachment_id.opt},
                c_mask_attachment_type = ${attachment_type.opt}
         WHERE  c_observation_id = $observation_id
+      """.command
+
+    val SetupTables: List[String] =
+      List("t_gmos_north_daytime_calibration_setup", "t_gmos_south_daytime_calibration_setup", "t_flamingos_2_daytime_calibration_setup")
+
+    val SelectSetupMasks: Query[Observation.Id, Attachment.Id] =
+      sql"""
+        SELECT DISTINCT d.c_fpu_custom_mask_attachment_id
+        FROM   (#${SetupTables.map(t => s"SELECT c_observation_id, c_fpu_custom_mask_attachment_id FROM $t").mkString(" UNION ALL ")}) d
+        WHERE  d.c_observation_id = $observation_id
+          AND  d.c_fpu_custom_mask_attachment_id IS NOT NULL
+      """.query(attachment_id)
+
+    def repointSetupMask(table: String): Command[(Attachment.Id, Observation.Id, Attachment.Id)] =
+      sql"""
+        UPDATE #$table
+        SET    c_fpu_custom_mask_attachment_id = $attachment_id
+        WHERE  c_observation_id = $observation_id
+          AND  c_fpu_custom_mask_attachment_id = $attachment_id
       """.command
 
     // What a clone does not carry: the user's workflow choice and the guide
