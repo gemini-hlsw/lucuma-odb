@@ -12,6 +12,7 @@ import io.circe.syntax.*
 import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.SchedulingMode
 import lucuma.core.enums.SequenceCommand
+import lucuma.core.enums.SlewStage
 import lucuma.core.enums.TooActivation
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
@@ -513,4 +514,46 @@ class tooTriggerWorkflow extends ExecutionTestSupportForGmos with TooTriggerSetu
       _           <- addSequenceEventAs(serviceUser, vid, SequenceCommand.Start)
       _           <- addSequenceEventAs(serviceUser, vid, SequenceCommand.Continue)
       ts          <- triggers(oid)
+    yield assertEquals(ts, List((Accepted, None)))
+
+  // A visitor instrument records nothing but slews, so no event accepts its
+  // request.  Staff moving it to Ongoing is what says that execution has begun.
+  test("staff moving a visitor ToO to Ongoing accepts the trigger"):
+    for
+      (pid, oid) <- createVisitorTooObservationAs(pi, staff)
+      _          <- setWorkflowState(oid, ObservationWorkflowState.Ready)
+      _          <- addSlewEventAs(serviceUser, oid, SlewStage.StartSlew)
+      before     <- triggers(oid)
+      _          <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ongoing)
+      after      <- triggers(oid)
+      s          <- getWorkflowState(pid, oid)
+    yield
+      assertEquals(before, List((Requested, None)))
+      assertEquals(after,  List((Accepted, None)))
+      assertEquals(s, ObservationWorkflowState.Ongoing)
+
+  // An accepted trigger is finished, even if staff move the observation back.
+  test("staff moving a visitor ToO back to Ready requests a new trigger"):
+    for
+      (pid, oid) <- createVisitorTooObservationAs(pi, staff)
+      _          <- setWorkflowState(oid, ObservationWorkflowState.Ready)
+      _          <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ongoing)
+      _          <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ready)
+      again      <- triggers(oid)
+      s          <- getWorkflowState(pid, oid)
+      _          <- setWorkflowState(oid, ObservationWorkflowState.Defined)
+      withdrawn  <- triggers(oid)
+    yield
+      assertEquals(again, List((Accepted, None), (Requested, None)))
+      assertEquals(s, ObservationWorkflowState.Ready)
+      assertEquals(withdrawn, List((Accepted, None), (Withdrawn, None)))
+
+  test("completing a visitor ToO and resuming it leaves its trigger accepted"):
+    for
+      (_, oid) <- createVisitorTooObservationAs(pi, staff)
+      _        <- setWorkflowState(oid, ObservationWorkflowState.Ready)
+      _        <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ongoing)
+      _        <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Completed)
+      _        <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ongoing)
+      ts       <- triggers(oid)
     yield assertEquals(ts, List((Accepted, None)))

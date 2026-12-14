@@ -19399,8 +19399,10 @@ enum TooTriggerStatus {
 
   """
   An ACCEPTED request is one that the observatory has acted upon.  A ToO trigger
-  is marked ACCEPTED recorded when execution begins. Specifically, when its
-  first non-slew execution event arrives.
+  is marked ACCEPTED when execution begins. Specifically, when its first non-slew
+  execution event arrives, or when staff move the observation of a visitor
+  instrument, which records only slews, from READY to ONGOING.  If they move it back
+  to READY, that is a new trigger.
   """
   ACCEPTED
 

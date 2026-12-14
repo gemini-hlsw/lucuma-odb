@@ -29,6 +29,7 @@ import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.SchedulingMode
 import lucuma.core.enums.TimingWindowInclusion
 import lucuma.core.enums.TooActivation
+import lucuma.core.enums.VisitorObservingModeType
 import lucuma.core.math.BoundedInterval
 import lucuma.core.math.Wavelength
 import lucuma.core.model.Observation
@@ -249,6 +250,29 @@ trait TooTriggerSetupOperations extends OdbSuite with ObservingModeSetupOperatio
       _   <- setProposalStatus(staff, pid, "ACCEPTED")
       _   <- runObscalcUpdateAs(tooObscalcUser, pid, oid)
     yield (pid, oid, real.getOrElse(tid))
+
+  /**
+   * As `createTooObservationAs`, but with a visitor instrument (Zorro, so at GS),
+   * which records nothing but slews.
+   */
+  def createVisitorTooObservationAs(
+    user:       User,
+    staff:      User,
+    activation: TooActivation = TooActivation.Rapid
+  ): IO[(Program.Id, Observation.Id)] =
+    for
+      cfp <- createGeminiCallForProposalsAs(staff)
+      pid <- createProgramWithNonPartnerPi(user, "ToO")
+      _   <- addProposal(user, pid, cfp.some, "queue: { considerForBand3: DO_NOT_CONSIDER }".some)
+      tid <- createTargetWithProfileAs(user, pid)
+      oid <- createVisitorModeObservationAs(user, pid, VisitorObservingModeType.ZorroSpeckle, tid)
+      _   <- setTooActivationAs(user, oid, activation)
+      _   <- createConfigurationRequestAs(user, oid).flatMap(setConfigurationRequestStatusAs(staff, _, ConfigurationRequestStatus.Approved))
+      _   <- addPartnerSplits(user, pid)
+      _   <- addCoisAs(user, pid)
+      _   <- setProposalStatus(staff, pid, "ACCEPTED")
+      _   <- runObscalcUpdateAs(tooObscalcUser, pid, oid)
+    yield (pid, oid)
 
   case class Trigger(
     id:          TooTrigger.Id,

@@ -518,10 +518,12 @@ object ObservationWorkflowService {
 
                   (w.state, state) match
 
-                    // Only for visitors
+                    // Only for visitors.  The order matters: declaring it ongoing
+                    // accepts an outstanding ToO request, which clearing Ready
+                    // would otherwise withdraw.
                     case (Ready, Ongoing) =>
-                      updateUserState(oid, None) >>
-                      updateDeclaredState(oid, Some(Ongoing))
+                      updateDeclaredState(oid, Some(Ongoing)) >>
+                      updateUserState(oid, None)
                         .as(Result.unit)
 
                     // Only for visitors
