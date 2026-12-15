@@ -20546,7 +20546,10 @@ type ObservationTimeCharge {
   interrupt: TimeSpan!
 
   """
-  The `execution` time, with `interrupt` added to the program time.
+  The `execution` time, with `interrupt` added to the program time.  The `interrupt`
+  part is Band 1 time even if the observation is in another band or has none, so
+  when grouping by band, use `execution` and add `interrupt` to Band 1, as
+  `Program.charge.total` does.
   """
   total: CategorizedTime!
 }
