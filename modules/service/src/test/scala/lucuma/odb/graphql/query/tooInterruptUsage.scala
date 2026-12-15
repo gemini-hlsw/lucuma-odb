@@ -14,6 +14,7 @@ import lucuma.core.enums.ObservationWorkflowState.Defined
 import lucuma.core.enums.ObservationWorkflowState.Inactive
 import lucuma.core.enums.ObservationWorkflowState.Ongoing
 import lucuma.core.enums.ObservationWorkflowState.Ready
+import lucuma.core.enums.ObservationWorkflowState.Suspended
 import lucuma.core.enums.ScienceBand
 import lucuma.core.enums.SequenceCommand
 import lucuma.core.enums.Site
@@ -543,6 +544,33 @@ class tooInterruptUsage extends ExecutionTestSupportForGmos with TooTriggerSetup
     yield
       assertEquals(ready, Pending)
       assertEquals(withdrawn, Released)
+
+  // Moving it to Ongoing accepts the request without recording anything.  The view
+  // doesn't release an accepted interrupt when its observation is deleted, so it
+  // relies on that being refused once the observation is Ongoing.
+  test("a visitor observation moved to Ongoing can't be deleted, and holds its interrupt"):
+    for
+      (pid, oid) <- requestedVisitor
+      _          <- setTooWorkflowState(staff, oid, Ongoing)
+      deleted    <- deleteObservation(staff, oid).attempt
+      u          <- visitorUsage(pid)
+    yield
+      assert(deleted.left.exists(_.getMessage.contains("ineligible")), deleted)
+      assertEquals(u, Pending)
+
+  // It may yet be resumed and observed.
+  test("a suspended visitor observation holds its interrupt"):
+    for
+      (pid, oid) <- requestedVisitor
+      _          <- setTooWorkflowState(staff, oid, Ongoing)
+      _          <- setTooWorkflowState(staff, oid, Suspended)
+      suspended  <- visitorUsage(pid)
+      _          <- setTooWorkflowState(staff, oid, Ongoing)
+      _          <- complete(pid, oid)
+      completed  <- visitorUsage(pid)
+    yield
+      assertEquals(suspended, Pending)
+      assertEquals(completed, Released)
 
   test("a charged interrupt stays charged when its observation is requested again"):
     for
