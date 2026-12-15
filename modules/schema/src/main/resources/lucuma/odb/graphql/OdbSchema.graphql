@@ -5056,6 +5056,9 @@ type RandomTelescopeConfigGenerator {
   size: Angle!
   center: Offset!
   seed: Long!
+
+  "When set, this many positions are generated once and then repeat."
+  count: PosInt
 }
 
 input RandomTelescopeConfigGeneratorInput {
@@ -5067,6 +5070,12 @@ input RandomTelescopeConfigGeneratorInput {
 
   "Random generator seed, which will default to a random value if not specified."
   seed: Long
+
+  """
+  When set, this many positions are generated once and then repeat.  Otherwise
+  every position is new.
+  """
+  count: PosInt
 }
 
 # A Fermat spiral pattern limited by the given size.

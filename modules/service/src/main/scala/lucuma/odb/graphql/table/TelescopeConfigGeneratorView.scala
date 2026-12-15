@@ -6,6 +6,7 @@ package table
 
 import lucuma.odb.util.Codecs.angle_µas
 import lucuma.odb.util.Codecs.fixed_grid_shape
+import lucuma.odb.util.Codecs.int4_pos
 import lucuma.odb.util.Codecs.observation_id
 import lucuma.odb.util.Codecs.offset_purpose
 import lucuma.odb.util.Codecs.telescope_config_generator_type
@@ -28,6 +29,7 @@ trait TelescopeConfigGeneratorView[F[_]] extends BaseMapping[F]:
       val ObservationId: ColumnRef = col("c_random_observation_id", observation_id.embedded)
       val Role: ColumnRef          = col("c_random_role", offset_purpose.embedded)
       val Seed: ColumnRef          = col("c_random_seed", int8.embedded)
+      val Count: ColumnRef         = col("c_random_count", int4_pos.opt)
 
     object Spiral:
       val ObservationId: ColumnRef = col("c_spiral_observation_id", observation_id.embedded)

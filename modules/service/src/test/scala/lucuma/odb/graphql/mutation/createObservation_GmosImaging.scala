@@ -631,6 +631,7 @@ class createObservation_GmosImaging extends OdbSuite:
                               p: { arcseconds: 15.0 }
                               q: { arcseconds: 16.0 }
                             }
+                            count: 3
                           }
                         }
                       }
@@ -678,6 +679,7 @@ class createObservation_GmosImaging extends OdbSuite:
                               p { arcseconds }
                               q { arcseconds }
                             }
+                            count
                           }
                           spiral {
                             size { arcseconds }
@@ -723,7 +725,8 @@ class createObservation_GmosImaging extends OdbSuite:
                             "center": {
                               "p": { "arcseconds": 15 },
                               "q": { "arcseconds": 16 }
-                            }
+                            },
+                            "count": 3
                           },
                           "spiral": null
                         }
