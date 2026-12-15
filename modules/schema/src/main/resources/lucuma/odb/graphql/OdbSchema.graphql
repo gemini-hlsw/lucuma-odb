@@ -20518,8 +20518,9 @@ type ProgramTimeCharge {
 
   """
   Overhead charged for interrupting ongoing work.  Each interrupt counted as charged in
-  `Program.tooInterruptUsage` costs the semester's `interruptOverhead` as it was when
-  requested.  This is always Band 1 time.
+  `Program.tooInterruptUsage` costs the `interruptOverhead` of the program's semester
+  (or of the current semester, for a program without one) as it was when requested.
+  This is always Band 1 time.
   """
   interrupt: TimeSpan!
 
@@ -21773,7 +21774,8 @@ type SemesterParameters {
   this semester.  If staff haven't set it for this semester, it is the value of the
   latest earlier semester for which they have, or else 30 minutes.
 
-  A change applies only to requests made after it (see `Program.charge`).
+  A change applies only to requests made after it, by the programs whose semester
+  uses this value (see `Program.charge`).
   """
   interruptOverhead: TimeSpan!
 }
