@@ -31,6 +31,7 @@ import lucuma.odb.graphql.schema.SchemaStitcher
 import lucuma.odb.graphql.topic.ConfigurationRequestTopic
 import lucuma.odb.graphql.topic.DatasetTopic
 import lucuma.odb.graphql.topic.ExecutionEventAddedTopic
+import lucuma.odb.graphql.topic.GroupCalculationTopic
 import lucuma.odb.graphql.topic.GroupTopic
 import lucuma.odb.graphql.topic.ObscalcTopic
 import lucuma.odb.graphql.topic.ObservationTopic
@@ -62,6 +63,7 @@ object OdbMapping {
     obscalc:              Topic[F, ObscalcTopic.Element],
     target:               Topic[F, TargetTopic.Element],
     group:                Topic[F, GroupTopic.Element],
+    groupCalculation:     Topic[F, GroupCalculationTopic.Element],
     configurationRequest: Topic[F, ConfigurationRequestTopic.Element],
     executionEvent:       Topic[F, ExecutionEventAddedTopic.Element],
     dataset:              Topic[F, DatasetTopic.Element],
@@ -77,6 +79,7 @@ object OdbMapping {
         oc  <- Resource.eval(ObscalcTopic.create(sup))
         tar <- Resource.eval(TargetTopic.create(sup))
         grp <- Resource.eval(GroupTopic.create(sup))
+        gc  <- Resource.eval(GroupCalculationTopic.create(sup))
         cr  <- Resource.eval(ConfigurationRequestTopic.create(sup))
         exe <- Resource.eval(ExecutionEventAddedTopic.create(sup))
         dst <- Resource.eval(DatasetTopic.create(sup))
@@ -87,12 +90,13 @@ object OdbMapping {
                  ObscalcTopic.feed(ses, 65536, oc),
                  TargetTopic.feed(ses, 1024, tar),
                  GroupTopic.feed(ses, 1024, grp),
+                 GroupCalculationTopic.feed(ses, 65536, gc),
                  ConfigurationRequestTopic.feed(ses, 1024, cr),
                  ExecutionEventAddedTopic.feed(ses, 1024, exe),
                  DatasetTopic.feed(ses, 1024, dst),
                  TooTriggerTopic.feed(ses, 1024, tt)
                )))
-      } yield Topics(pro, obs, oc, tar, grp, cr, exe, dst, tt)
+      } yield Topics(pro, obs, oc, tar, grp, gc, cr, exe, dst, tt)
   }
 
   val dumpDir: Option[String] = sys.env.get("ODB_FETCH_DUMP_DIR")
@@ -256,6 +260,7 @@ object OdbMapping {
           with GoaPropertiesMapping[F]
           with GroupMapping[F]
           with GroupEditMapping[F]
+          with GroupCalculationUpdateMapping[F]
           with GroupElementMapping[F]
           with HourAngleRangeMapping[F]
           with ImagingConfigOptionMapping[F]
@@ -515,6 +520,7 @@ object OdbMapping {
                 GoaPropertiesMapping,
                 GroupMapping,
                 GroupEditMapping,
+                GroupCalculationUpdateMapping,
                 ArchiveDuplicationMapping,
                 ArchiveMatchMapping,
                 ObservationQaMapping,

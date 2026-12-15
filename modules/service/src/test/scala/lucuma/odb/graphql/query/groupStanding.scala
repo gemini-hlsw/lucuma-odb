@@ -722,36 +722,6 @@ class groupStanding extends GroupTestSupport:
 
   // Failure and retry
 
-  // Runs `body` as `root`'s tree is written to t_group_standing_calc, after
-  // its marks are claimed: as its calculation is stored, and also as its
-  // retry is scheduled (which sets c_retry_at) if `retryToo`.
-  def calcTrigger(root: Group.Id, body: String, retryToo: Boolean): Resource[IO, Unit] =
-    val when = if retryToo then "" else " AND NEW.c_retry_at IS NULL"
-    Resource.make(
-      withSession: s =>
-        s.execute(sql"""
-          CREATE OR REPLACE FUNCTION test_fail_group_standing() RETURNS trigger AS $$$$
-          BEGIN
-            #$body
-          END;
-          $$$$ LANGUAGE plpgsql
-        """.command) *>
-        s.execute(sql"""
-          CREATE TRIGGER test_fail_group_standing
-            BEFORE INSERT OR UPDATE ON t_group_standing_calc
-            FOR EACH ROW
-            WHEN (NEW.c_group_id = '#${root.toString}'#$when)
-            EXECUTE FUNCTION test_fail_group_standing()
-        """.command).void
-    )(_ =>
-      withSession(_.execute(sql"DROP TRIGGER IF EXISTS test_fail_group_standing ON t_group_standing_calc".command).void)
-    )
-
-  // Makes recalculating `root`'s tree fail, while still letting a retry be
-  // scheduled.
-  def failingCalculation(root: Group.Id): Resource[IO, Unit] =
-    calcTrigger(root, "RAISE EXCEPTION 'test failure';", retryToo = false)
-
   // The failure count, and whether a retry is scheduled in the future.
   def retryState(root: Group.Id): IO[(Int, Boolean)] =
     withSession: s =>

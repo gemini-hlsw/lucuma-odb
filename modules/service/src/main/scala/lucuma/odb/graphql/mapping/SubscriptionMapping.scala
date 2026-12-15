@@ -28,6 +28,7 @@ import lucuma.odb.graphql.binding.Matcher
 import lucuma.odb.graphql.input.ConfigurationRequestEditInput
 import lucuma.odb.graphql.input.DatasetEditInput
 import lucuma.odb.graphql.input.ExecutionEventAddedInput
+import lucuma.odb.graphql.input.GroupCalculationUpdateInput
 import lucuma.odb.graphql.input.GroupEditInput
 import lucuma.odb.graphql.input.ObscalcUpdateInput
 import lucuma.odb.graphql.input.ObservationEditInput
@@ -52,6 +53,7 @@ trait SubscriptionMapping[F[_]] extends Predicates[F] with UserEnv {
       DatasetEdit,
       ExecutionEventAdded,
       GroupEdit,
+      GroupCalculationUpdate,
       ObscalcUpdate,
       ObservationEdit,
       ProgramEdit,
@@ -325,6 +327,36 @@ trait SubscriptionMapping[F[_]] extends Predicates[F] with UserEnv {
           )
         }
     }
+
+  private val GroupCalculationUpdate =
+    SubscriptionField("groupCalculationUpdate", GroupCalculationUpdateInput.Binding.Option): (input, child) =>
+      topics
+        .groupCalculation
+        .subscribe(1024)
+        .filter: e =>
+          e.canRead(user)                                      &&
+          input.flatMap(_.programId).forall(_ === e.programId) &&
+          input.flatMap(_.groupId).forall(_ === e.groupId)
+        .map: e =>
+          // The `value` selection is filtered down to the event's group.
+          def addValueFilter(q: Query): Query =
+            q match
+              case Select("value", a, c, l) =>
+                Select("value", a, Unique(Filter(Predicates.group.id.eql(e.groupId), c)), l)
+              case Query.Group(queries)     => Query.Group(queries.map(addValueFilter))
+              case c                        => c
+
+          Result(
+            Environment(
+              Env("groupId" -> e.groupId),
+              Unique(
+                Filter(
+                  Predicates.groupCalculationUpdate.programId.eql(e.programId),
+                  addValueFilter(child)
+                )
+              )
+            )
+          )
 
   private val GroupEdit =
     SubscriptionField("groupEdit", GroupEditInput.Binding.Option) { (input, child) =>

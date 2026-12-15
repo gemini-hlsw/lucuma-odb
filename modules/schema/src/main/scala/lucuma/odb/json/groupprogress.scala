@@ -16,6 +16,7 @@ import io.circe.Json
 import io.circe.refined.*
 import io.circe.syntax.*
 import lucuma.core.enums.GroupConstraintViolationCode
+import lucuma.core.enums.GroupStandingStatus
 import lucuma.core.enums.GroupStatus
 import lucuma.core.enums.Site
 import lucuma.core.model.Attribution
@@ -27,6 +28,7 @@ import lucuma.core.model.User
 import lucuma.core.model.group.GroupConstraintViolation
 import lucuma.core.model.group.GroupConstraintWaiver
 import lucuma.core.model.group.GroupProgress
+import lucuma.core.model.group.GroupStanding
 import lucuma.core.model.group.GroupWindow
 import lucuma.core.util.Timestamp
 import lucuma.core.util.TimestampInterval
@@ -254,5 +256,28 @@ trait GroupProgressCodec:
         "waived"     -> p.waived.asJson,
         "permitted"  -> (p.permitted: List[GroupConstraintViolation]).asJson
       )
+
+  given Encoder_GroupStanding: Encoder[GroupStanding] =
+    Encoder.instance: s =>
+      Json.obj(
+        "status"  -> s.status.asJson,
+        "groupId" -> s.decidingGroup.asJson
+      )
+
+  // The deciding group is required unless viable, and absent when viable.
+  given Decoder_GroupStanding: Decoder[GroupStanding] =
+    Decoder.instance: c =>
+      for
+        s <- c.downField("status").as[GroupStandingStatus]
+        g <- c.downField("groupId").as[Option[Group.Id]]
+        r <- (s, g) match
+               case (GroupStandingStatus.Viable, None)           => GroupStanding.Viable.asRight
+               case (GroupStandingStatus.Complete, Some(id))      => GroupStanding.Complete(id).asRight
+               case (GroupStandingStatus.Unschedulable, Some(id)) => GroupStanding.Unschedulable(id).asRight
+               case (GroupStandingStatus.Viable, Some(id))       =>
+                 DecodingFailure(s"A viable group standing has a deciding group ($id)", c.history).asLeft
+               case (_, None)                                     =>
+                 DecodingFailure(s"A ${s.tag} group standing has no deciding group", c.history).asLeft
+      yield r
 
 object groupprogress extends GroupProgressCodec

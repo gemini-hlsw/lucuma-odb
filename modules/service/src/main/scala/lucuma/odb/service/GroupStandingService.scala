@@ -41,6 +41,10 @@ trait GroupStandingService[F[_]]:
    * the rest.  Stops early, leaving the rest for the next refresh, only once
    * the database session itself has failed.  Returns how many were
    * recalculated.
+   *
+   * Each group in a tree that is recalculated, or scheduled for a retry, is
+   * announced on `groupCalculationUpdate`, whether or not its standing or
+   * progress changed, since their calculation state did.
    */
   def refresh(max: Int)(using ServiceAccess, NoTransaction[F]): F[Int]
 
@@ -139,7 +143,8 @@ object GroupStandingService:
               (
                 lastClaimed.traverse_(m => session.execute(Statements.DeleteClaimed)(root, m)) *>
                 session.execute(Statements.SetRetry)(root) *>
-                session.exec(Statements.insertPlaceholders(root))
+                session.exec(Statements.insertPlaceholders(root)) *>
+                notifyTree(root)
               ).whenA(locked)
             .as(true)
           .handleErrorWith: e =>
@@ -180,21 +185,23 @@ object GroupStandingService:
         // In group order, so that two refreshers upserting the same rows lock
         // them in the same order.
         val rows = standings.toList.sortBy(_._1).map: (gid, s) =>
-          (gid, root, s.status, Statements.decidingGroup(s), progress.get(gid))
+          (gid, root, s.status, s.decidingGroup, progress.get(gid))
         session.execute(Statements.SetReady)(root, reevaluateAt) *>
         session.execute(Statements.DeleteOthers)(root, standings.keys.toList, root) *>
-        session.execute(Statements.upsert(rows.length))(rows).void
+        session.execute(Statements.upsert(rows.length))(rows) *>
+        notifyTree(root)
+
+      // Announces each group in the tree as updated.  Postgres delivers the
+      // notifications when the transaction commits, and drops them if it
+      // rolls back.
+      private def notifyTree(root: Group.Id): F[Unit] =
+        val af = Statements.notifyTree(root)
+        session.unique(af.fragment.query(int8))(af.argument).void
 
   object Statements:
 
     // deadlock_detected and serialization_failure.
     val TransientSqlStates: Set[String] = Set("40P01", "40001")
-
-    def decidingGroup(s: GroupStanding): Option[Group.Id] =
-      s match
-        case GroupStanding.Viable           => None
-        case GroupStanding.Complete(g)      => Some(g)
-        case GroupStanding.Unschedulable(g) => Some(g)
 
     // The trees whose retry or re-evaluation time has passed, which are few
     // and can't wait behind a stream of edits, then the trees marked (oldest
@@ -286,6 +293,15 @@ object GroupStandingService:
                )
           AND  """.apply((root, root)) |+| inTree(root) |+|
       sql" ON CONFLICT (c_group_id) DO NOTHING".apply(Void)
+
+    // Notifies `groupCalculationUpdate` (GroupCalculationTopic) that each
+    // present group in the tree under `root` was recalculated, counting the
+    // notifications.
+    def notifyTree(root: Group.Id): AppliedFragment =
+      sql"""
+        SELECT COUNT(pg_notify('ch_group_calculation_update', c_group_id || ',' || c_program_id))
+        FROM   t_group
+        WHERE  """.apply(Void) |+| inTree(root)
 
     // The program of a present top-level group.
     val SelectTopLevelProgram: Query[Group.Id, Program.Id] =

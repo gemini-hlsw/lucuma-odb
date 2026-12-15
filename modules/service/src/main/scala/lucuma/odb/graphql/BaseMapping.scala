@@ -315,6 +315,7 @@ trait BaseMapping[F[_]]
   lazy val GroupStatusType                         = schema.ref("GroupStatus")
   lazy val GroupStandingStatusType                 = schema.ref("GroupStandingStatus")
   lazy val GroupEditType                           = schema.ref("GroupEdit")
+  lazy val GroupCalculationUpdateType              = schema.ref("GroupCalculationUpdate")
   lazy val GroupElementType                        = schema.ref("GroupElement")
   lazy val GuideProbeType                          = schema.ref("GuideProbe")
   lazy val GuideStateType                          = schema.ref("GuideState")
