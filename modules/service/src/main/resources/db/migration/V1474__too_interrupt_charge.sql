@@ -93,6 +93,9 @@ ALTER TABLE t_too_trigger ENABLE TRIGGER USER;
 -- A visit may still be charged while it awaits time accounting.  So may one with a
 -- visitor instrument until its night is over, since it is charged up to the next
 -- visit at the site or else dawn (V1373), unless staff have corrected its charge.
+-- Time accounting normally records that end, which sends the observation through
+-- obscalc again.  If it never does, the visit stops counting as possibly charged
+-- when its night ends, though nothing is written, so no subscription hears of it.
 --
 -- An event is at the site of the first visit charged, or else of one that may be.
 -- Otherwise it goes by the observation's instrument, which may be changed while the

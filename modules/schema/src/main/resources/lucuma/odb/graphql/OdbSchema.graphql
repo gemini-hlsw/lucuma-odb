@@ -20485,6 +20485,10 @@ trigger's status.  It is pending while REQUESTED.  Once ACCEPTED it is charged i
 its visits is, and until then it stays pending unless the observation is complete or is
 triggered again.  Even then, it stays pending while any of its visits may still be
 charged.  Otherwise it doesn't count.
+
+Charges are worked out in the background, so these numbers can change without a
+`programEdit` event.  Fetch them again when an `obscalcUpdate` arrives for one of the
+program's observations.
 """
 type SiteTooInterruptUsage {
   """
