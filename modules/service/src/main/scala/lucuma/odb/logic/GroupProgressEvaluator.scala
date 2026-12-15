@@ -168,16 +168,30 @@ object GroupProgressEvaluator:
       ObservationFacts(ExecutionState.NotStarted, None, None, false, None, None, None, None)
 
   /**
+   * A group's progress as of `now`, and `reevaluateAt`, the earliest time
+   * from `now` on at which time passing alone could change it: one of the
+   * deadlines the evaluation compares `now` with (the maximum interval after
+   * the last completion, and the end of a night with completions).  It may
+   * come before the progress actually changes, but never after.  A deadline
+   * reached just now is kept, since it is violated only once passed.
+   */
+  final case class Evaluation(
+    progress:     GroupProgress,
+    reevaluateAt: Option[Timestamp]
+  )
+
+  /**
    * Evaluates every group in each of the trees, which should hold no deleted
-   * elements.  An observation missing from `facts` is taken as not started.
-   * `waivers` are each group's waivers; revoked ones are ignored.
+   * elements: its progress, and when it may change (`Evaluation`).  An
+   * observation missing from `facts` is taken as not started.  `waivers` are
+   * each group's waivers; revoked ones are ignored.
    */
   def evaluate(
     trees:   List[GroupTree.Branch],
     facts:   Map[Observation.Id, ObservationFacts],
     waivers: Map[Group.Id, List[GroupConstraintWaiver]],
     now:     Timestamp
-  ): Map[Group.Id, GroupProgress] =
+  ): Map[Group.Id, Evaluation] =
     trees.flatMap(evaluateBranch(_, facts, waivers, now)._2).toMap
 
   /**
@@ -375,7 +389,7 @@ object GroupProgressEvaluator:
     facts:   Map[Observation.Id, ObservationFacts],
     waivers: Map[Group.Id, List[GroupConstraintWaiver]],
     now:     Timestamp
-  ): (Element, Map[Group.Id, GroupProgress]) =
+  ): (Element, Map[Group.Id, Evaluation]) =
 
     def leafFacts(oid: Observation.Id): ObservationFacts =
       facts.getOrElse(oid, ObservationFacts.NotStarted)
@@ -384,12 +398,12 @@ object GroupProgressEvaluator:
       val f = leafFacts(oid)
       leafElement(oid, f, f.science.map(sci => leafElement(sci, leafFacts(sci), None)))
 
-    val evaluated: List[(Element, Map[Group.Id, GroupProgress])] =
+    val evaluated: List[(Element, Map[Group.Id, Evaluation])] =
       branch.children.map:
         case GroupTree.Leaf(oid) => (leaf(oid), Map.empty)
         case b: GroupTree.Branch => evaluateBranch(b, facts, waivers, now)
 
-    val nested: Map[Group.Id, GroupProgress] =
+    val nested: Map[Group.Id, Evaluation] =
       evaluated.flatMap(_._2).toMap
 
     val elements: List[Element] =
@@ -404,12 +418,12 @@ object GroupProgressEvaluator:
     val active: List[GroupConstraintWaiver] =
       waivers.getOrElse(branch.groupId, Nil).filter(_.isActive)
 
-    val (progress, element) =
+    val (evaluation, element) =
       NonEmptyList.fromList(elements).fold(
-        (GroupProgress.Empty, emptyElement(branch.groupId, started))
+        (Evaluation(GroupProgress.Empty, None), emptyElement(branch.groupId, started))
       )(evaluateElements(branch, _, started, active, now))
 
-    (element, nested + (branch.groupId -> progress))
+    (element, nested + (branch.groupId -> evaluation))
 
   // An empty group, which its parent leaves out (though it may have started
   // the parent).
@@ -435,7 +449,7 @@ object GroupProgressEvaluator:
     started: Boolean,
     waivers: List[GroupConstraintWaiver],
     now:     Timestamp
-  ): (GroupProgress, Element) =
+  ): (Evaluation, Element) =
 
     import GroupConstraintViolation.Unwaivable.*
     import GroupConstraintViolation.Waivable
@@ -729,6 +743,18 @@ object GroupProgressEvaluator:
 
     val status: GroupStatus = progress.status
 
+    // The deadlines compared with `now` above, which time passing alone may
+    // pass: the maximum interval after the last completion, the end of the
+    // night in progress for the per-night limits, and the end of each night
+    // with completions for a same-night group (only the last of which may
+    // still be to come).  Each may be passed without changing anything.
+    val reevaluateAt: Option[Timestamp] =
+      (
+        (for max <- maxInterval; (t, _) <- last yield t +| max).toList ++
+        perNight.flatMap(_.openNightEnd).toList ++
+        (if branch.sameNight then sameNights.map(n => nightEnd(n.toLocalObservingNight, n.site)) else Nil)
+      ).filter(t => t >= now && t < Timestamp.Max).minOption
+
     // Its start, nights and sites, for its parent, are those of the elements
     // that counted, and it completed with the last of the completions that
     // counted.  (Complete, it has at least one.)  With only rejected elements,
@@ -745,4 +771,4 @@ object GroupProgressEvaluator:
       sites         = sites
     )
 
-    (progress, element)
+    (Evaluation(progress, reevaluateAt), element)

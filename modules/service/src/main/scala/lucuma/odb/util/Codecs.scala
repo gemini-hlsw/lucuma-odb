@@ -36,6 +36,7 @@ import lucuma.core.math.Wavelength
 import lucuma.core.model.*
 import lucuma.core.model.IsUserDefinedTelluric
 import lucuma.core.model.group.GroupConstraintWaiver
+import lucuma.core.model.group.GroupProgress
 import lucuma.core.model.sequence.Atom
 import lucuma.core.model.sequence.CalibrationDigest
 import lucuma.core.model.sequence.CalibrationEstimate
@@ -591,6 +592,13 @@ trait Codecs extends CoreCodecs {
 
   val group_standing_status: Codec[GroupStandingStatus] =
     enumerated(Type("e_group_standing"))
+
+  // The JSON shape of the GraphQL type, which is stored and served as it is.
+  val group_progress: Codec[GroupProgress] =
+    import lucuma.odb.json.groupprogress.given
+    jsonb.eimap(
+      _.as[GroupProgress].leftMap(f => s"Could not decode GroupProgress: ${f.message}.")
+    )(_.asJson)
 
   val observation_reference: Codec[ObservationReference] =
     text.eimap(

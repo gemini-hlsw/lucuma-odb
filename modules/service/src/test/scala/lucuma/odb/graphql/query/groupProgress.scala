@@ -41,19 +41,19 @@ class groupProgress extends GroupTestSupport:
     s"""
       query {
         group(groupId: "$gid") {
-          progress {
+          progress { calculationState value {
             status
             completed
             required
             nextWindow { preferred { start end } allowed { start end } }
             violations { code }
-          }
+          } }
         }
       }
     """
 
   def progress(gid: Group.Id): IO[Json] =
-    query(pi, progressQuery(gid)).map(_.hcursor.downFields("group", "progress").focus.getOrElse(Json.Null))
+    queryProgress(pi, progressQuery(gid)).map(_.hcursor.downFields("group", "progress").focus.getOrElse(Json.Null))
 
   def completionTime(oid: Observation.Id): IO[Timestamp] =
     query(pi, s"""query { observation(observationId: "$oid") { execution { timestamps { completionTime } } } }""")
@@ -248,7 +248,7 @@ class groupProgress extends GroupTestSupport:
       g  <- group(p, List(o1))
       s  <- group(p, List(o2, o3), min = Some(1), parent = Some(g))
       _  <- completeObservation(o2)
-      js <- query(pi, s"""query { program(programId: "$p") { allGroupElements { group { id progress { status completed required } } } } }""")
+      js <- queryProgress(pi, s"""query { program(programId: "$p") { allGroupElements { group { id progress { calculationState value { status completed required } } } } } }""")
     yield
       val byGroup: Map[Group.Id, Json] =
         js.hcursor.downFields("program", "allGroupElements").require[List[Json]]
@@ -319,6 +319,7 @@ class groupProgress extends GroupTestSupport:
       _  <- setObservationWorkflowState(pi, o1, ObservationWorkflowState.Inactive)
       b  <- progress(g)
       _  <- startObservation(o1)
+      _  <- runObscalcUpdate(p, o1)   // whose new execution state marks the tree
       a  <- progress(g)
     yield
       assertEquals(statusAndRequired(b), ("PENDING", 1))
@@ -405,10 +406,10 @@ class groupProgress extends GroupTestSupport:
       g  <- group(p, List(o1, o2))
       _  <- setOrdered(g)
       _  <- completeObservation(o2)
-      js <- query(pi, s"""
+      js <- queryProgress(pi, s"""
               query {
                 group(groupId: "$g") {
-                  progress {
+                  progress { calculationState value {
                     violations {
                       code
                       element { groupId observationId }
@@ -416,7 +417,7 @@ class groupProgress extends GroupTestSupport:
                       subgroupId
                     }
                     waived { id }
-                  }
+                  } }
                 }
               }
             """)
@@ -447,7 +448,7 @@ class groupProgress extends GroupTestSupport:
       _  <- completeObservation(o1)
       _  <- completeObservation(o2)
       c  <- completionTime(o1)
-      js <- query(pi, s"""query { group(groupId: "$g") { progress { violations { code night { site date } } } } }""")
+      js <- queryProgress(pi, s"""query { group(groupId: "$g") { progress { calculationState value { violations { code night { site date } } } } } }""")
     yield
       val date = LocalObservingNight.fromSiteAndInstant(Site.GN, c.toInstant).toLocalDate
       assertEquals(
@@ -485,10 +486,10 @@ class groupProgress extends GroupTestSupport:
       _       <- setOrdered(g)
       _       <- completeObservation(o2)
       (w, at) <- waiveOrderDirectly(g, o2, "Usable anyway")
-      js      <- query(pi, s"""
+      js      <- queryProgress(pi, s"""
                    query {
                      group(groupId: "$g") {
-                       progress {
+                       progress { calculationState value {
                          status
                          violations { code }
                          waived {
@@ -503,7 +504,7 @@ class groupProgress extends GroupTestSupport:
                            granted { by at reason }
                            revoked { by }
                          }
-                       }
+                       } }
                      }
                    }
                  """)
@@ -544,15 +545,15 @@ class groupProgress extends GroupTestSupport:
       _  <- completeObservation(o2)
       c  <- completionTime(o1)
       d   = LocalObservingNight.fromSiteAndInstant(Site.GN, c.toInstant).toLocalDate
-      q   = s"""query { group(groupId: "$g") { progress { violations { code } waived { violation { code night { site date } } } } } }"""
+      q   = s"""query { group(groupId: "$g") { progress { calculationState value { violations { code } waived { violation { code night { site date } } } } } } }"""
       _  <- waiveNightMaximumDirectly(g, Site.GN, d, revoked = true)
-      js <- query(pi, q)
+      js <- queryProgress(pi, q)
       _   = assertEquals(
               js.hcursor.downFields("group", "progress").focus.get,
               json"""{ "violations": [{ "code": "OBSERVATIONS_PER_NIGHT_MAXIMUM" }], "waived": [] }"""
             )
       _  <- waiveNightMaximumDirectly(g, Site.GN, d, revoked = false)
-      js <- query(pi, q)
+      js <- queryProgress(pi, q)
     yield assertEquals(
       js.hcursor.downFields("group", "progress").focus.get,
       json"""
@@ -651,18 +652,18 @@ class groupProgress extends GroupTestSupport:
       query {
         group(groupId: "$gid") {
           strictIntervals
-          progress {
+          progress { calculationState value {
             status
             nextWindow { preferred { start end } allowed { start end } }
             violations { code }
             permitted { code element { observationId } }
-          }
+          } }
         }
       }
     """
 
   def strictness(gid: Group.Id): IO[Json] =
-    query(pi, strictnessQuery(gid)).map(_.hcursor.downField("group").focus.getOrElse(Json.Null))
+    queryProgress(pi, strictnessQuery(gid)).map(_.hcursor.downField("group").focus.getOrElse(Json.Null))
 
   def setStrictIntervals(gid: Group.Id, strict: Boolean): IO[Unit] =
     query(pi, s"""mutation { updateGroups(input: { SET: { strictIntervals: $strict }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void

@@ -153,10 +153,10 @@ object GroupStandingService:
           tree.findGroup(root) match
             case Some(b: GroupTree.Branch) =>
               for
-                prog <- groupProgressService.selectProgress(List(GroupService.ProgramTree(pid, tree, b.allGroupIds)))
-                now  <- timeService.transactionTime
-                ss    = GroupProgressEvaluator.standings(List(b), prog)
-                _    <- store(root, ss, reevaluateAt(prog, ss, now))
+                evs <- groupProgressService.selectEvaluations(List(GroupService.ProgramTree(pid, tree, b.allGroupIds)))
+                prog = evs.view.mapValues(_.progress).toMap
+                ss   = GroupProgressEvaluator.standings(List(b), prog)
+                _   <- store(root, ss, prog, evs.values.flatMap(_.reevaluateAt).minOption)
               yield ()
             case _                         =>
               deleteTree(root)
@@ -167,33 +167,20 @@ object GroupStandingService:
         session.execute(Statements.DeleteOthers)(root, Nil, root) *>
         session.execute(Statements.DeleteCalc)(root).void
 
-      // The earliest time passing alone could change a standing: when an
-      // ongoing group's allowed window for its next element closes.  (Its
-      // preferred window closing only makes the element late.)  A window closing
-      // just now is kept, since a deadline may be violated only once passed.
-      // Only viable groups count: one inside a complete or unschedulable group
-      // stands as that group decides, which time passing can't undo.
-      private def reevaluateAt(
-        prog:      Map[Group.Id, GroupProgress],
-        standings: Map[Group.Id, GroupStanding],
-        now:       Timestamp
-      ): Option[Timestamp] =
-        prog
-          .toList
-          .collect:
-            case (gid, GroupProgress.Ongoing(_, _, Some(w), _, _))
-              if standings.get(gid).contains(GroupStanding.Viable) && w.allowed.end >= now && w.allowed.end < Timestamp.Max => w.allowed.end
-          .minOption
-
+      // `reevaluateAt` is the earliest time passing alone could change the
+      // progress of a group in the tree, and so perhaps a standing.  Every
+      // group counts, even one inside a complete or unschedulable group: its
+      // standing is decided, but its own progress isn't.
       private def store(
         root:         Group.Id,
         standings:    Map[Group.Id, GroupStanding],
+        progress:     Map[Group.Id, GroupProgress],
         reevaluateAt: Option[Timestamp]
       ): F[Unit] =
         // In group order, so that two refreshers upserting the same rows lock
         // them in the same order.
         val rows = standings.toList.sortBy(_._1).map: (gid, s) =>
-          (gid, root, s.status, Statements.decidingGroup(s))
+          (gid, root, s.status, Statements.decidingGroup(s), progress.get(gid))
         session.execute(Statements.SetReady)(root, reevaluateAt) *>
         session.execute(Statements.DeleteOthers)(root, standings.keys.toList, root) *>
         session.execute(Statements.upsert(rows.length))(rows).void
@@ -344,18 +331,20 @@ object GroupStandingService:
           AND r.c_root <> $group_id
       """.command
 
-    def upsert(n: Int): Command[List[(Group.Id, Group.Id, GroupStandingStatus, Option[Group.Id])]] =
+    def upsert(n: Int): Command[List[(Group.Id, Group.Id, GroupStandingStatus, Option[Group.Id], Option[GroupProgress])]] =
       sql"""
         INSERT INTO t_group_standing (
           c_group_id,
           c_root_group_id,
           c_standing,
-          c_deciding_group_id
-        ) VALUES ${(group_id *: group_id *: group_standing_status *: group_id.opt).values.list(n)}
+          c_deciding_group_id,
+          c_progress
+        ) VALUES ${(group_id *: group_id *: group_standing_status *: group_id.opt *: group_progress.opt).values.list(n)}
         ON CONFLICT (c_group_id) DO UPDATE SET
           c_root_group_id     = EXCLUDED.c_root_group_id,
           c_standing          = EXCLUDED.c_standing,
-          c_deciding_group_id = EXCLUDED.c_deciding_group_id
+          c_deciding_group_id = EXCLUDED.c_deciding_group_id,
+          c_progress          = EXCLUDED.c_progress
       """.command
 
     val SetReady: Command[(Group.Id, Option[Timestamp])] =

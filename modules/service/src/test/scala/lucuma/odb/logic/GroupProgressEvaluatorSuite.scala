@@ -132,7 +132,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
       case u @ GroupProgress.Unschedulable(c, r, _, _, _) => Progress.Unschedulable(c, r, u.codes.toSortedSet.toSet)
 
   def evalFull(n: Node, now: Timestamp = t0, waivers: List[GroupConstraintWaiver] = Nil): Map[Group.Id, GroupProgress] =
-    GroupProgressEvaluator.evaluate(List(n.branch), n.facts, waivers.groupBy(_.groupId), now)
+    GroupProgressEvaluator.evaluate(List(n.branch), n.facts, waivers.groupBy(_.groupId), now).view.mapValues(_.progress).toMap
 
   def evalAll(n: Node, now: Timestamp = t0): Map[Group.Id, Progress] =
     evalFull(n, now).view.mapValues(summary).toMap
@@ -1225,7 +1225,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("an observation without facts is not started"):
     val g = branch(1, List(done(1, t0), leaf(2)))
     assertEquals(
-      summary(GroupProgressEvaluator.evaluate(List(g.branch), g.facts - oid(2), Map.empty, t0)(gid(1))),
+      summary(GroupProgressEvaluator.evaluate(List(g.branch), g.facts - oid(2), Map.empty, t0)(gid(1)).progress),
       ongoing(1, 2)
     )
 
@@ -1399,3 +1399,54 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val p = full(g)
     assertEquals(summary(p), unschedulable(2, 2, MinimumInterval))
     assertEquals(p.permitted, Nil)
+
+  // Re-evaluation: the time from which time passing alone may change a
+  // group's progress, which is stored along with it.
+
+  def reevaluateAt(n: Node, now: Timestamp = t0): Option[Timestamp] =
+    GroupProgressEvaluator
+      .evaluate(List(n.branch), n.facts, Map.empty, now)(n.branch.groupId)
+      .reevaluateAt
+
+  def nightEndAt(t: Timestamp, site: Site = Site.GN): Timestamp =
+    Timestamp.fromInstantTruncatedAndBounded(nightAt(t, site).end)
+
+  test("re-evaluation: a group without time constraints is never re-evaluated"):
+    assertEquals(reevaluateAt(branch(1, List(done(1, t0), leaf(2))), t0 +| hours(1)), None)
+
+  test("re-evaluation: the maximum interval after the last completion, strict or not"):
+    List(true, false).foreach: strict =>
+      val g = branch(1, List(done(1, t0), leaf(2)), maxI = Some(hours(2)), strict = strict)
+      assertEquals(reevaluateAt(g, t0 +| hours(1)), Some(t0 +| hours(2)), s"strict: $strict")
+
+  test("re-evaluation: an unschedulable group is re-evaluated at its maximum interval, which adds a violation"):
+    val g = branch(1, List(leaf(1), done(2, t0)), ordered = true, maxI = Some(hours(2)))
+    assertEquals(eval(g, t0 +| hours(1)), unschedulable(1, 2, Order))
+    assertEquals(reevaluateAt(g, t0 +| hours(1)), Some(t0 +| hours(2)))
+    assertEquals(eval(g, t0 +| hours(3)), unschedulable(1, 2, Order, MaximumInterval))
+
+  test("re-evaluation: a lenient group whose night ends before the maximum interval is re-evaluated at both"):
+    val g = branch(1, List(done(1, t0), leaf(2)), sameNight = true, maxI = Some(hours(48)), strict = false)
+    assertEquals(reevaluateAt(g, t0 +| hours(1)), Some(nightEndAt(t0)))
+    assertEquals(reevaluateAt(g, nightEndAt(t0) +| hours(1)), Some(t0 +| hours(48)))
+
+  test("re-evaluation: a same-night group at the end of its night"):
+    val g = branch(1, List(done(1, t0), leaf(2)), sameNight = true)
+    assertEquals(reevaluateAt(g, t0 +| hours(1)), Some(nightEndAt(t0)))
+    assertEquals(eval(g, nightEndAt(t0) +| minutes(1)), unschedulable(1, 2, SameNight))
+
+  test("re-evaluation: a per-night group at the end of the night in progress, where its window starts"):
+    val g = branch(1, List(done(1, t0), leaf(2)), maxN = Some(1))
+    assertEquals(reevaluateAt(g, t0 +| hours(1)), Some(nightEndAt(t0)))
+    assertEquals(eval(g, t0 +| hours(1)).window.map(_.start), Some(nightEndAt(t0)))
+
+  test("re-evaluation: a deadline reached just now is kept, and one passed is not"):
+    val g = branch(1, List(done(1, t0), leaf(2)), maxI = Some(hours(2)), strict = false)
+    assertEquals(reevaluateAt(g, t0 +| hours(2)), Some(t0 +| hours(2)))
+    assertEquals(reevaluateAt(g, nightEndAt(t0) +| hours(24)), None)
+
+  test("re-evaluation: a subgroup's deadline is its own"):
+    val g = branch(1, List(branch(2, List(done(1, t0), leaf(2)), maxI = Some(hours(2))), leaf(3)))
+    val r = GroupProgressEvaluator.evaluate(List(g.branch), g.facts, Map.empty, t0 +| hours(1))
+    assertEquals(r(gid(2)).reevaluateAt, Some(t0 +| hours(2)))
+    assertEquals(r(gid(1)).reevaluateAt, None)
