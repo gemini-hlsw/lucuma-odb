@@ -7,6 +7,7 @@ import cats.data.NonEmptyList
 import cats.effect.IO
 import cats.syntax.foldable.*
 import eu.timepit.refined.types.numeric.NonNegInt
+import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.FixedGridShape
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.StepGuideState
@@ -150,6 +151,13 @@ class TelescopeConfigGeneratorSuite extends CatsEffectSuite with ScalaCheckEffec
       TelescopeConfigGenerator.Random(OffsetGenerator.Random(Angle.signedMicroarcseconds.reverseGet(20_000_000), Offset.Zero), 0),
       20
     )
+
+  test("random with a count repeats its positions"):
+    val gen = TelescopeConfigGenerator.Random(OffsetGenerator.Random(Angle.signedMicroarcseconds.reverseGet(20_000_000), Offset.Zero), 0, Some(PosInt.unsafeFrom(3)))
+    gen.generate[IO](NonNegInt.unsafeFrom(7), OffsetPurpose.Object).map: lst =>
+      val offsets = lst.map(_.offset)
+      assertEquals(offsets, List.tabulate(7)(i => offsets(i % 3)))
+      assertEquals(offsets.distinct.size, 3)
 
   test("spiral"):
     randomGeneratorTest(
