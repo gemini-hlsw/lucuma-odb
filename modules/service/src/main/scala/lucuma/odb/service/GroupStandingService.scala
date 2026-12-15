@@ -43,7 +43,7 @@ trait GroupStandingService[F[_]]:
    * recalculated.
    *
    * Each group in a tree that is recalculated, or scheduled for a retry, is
-   * announced on `groupEdit` as updated, whether or not its standing or
+   * announced on `groupCalculationUpdate`, whether or not its standing or
    * progress changed, since their calculation state did.
    */
   def refresh(max: Int)(using ServiceAccess, NoTransaction[F]): F[Int]
@@ -294,12 +294,12 @@ object GroupStandingService:
           AND  """.apply((root, root)) |+| inTree(root) |+|
       sql" ON CONFLICT (c_group_id) DO NOTHING".apply(Void)
 
-    // Notifies `groupEdit` that each present group in the tree under `root`
-    // was updated, in the format of the group triggers (V0993), counting the
+    // Notifies `groupCalculationUpdate` (GroupCalculationTopic) that each
+    // present group in the tree under `root` was recalculated, counting the
     // notifications.
     def notifyTree(root: Group.Id): AppliedFragment =
       sql"""
-        SELECT COUNT(pg_notify('ch_group_edit', c_group_id || ',' || c_program_id || ',' || 'UPDATE'))
+        SELECT COUNT(pg_notify('ch_group_calculation_update', c_group_id || ',' || c_program_id))
         FROM   t_group
         WHERE  """.apply(Void) |+| inTree(root)
 

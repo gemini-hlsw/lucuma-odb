@@ -14,8 +14,8 @@ import lucuma.odb.util.Codecs.group_id
 import skunk.syntax.all.*
 
 // The background recalculation of group standings and progress announces
-// each group of a recalculated tree on groupEdit.
-class groupStandingEdit extends GroupTestSupport:
+// each group of a recalculated tree on groupCalculationUpdate.
+class groupCalculationUpdate extends GroupTestSupport:
 
   def refresh: IO[Unit] =
     refreshGroupStandingsAs(serviceUser).void
@@ -25,11 +25,11 @@ class groupStandingEdit extends GroupTestSupport:
   def markTree(root: Group.Id): IO[Unit] =
     withSession(_.execute(sql"INSERT INTO t_group_standing_mark (c_root_group_id) VALUES ($group_id)".command)(root).void)
 
-  def standingSubscription(pid: Program.Id): String =
+  def calculationSubscription(pid: Program.Id, gid: Option[Group.Id] = None): String =
+    val groupId = gid.fold("")(g => s""", groupId: "$g"""")
     s"""
       subscription {
-        groupEdit(input: { programId: "$pid" }) {
-          editType
+        groupCalculationUpdate(input: { programId: "$pid"$groupId }) {
           groupId
           value {
             standing { calculationState value { status } }
@@ -42,8 +42,7 @@ class groupStandingEdit extends GroupTestSupport:
   def updated(gid: Group.Id, state: String, standing: String, progress: String): Json =
     json"""
       {
-        "groupEdit": {
-          "editType": "UPDATED",
+        "groupCalculationUpdate": {
           "groupId": $gid,
           "value": {
             "standing": { "calculationState": $state, "value": { "status": $standing } },
@@ -65,7 +64,7 @@ class groupStandingEdit extends GroupTestSupport:
       _  <- runObscalcUpdate(p, o2)
       _  <- subscriptionExpectUnordered(
               user      = pi,
-              query     = standingSubscription(p),
+              query     = calculationSubscription(p),
               mutations = Right(refresh),
               expected  = List(
                 updated(g, "READY", "VIABLE",   "ONGOING"),
@@ -82,7 +81,7 @@ class groupStandingEdit extends GroupTestSupport:
       _ <- refresh
       _ <- subscriptionExpect(
              user      = pi,
-             query     = standingSubscription(p),
+             query     = calculationSubscription(p),
              mutations = Right(markTree(g) *> refresh),
              expected  = List(updated(g, "READY", "VIABLE", "PENDING"))
            )
@@ -96,7 +95,7 @@ class groupStandingEdit extends GroupTestSupport:
       _ <- refresh
       _ <- subscriptionExpect(
              user      = pi,
-             query     = standingSubscription(p),
+             query     = calculationSubscription(p),
              mutations = Right(refresh),
              expected  = Nil
            )
@@ -110,7 +109,7 @@ class groupStandingEdit extends GroupTestSupport:
       _ <- refresh
       _ <- subscriptionExpect(
              user      = pi,
-             query     = standingSubscription(p),
+             query     = calculationSubscription(p),
              mutations = Right(failingCalculation(g).use(_ => markTree(g) *> refresh)),
              expected  = List(updated(g, "RETRY", "VIABLE", "PENDING"))
            )
@@ -127,8 +126,46 @@ class groupStandingEdit extends GroupTestSupport:
       _  <- refresh
       _  <- subscriptionExpect(
               user      = pi,
-              query     = standingSubscription(p1),
+              query     = calculationSubscription(p1),
               mutations = Right(markTree(g1) *> markTree(g2) *> refresh),
               expected  = List(updated(g1, "READY", "VIABLE", "PENDING"))
             )
+    yield ()
+
+  test("a subscription to one group hears only that group's recalculation"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1))
+      s  <- group(p, List(o2), parent = Some(g))
+      _  <- refresh
+      _  <- subscriptionExpect(
+              user      = pi,
+              query     = calculationSubscription(p, Some(s)),
+              mutations = Right(markTree(g) *> refresh),
+              expected  = List(updated(s, "READY", "VIABLE", "PENDING"))
+            )
+    yield ()
+
+  test("a recalculation isn't reported as a group edit"):
+    // The rename's own groupEdit shows that the subscription was listening.
+    def rename(g: Group.Id): IO[Unit] =
+      query(pi, s"""mutation { updateGroups(input: { SET: { name: "renamed" }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""").void
+
+    for
+      p <- createProgram
+      o <- newObservation(p)
+      g <- group(p, List(o))
+      _ <- refresh
+      _ <- subscriptionExpect(
+             user      = pi,
+             query     = s"""
+               subscription {
+                 groupEdit(input: { programId: "$p" }) { editType groupId }
+               }
+             """,
+             mutations = Right(markTree(g) *> refresh *> rename(g)),
+             expected  = List(json"""{ "groupEdit": { "editType": "UPDATED", "groupId": $g } }""")
+           )
     yield ()

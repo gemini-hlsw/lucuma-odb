@@ -46,6 +46,7 @@ trait Predicates[F[_]] extends BaseMapping[F]:
     val gmosSouthStep                   = StepPredicates(Path.from(GmosSouthStepType))
     val group                           = GroupPredicates(Path.from(GroupType))
     val groupEdit                       = GroupEditPredicates(Path.from(GroupEditType))
+    val groupCalculationUpdate          = GroupCalculationUpdatePredicates(Path.from(GroupCalculationUpdateType))
     val groupElement                    = GroupElementPredicates(Path.from(GroupElementType))
     val groupConstraintWaiver           = GroupConstraintWaiverPredicates(Path.from(GroupConstraintWaiverType))
     val createGroupResult               = CreateGroupResultPredicates(Path.from(CreateGroupResultType))
