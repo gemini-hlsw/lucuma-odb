@@ -28,7 +28,7 @@ import lucuma.odb.graphql.table.*
 
 trait GmosImagingMapping[F[_]] extends GmosImagingView[F]
                                   with GmosImagingFilterTable[F]
-                                  with TelescopeConfigGeneratorView[F]
+                                  with TelescopeConfigGeneratorMapping[F]
                                   with OptionalFieldMapping[F]
                                   with Predicates[F] { this: SkunkMapping[F] =>
 
@@ -41,10 +41,15 @@ trait GmosImagingMapping[F[_]] extends GmosImagingView[F]
     ObjectMapping(p)(
       SqlField("observationId",      c.Grouped.ObservationId, key = true, hidden = true),
       SqlField("order",              c.Grouped.WavelengthOrder),
-      SqlField("skyCount",           c.Sky.Count),
+      SqlField("roundUp",            c.RoundUp),
       SqlField("exposuresPerOffset", c.ExposuresPerOffset),
-      SqlObject("offsets",           Join(c.ObservationId, TelescopeConfigGeneratorView.ObjectObservationId)),
-      SqlObject("skyOffsets",        Join(c.ObservationId, TelescopeConfigGeneratorView.SkyObservationId)),
+      SqlObject("pattern")
+    )
+
+  private def patternMappings(t: TypeRef, c: GmosImagingCommonColumns): List[ObjectMapping] =
+    List(
+      imagingPatternMapping(t / "variant" / "grouped" / "pattern", c.Grouped.ObservationId, c.ObservationId),
+      imagingPatternMapping(t / "variant" / "interleaved" / "pattern", c.Interleaved.ObservationId, c.ObservationId)
     )
 
   lazy val GmosNorthGroupedImagingMapping: ObjectMapping =
@@ -60,10 +65,9 @@ trait GmosImagingMapping[F[_]] extends GmosImagingView[F]
   ): ObjectMapping =
     ObjectMapping(p)(
       SqlField("observationId",      c.Interleaved.ObservationId, key = true, hidden = true),
-      SqlField("skyCount",           c.Sky.Count),
+      SqlField("roundUp",            c.RoundUp),
       SqlField("exposuresPerOffset", c.ExposuresPerOffset),
-      SqlObject("offsets",           Join(c.ObservationId, TelescopeConfigGeneratorView.ObjectObservationId)),
-      SqlObject("skyOffsets",        Join(c.ObservationId, TelescopeConfigGeneratorView.SkyObservationId)),
+      SqlObject("pattern")
     )
 
   lazy val GmosNorthInterleavedImagingMapping: ObjectMapping =
@@ -228,7 +232,9 @@ trait GmosImagingMapping[F[_]] extends GmosImagingView[F]
 
       GmosNorthImagingMapping,
       GmosSouthImagingMapping
-    )
+    ) ++
+    patternMappings(GmosNorthImagingType, GmosNorthImagingView.Common) ++
+    patternMappings(GmosSouthImagingType, GmosSouthImagingView.Common)
 }
 
 object GmosImagingMapping:

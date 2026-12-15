@@ -37,8 +37,8 @@ object TelescopeConfigGeneratorInput:
     override def generatorType: TelescopeConfigGeneratorType =
       TelescopeConfigGeneratorType.NoGenerator
 
-  // The purpose of an enumerated position is that of the generator (object or
-  // sky offsets) holding it, so the binding rejects an explicit one.
+  // The purpose of an enumerated position is that of the segment that takes
+  // it, so the binding rejects an explicit one.
   case class EnumeratedInput(
     values: NonEmptyList[TelescopeConfigSpec]
   ) extends TelescopeConfigGeneratorInput:
@@ -59,7 +59,7 @@ object TelescopeConfigGeneratorInput:
               EnumeratedInput(nel).success
 
   val EnumeratedPurposeMessage: String =
-    "'enumerated' offsets take their purpose from their list (object or sky offsets), so 'explicitPurpose' may not be given."
+    "'enumerated' offsets take their purpose from the segment that uses them, so 'explicitPurpose' may not be given."
 
   case class RandomInput(
     size:   Angle,

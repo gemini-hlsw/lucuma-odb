@@ -16,7 +16,7 @@ class observation_workflow_flamingos2Imaging extends ExecutionTestSupportForFlam
   private def flamingos2Imaging(seconds: BigDecimal, explicitReadMode: String): String =
     s"""
       flamingos2Imaging: {
-        variant: { grouped: { skyCount: 0 } }
+        variant: { grouped: {} }
         filters: [
           {
             filter: J

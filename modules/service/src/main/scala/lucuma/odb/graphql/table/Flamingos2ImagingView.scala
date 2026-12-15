@@ -6,6 +6,7 @@ package table
 
 import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.Flamingos2Codecs.*
+import skunk.codec.boolean.bool
 
 trait Flamingos2ImagingView[F[_]] extends BaseMapping[F]:
 
@@ -33,8 +34,7 @@ trait Flamingos2ImagingView[F[_]] extends BaseMapping[F]:
 
     val ExposuresPerOffset: ColumnRef = col("c_exposures_per_offset", int4_pos)
 
-    object Sky:
-      val Count: ColumnRef = col("c_sky_count", int4_nonneg)
+    val RoundUp: ColumnRef = col("c_round_up", bool)
 
     object Grouped:
       val ObservationId: ColumnRef   = col("c_grouped_observation_id", observation_id.embedded)

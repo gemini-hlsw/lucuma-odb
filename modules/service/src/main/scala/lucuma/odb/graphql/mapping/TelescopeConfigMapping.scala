@@ -36,7 +36,7 @@ trait TelescopeConfigMapping[F[_]] extends EnumeratedOffsetView[F] with StepReco
         // An enumerated position's purpose is that of its (object or sky) generator.
         EnumeratedOffsetView.OffsetGeneratorRole,
         "observationId" -> EnumeratedOffsetView.ObservationId,
-        "role"          -> EnumeratedOffsetView.OffsetGeneratorRole,
+        "generator"     -> EnumeratedOffsetView.GeneratorIndex,
         "index"         -> EnumeratedOffsetView.Index
       ),
 

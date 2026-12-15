@@ -212,10 +212,10 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
           variant {
             grouped {
               order
-              skyCount
+              pattern { segments { generator purpose count guiding } }
             }
             interleaved {
-              skyCount
+              pattern { segments { generator purpose count guiding } }
             }
             preImaging {
               offset1 {
@@ -247,10 +247,10 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
           variant {
             grouped {
               order
-              skyCount
+              pattern { segments { generator purpose count guiding } }
             }
             interleaved {
-              skyCount
+              pattern { segments { generator purpose count guiding } }
             }
             preImaging {
               offset1 {
@@ -863,7 +863,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                     ${filtersQuery("filters")}
                     variant {
                       interleaved {
-                        skyCount
+                        pattern { segments { generator purpose count guiding } }
+                        roundUp
                       }
                     }
                     ${filtersQuery("initialFilters")}
@@ -895,7 +896,12 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                           ],
                           "variant": {
                             "interleaved": {
-                              "skyCount": 1
+                              "pattern": {
+                                "segments": [
+                                  { "generator": 0, "purpose": "OBJECT", "count": null, "guiding": "ENABLED" }
+                                ]
+                              },
+                              "roundUp": true
                             }
                           },
                           "initialFilters": [
@@ -918,7 +924,12 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                           ],
                           "variant": {
                             "interleaved": {
-                              "skyCount": 1
+                              "pattern": {
+                                "segments": [
+                                  { "generator": 0, "purpose": "OBJECT", "count": null, "guiding": "ENABLED" }
+                                ]
+                              },
+                              "roundUp": true
                             }
                           },
                           "initialFilters": [
@@ -1448,8 +1459,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                       ]
                       variant: {
                         grouped: {
-                          offsets: $obj
-                          skyOffsets: $sky
+                          pattern: { generators: [ $obj, $sky ], segments: [ { generator: 0, purpose: OBJECT } ] }
                         }
                       }
                     }
@@ -1483,91 +1493,49 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                           gmosNorthImaging {
                             variant {
                               grouped {
-                                offsets {
-                                  enumerated {
-                                    values {
-                                      offset {
+                                pattern {
+                                  generators {
+                                    enumerated {
+                                      values {
+                                        offset {
+                                          p { arcseconds }
+                                          q { arcseconds }
+                                        }
+                                        guiding
+                                      }
+                                    }
+                                    uniform {
+                                      cornerA {
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
-                                      guiding
-                                    }
-                                  }
-                                  uniform {
-                                    cornerA {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                    cornerB {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                  random {
-                                    size { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                  spiral {
-                                    size { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                  fixedGrid {
-                                    shape
-                                    stepP { arcseconds }
-                                    stepQ { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                }
-                                skyOffsets {
-                                  enumerated {
-                                    values {
-                                      offset {
+                                      cornerB {
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
-                                      guiding
                                     }
-                                  }
-                                  uniform {
-                                    cornerA {
-                                      p { arcseconds }
-                                      q { arcseconds }
+                                    random {
+                                      size { arcseconds }
+                                      center {
+                                        p { arcseconds }
+                                        q { arcseconds }
+                                      }
                                     }
-                                    cornerB {
-                                      p { arcseconds }
-                                      q { arcseconds }
+                                    spiral {
+                                      size { arcseconds }
+                                      center {
+                                        p { arcseconds }
+                                        q { arcseconds }
+                                      }
                                     }
-                                  }
-                                  random {
-                                    size { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                  spiral {
-                                    size { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                  fixedGrid {
-                                    shape
-                                    stepP { arcseconds }
-                                    stepQ { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
+                                    fixedGrid {
+                                      shape
+                                      stepP { arcseconds }
+                                      stepQ { arcseconds }
+                                      center {
+                                        p { arcseconds }
+                                        q { arcseconds }
+                                      }
                                     }
                                   }
                                 }
@@ -1587,8 +1555,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                           "gmosNorthImaging": {
                             "variant": {
                               "grouped": {
-                                "offsets": $objRes,
-                                "skyOffsets": $skyRes
+                                "pattern": { "generators": [ $objRes, $skyRes ] }
                               }
                             }
                           }
@@ -1745,20 +1712,19 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                       variantType
                       grouped {
                         order
-                        skyCount
-                        offsets {
-                          generatorType
-                          enumerated {
-                            values {
-                              offset {
-                                p { microarcseconds }
-                                q { microarcseconds }
+                        pattern {
+                          generators {
+                            generatorType
+                            enumerated {
+                              values {
+                                offset {
+                                  p { microarcseconds }
+                                  q { microarcseconds }
+                                }
                               }
                             }
                           }
-                        }
-                        skyOffsets {
-                          generatorType
+                          segments { generator purpose count guiding }
                         }
                       }
                     }
@@ -1789,18 +1755,21 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                         "variantType": "GROUPED",
                         "grouped": {
                           "order": "INCREASING",
-                          "skyCount": 0,
-                          "offsets": {
-                            "generatorType": "ENUMERATED",
-                            "enumerated": {
-                              "values": [
-                                { "offset": { "p": { "microarcseconds": 10000000 }, "q": { "microarcseconds": 0 } } },
-                                { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": -10000000 } } }
-                              ]
-                            }
-                          },
-                          "skyOffsets": {
-                            "generatorType": "NONE"
+                          "pattern": {
+                            "generators": [
+                              {
+                                "generatorType": "ENUMERATED",
+                                "enumerated": {
+                                  "values": [
+                                    { "offset": { "p": { "microarcseconds": 10000000 }, "q": { "microarcseconds": 0 } } },
+                                    { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": -10000000 } } }
+                                  ]
+                                }
+                              }
+                            ],
+                            "segments": [
+                              { "generator": 0, "purpose": "OBJECT", "count": null, "guiding": null }
+                            ]
                           }
                         }
                       }
@@ -2156,8 +2125,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                       ]
                       variant: {
                         grouped: {
-                          offsets: $obj
-                          skyOffsets: $sky
+                          pattern: { generators: [ $obj, $sky ], segments: [ { generator: 0, purpose: OBJECT } ] }
                         }
                       }
                     }
@@ -2191,73 +2159,40 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                           flamingos2Imaging {
                             variant {
                               grouped {
-                                offsets {
-                                  enumerated {
-                                    values {
-                                      offset {
+                                pattern {
+                                  generators {
+                                    enumerated {
+                                      values {
+                                        offset {
+                                          p { arcseconds }
+                                          q { arcseconds }
+                                        }
+                                        guiding
+                                      }
+                                    }
+                                    uniform {
+                                      cornerA {
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
-                                      guiding
-                                    }
-                                  }
-                                  uniform {
-                                    cornerA {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                    cornerB {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                  random {
-                                    size { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                  spiral {
-                                    size { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                }
-                                skyOffsets {
-                                  enumerated {
-                                    values {
-                                      offset {
+                                      cornerB {
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
-                                      guiding
                                     }
-                                  }
-                                  uniform {
-                                    cornerA {
-                                      p { arcseconds }
-                                      q { arcseconds }
+                                    random {
+                                      size { arcseconds }
+                                      center {
+                                        p { arcseconds }
+                                        q { arcseconds }
+                                      }
                                     }
-                                    cornerB {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                  random {
-                                    size { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
-                                    }
-                                  }
-                                  spiral {
-                                    size { arcseconds }
-                                    center {
-                                      p { arcseconds }
-                                      q { arcseconds }
+                                    spiral {
+                                      size { arcseconds }
+                                      center {
+                                        p { arcseconds }
+                                        q { arcseconds }
+                                      }
                                     }
                                   }
                                 }
@@ -2277,8 +2212,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                           "flamingos2Imaging": {
                             "variant": {
                               "grouped": {
-                                "offsets": $objRes,
-                                "skyOffsets": $skyRes
+                                "pattern": { "generators": [ $objRes, $skyRes ] }
                               }
                             }
                           }

@@ -1522,12 +1522,12 @@ trait DatabaseOperations { this: OdbSuite =>
   private def pinnedSpiralVariant(sizeArcsec: Int, seed: String = DefaultImagingDitherSeed.toString): String =
     s"""variant: {
               grouped: {
-                offsets: {
+                pattern: { generators: [ {
                   spiral: {
                     size: { arcseconds: $sizeArcsec }
                     seed: $seed
                   }
-                }
+                } ], segments: [ { generator: 0, purpose: OBJECT } ] }
               }
             }"""
 
@@ -1797,7 +1797,7 @@ trait DatabaseOperations { this: OdbSuite =>
           gmosNorthImaging: {
             variant: {
               interleaved: {
-                skyCount: 1
+                roundUp: true
               }
             }
             filters: [
@@ -1811,7 +1811,7 @@ trait DatabaseOperations { this: OdbSuite =>
           gmosSouthImaging: {
             variant: {
               interleaved: {
-                skyCount: 1
+                roundUp: true
               }
             }
             filters: [
@@ -1831,14 +1831,14 @@ trait DatabaseOperations { this: OdbSuite =>
             explicitReadoutMode: SCIENCE
             variant: {
               grouped: {
-                offsets: {
+                pattern: { generators: [ {
                   enumerated: {
                     values: [
                       { offset: { p: { microarcseconds: 10000000 }, q: { microarcseconds:         0 } } },
                       { offset: { p: { microarcseconds:        0 }, q: { microarcseconds: -10000000 } } }
                     ]
                   }
-                }
+                } ], segments: [ { generator: 0, purpose: OBJECT } ] }
               }
             }
           }

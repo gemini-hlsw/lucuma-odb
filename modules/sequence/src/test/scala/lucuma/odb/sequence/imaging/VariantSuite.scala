@@ -13,6 +13,7 @@ import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Offset
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
+import lucuma.odb.sequence.imaging.pattern.Segment
 import lucuma.odb.sequence.syntax.hash.*
 
 class VariantSuite extends munit.FunSuite:
@@ -23,11 +24,27 @@ class VariantSuite extends munit.FunSuite:
   private val gen: TelescopeConfigGenerator =
     TelescopeConfigGenerator.Enumerated(NonEmptyList.of(TelescopeConfig(offset, StepGuideState.Enabled, OffsetPurpose.Object)))
 
+  private val none: TelescopeConfigGenerator =
+    TelescopeConfigGenerator.NoGenerator
+
+  private val skyCount: NonNegInt =
+    NonNegInt.unsafeFrom(2)
+
+  private def sky(generator: Int): Segment =
+    Segment(generator, OffsetPurpose.Sky, None, Some(PosInt.unsafeFrom(2)))
+
+  private val all: Segment =
+    Segment(0, OffsetPurpose.Object, None, None)
+
+  // What the migration stores for two sky positions before and after.
+  private val bracket: OffsetPattern =
+    OffsetPattern(List(gen, none, none), NonEmptyList.of(sky(1), all, sky(2)))
+
   private val grouped: Variant.Grouped =
-    Variant.Grouped(WavelengthOrder.Decreasing, gen, NonNegInt.unsafeFrom(2), TelescopeConfigGenerator.NoGenerator, PosInt.MinValue)
+    Variant.Grouped(WavelengthOrder.Decreasing, bracket, false, PosInt.MinValue)
 
   private val interleaved: Variant.Interleaved =
-    Variant.Interleaved(gen, NonNegInt.unsafeFrom(2), TelescopeConfigGenerator.NoGenerator, PosInt.MinValue)
+    Variant.Interleaved(bracket, false, PosInt.MinValue)
 
   private val preImaging: Variant.PreImaging =
     Variant.PreImaging(offset, Offset.Zero, offset, Offset.Zero, PosInt.MinValue)
@@ -42,14 +59,23 @@ class VariantSuite extends munit.FunSuite:
   test("grouped hash with one exposure per offset is unchanged"):
     assertEquals(
       bytes(grouped),
-      Array.concat(grouped.order.hashBytes, grouped.offsets.hashBytes, grouped.skyCount.hashBytes, grouped.skyOffsets.hashBytes).toList
+      Array.concat(grouped.order.hashBytes, gen.hashBytes, skyCount.hashBytes, none.hashBytes).toList
     )
 
   test("interleaved hash with one exposure per offset is unchanged"):
     assertEquals(
       bytes(interleaved),
-      Array.concat(interleaved.offsets.hashBytes, interleaved.skyCount.hashBytes, interleaved.skyOffsets.hashBytes).toList
+      Array.concat(gen.hashBytes, skyCount.hashBytes, none.hashBytes).toList
     )
+
+  test("no sky hashes as a sky count of zero"):
+    val v = Variant.Interleaved(OffsetPattern(List(gen, gen), NonEmptyList.one(all)), false, PosInt.MinValue)
+    assertEquals(bytes(v), Array.concat(gen.hashBytes, NonNegInt.MinValue.hashBytes, gen.hashBytes).toList)
+
+  test("another pattern or round-up changes the hash"):
+    val other = OffsetPattern(List(gen, none), NonEmptyList.of(Segment(0, OffsetPurpose.Object, None, Some(PosInt.unsafeFrom(5))), sky(1)))
+    assertNotEquals(bytes(interleaved.copy(pattern = other)), bytes(interleaved))
+    assertNotEquals(bytes(interleaved.copy(roundUp = true)), bytes(interleaved))
 
   test("preImaging hash with one exposure per offset is unchanged"):
     assertEquals(

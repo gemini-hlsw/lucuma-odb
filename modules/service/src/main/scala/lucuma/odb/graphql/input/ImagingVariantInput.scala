@@ -6,12 +6,10 @@ package input
 
 import cats.syntax.option.*
 import cats.syntax.parallel.*
-import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Offset
-import lucuma.odb.data.Nullable
 import lucuma.odb.graphql.binding.*
 import monocle.Optional
 import monocle.Prism
@@ -24,9 +22,8 @@ object ImagingVariantInput:
 
   case class Grouped(
     order:              Option[WavelengthOrder],
-    offsets:            Nullable[TelescopeConfigGeneratorInput],
-    skyCount:           Option[NonNegInt],
-    skyOffsets:         Nullable[TelescopeConfigGeneratorInput],
+    pattern:            Option[ImagingPatternInput],
+    roundUp:            Option[Boolean],
     exposuresPerOffset: Option[PosInt]
   ) extends ImagingVariantInput:
     def variantType: ImagingVariantType =
@@ -36,9 +33,8 @@ object ImagingVariantInput:
     GenPrism[ImagingVariantInput, Grouped]
 
   case class Interleaved(
-    offsets:            Nullable[TelescopeConfigGeneratorInput],
-    skyCount:           Option[NonNegInt],
-    skyOffsets:         Nullable[TelescopeConfigGeneratorInput],
+    pattern:            Option[ImagingPatternInput],
+    roundUp:            Option[Boolean],
     exposuresPerOffset: Option[PosInt]
   ) extends ImagingVariantInput:
     def variantType: ImagingVariantType =
@@ -62,51 +58,40 @@ object ImagingVariantInput:
 
   val order: Optional[ImagingVariantInput, Option[WavelengthOrder]] =
     Optional[ImagingVariantInput, Option[WavelengthOrder]] {
-      case Grouped(o, _, _, _, _) => o.some
-      case _                      => none
+      case g: Grouped => g.order.some
+      case _          => none
     } { order => {
       case g: Grouped => g.copy(order = order)
       case in         => in
     }}
 
-  val offsets: Optional[ImagingVariantInput, Nullable[TelescopeConfigGeneratorInput]] =
-    Optional[ImagingVariantInput, Nullable[TelescopeConfigGeneratorInput]] {
-      case Grouped(_, o, _, _, _)  => o.some
-      case Interleaved(o, _, _, _) => o.some
-      case _                       => none
-    } { gen => {
-      case g: Grouped     => g.copy(offsets = gen)
-      case i: Interleaved => i.copy(offsets = gen)
+  val pattern: Optional[ImagingVariantInput, Option[ImagingPatternInput]] =
+    Optional[ImagingVariantInput, Option[ImagingPatternInput]] {
+      case g: Grouped     => g.pattern.some
+      case i: Interleaved => i.pattern.some
+      case _              => none
+    } { pattern => {
+      case g: Grouped     => g.copy(pattern = pattern)
+      case i: Interleaved => i.copy(pattern = pattern)
       case in             => in
     }}
 
-  val skyCount: Optional[ImagingVariantInput, Option[NonNegInt]] =
-    Optional[ImagingVariantInput, Option[NonNegInt]] {
-      case Grouped(_, _, c, _, _)  => c.some
-      case Interleaved(_, c, _, _) => c.some
-      case _                       => none
-    } { skyCount => {
-      case g: Grouped     => g.copy(skyCount = skyCount)
-      case i: Interleaved => i.copy(skyCount = skyCount)
-      case in             => in
-    }}
-
-  val skyOffsets: Optional[ImagingVariantInput, Nullable[TelescopeConfigGeneratorInput]] =
-    Optional[ImagingVariantInput, Nullable[TelescopeConfigGeneratorInput]] {
-      case Grouped(_, _, _, o, _)  => o.some
-      case Interleaved(_, _, o, _) => o.some
-      case _                       => none
-    } { gen => {
-      case g: Grouped     => g.copy(skyOffsets = gen)
-      case i: Interleaved => i.copy(skyOffsets = gen)
+  val roundUp: Optional[ImagingVariantInput, Option[Boolean]] =
+    Optional[ImagingVariantInput, Option[Boolean]] {
+      case g: Grouped     => g.roundUp.some
+      case i: Interleaved => i.roundUp.some
+      case _              => none
+    } { roundUp => {
+      case g: Grouped     => g.copy(roundUp = roundUp)
+      case i: Interleaved => i.copy(roundUp = roundUp)
       case in             => in
     }}
 
   val exposuresPerOffset: Optional[ImagingVariantInput, Option[PosInt]] =
     Optional[ImagingVariantInput, Option[PosInt]] {
-      case Grouped(_, _, _, _, k)    => k.some
-      case Interleaved(_, _, _, k)   => k.some
-      case PreImaging(_, _, _, _, k) => k.some
+      case g: Grouped     => g.exposuresPerOffset.some
+      case i: Interleaved => i.exposuresPerOffset.some
+      case p: PreImaging  => p.exposuresPerOffset.some
     } { k => {
       case g: Grouped     => g.copy(exposuresPerOffset = k)
       case i: Interleaved => i.copy(exposuresPerOffset = k)
@@ -114,31 +99,25 @@ object ImagingVariantInput:
     }}
 
   val Default: ImagingVariantInput =
-    Grouped(none, Nullable.Absent, none, Nullable.Absent, none)
+    Grouped(none, none, none, none)
 
   val Binding: Matcher[ImagingVariantInput] =
     val GroupedBinding: Matcher[ImagingVariantInput] =
       ObjectFieldsBinding.rmap:
         case List(
           WavelengthOrderBinding.Option("order", rOrder),
-          TelescopeConfigGeneratorInput.Binding.Nullable("offsets", rOffsets),
-          NonNegIntBinding.NonNullable("skyCount", rSkyCount),
-          TelescopeConfigGeneratorInput.Binding.Nullable("skyOffsets", rSkyOffsets),
+          ImagingPatternInput.Binding.NonNullable("pattern", rPattern),
+          BooleanBinding.NonNullable("roundUp", rRoundUp),
           PosIntBinding.NonNullable("exposuresPerOffset", rExposuresPerOffset)
-        ) => (rOrder, rOffsets, rSkyCount, rSkyOffsets, rExposuresPerOffset).parMapN:
-          (order, offsets, skyCount, skyOffsets, exposuresPerOffset) =>
-            Grouped(order, offsets, skyCount, skyOffsets, exposuresPerOffset)
+        ) => (rOrder, rPattern, rRoundUp, rExposuresPerOffset).parMapN(Grouped.apply)
 
     val InterleavedBinding: Matcher[ImagingVariantInput] =
       ObjectFieldsBinding.rmap:
         case List(
-          TelescopeConfigGeneratorInput.Binding.Nullable("offsets", rOffsets),
-          NonNegIntBinding.NonNullable("skyCount", rSkyCount),
-          TelescopeConfigGeneratorInput.Binding.Nullable("skyOffsets", rSkyOffsets),
+          ImagingPatternInput.Binding.NonNullable("pattern", rPattern),
+          BooleanBinding.NonNullable("roundUp", rRoundUp),
           PosIntBinding.NonNullable("exposuresPerOffset", rExposuresPerOffset)
-        ) => (rOffsets, rSkyCount, rSkyOffsets, rExposuresPerOffset).parMapN:
-          (offsets, skyCount, skyOffsets, exposuresPerOffset) =>
-            Interleaved(offsets, skyCount, skyOffsets, exposuresPerOffset)
+        ) => (rPattern, rRoundUp, rExposuresPerOffset).parMapN(Interleaved.apply)
 
     val PreImagingBinding: Matcher[ImagingVariantInput] =
       ObjectFieldsBinding.rmap:

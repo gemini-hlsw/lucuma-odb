@@ -309,7 +309,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
           ]
           variant: {
             grouped: {
-              offsets: {
+              pattern: { generators: [ {
                 enumerated: {
                   values: [
                     {
@@ -328,8 +328,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                     }
                   ]
                 }
-              }
-              skyOffsets: {
+              }, {
                 random: {
                   size: { arcseconds: 14.0 }
                   center: {
@@ -337,7 +336,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                     q: { arcseconds: 16.0 }
                   }
                 }
-              }
+              } ], segments: [ { generator: 0, purpose: OBJECT } ] }
             }
           }
         }
@@ -352,25 +351,24 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
             filters { filter }
             variant {
               grouped {
-                offsets {
-                  generatorType
-                  enumerated {
-                    values {
-                      offset {
+                pattern {
+                  generators {
+                    generatorType
+                    enumerated {
+                      values {
+                        offset {
+                          p { arcseconds }
+                          q { arcseconds }
+                        }
+                        guiding
+                      }
+                    }
+                    random {
+                      size { arcseconds }
+                      center {
                         p { arcseconds }
                         q { arcseconds }
                       }
-                      guiding
-                    }
-                  }
-                }
-                skyOffsets {
-                  generatorType
-                  random {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
                     }
                   }
                 }
@@ -396,36 +394,42 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                   ],
                   "variant": {
                     "grouped": {
-                      "offsets": {
-                        "generatorType": "ENUMERATED",
-                        "enumerated": {
-                          "values": [
-                            {
-                              "offset": {
-                                "p": { "arcseconds": 10 },
-                                "q": { "arcseconds": 11 }
-                              },
-                              "guiding": "ENABLED"
+                      "pattern": {
+                        "generators": [
+                          {
+                            "generatorType": "ENUMERATED",
+                            "enumerated": {
+                              "values": [
+                                {
+                                  "offset": {
+                                    "p": { "arcseconds": 10 },
+                                    "q": { "arcseconds": 11 }
+                                  },
+                                  "guiding": "ENABLED"
+                                },
+                                {
+                                  "offset": {
+                                    "p": { "arcseconds": 12 },
+                                    "q": { "arcseconds": 13 }
+                                  },
+                                  "guiding": "ENABLED"
+                                }
+                              ]
                             },
-                            {
-                              "offset": {
-                                "p": { "arcseconds": 12 },
-                                "q": { "arcseconds": 13 }
-                              },
-                              "guiding": "ENABLED"
+                            "random": null
+                          },
+                          {
+                            "generatorType": "RANDOM",
+                            "enumerated": null,
+                            "random": {
+                              "size": { "arcseconds": 14 },
+                              "center": {
+                                "p": { "arcseconds": 15 },
+                                "q": { "arcseconds": 16 }
+                              }
                             }
-                          ]
-                        }
-                      },
-                      "skyOffsets": {
-                        "generatorType": "RANDOM",
-                        "random": {
-                          "size": { "arcseconds": 14 },
-                          "center": {
-                            "p": { "arcseconds": 15 },
-                            "q": { "arcseconds": 16 }
                           }
-                        }
+                        ]
                       }
                     }
                   }
@@ -442,7 +446,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
         flamingos2Imaging: {
           variant: {
             grouped: {
-              offsets: {
+              pattern: { generators: [ {
                 enumerated: {
                   values: [
                     {
@@ -454,8 +458,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                     }
                   ]
                 }
-              }
-              skyOffsets: null
+              }, {} ], segments: [ { generator: 0, purpose: OBJECT } ] }
             }
           }
         }
@@ -477,23 +480,29 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                   ],
                   "variant": {
                     "grouped": {
-                      "offsets": {
-                        "generatorType": "ENUMERATED",
-                        "enumerated": {
-                          "values": [
-                            {
-                              "offset": {
-                                "p": { "arcseconds": 17 },
-                                "q": { "arcseconds": 18 }
-                              },
-                              "guiding": "ENABLED"
-                            }
-                          ]
-                        }
-                      },
-                      "skyOffsets": {
-                        "generatorType": "NONE",
-                        "random": null
+                      "pattern": {
+                        "generators": [
+                          {
+                            "generatorType": "ENUMERATED",
+                            "enumerated": {
+                              "values": [
+                                {
+                                  "offset": {
+                                    "p": { "arcseconds": 17 },
+                                    "q": { "arcseconds": 18 }
+                                  },
+                                  "guiding": "ENABLED"
+                                }
+                              ]
+                            },
+                            "random": null
+                          },
+                          {
+                            "generatorType": "NONE",
+                            "enumerated": null,
+                            "random": null
+                          }
+                        ]
                       }
                     }
                   }
@@ -523,49 +532,47 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
             variant {
               grouped {
                 order
-                offsets {
-                  generatorType
-                  spiral {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
+                pattern {
+                  generators {
+                    generatorType
+                    spiral {
+                      size { arcseconds }
+                      center {
+                        p { arcseconds }
+                        q { arcseconds }
+                      }
+                    }
+                    random {
+                      size { arcseconds }
+                      center {
+                        p { arcseconds }
+                        q { arcseconds }
+                      }
                     }
                   }
-                }
-                skyCount
-                skyOffsets {
-                  generatorType
-                  random {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
+                  segments { generator purpose count guiding }
                 }
               }
               interleaved {
-                offsets {
-                  generatorType
-                  spiral {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
+                pattern {
+                  generators {
+                    generatorType
+                    spiral {
+                      size { arcseconds }
+                      center {
+                        p { arcseconds }
+                        q { arcseconds }
+                      }
+                    }
+                    random {
+                      size { arcseconds }
+                      center {
+                        p { arcseconds }
+                        q { arcseconds }
+                      }
                     }
                   }
-                }
-                skyCount
-                skyOffsets {
-                  generatorType
-                  random {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
+                  segments { generator purpose count guiding }
                 }
               }
             }
@@ -573,6 +580,47 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
         }
       }
     """
+
+    val sky =
+      json"""
+        {
+          "generatorType": "RANDOM",
+          "spiral": null,
+          "random": {
+            "size": { "arcseconds": 13 },
+            "center": {
+              "p": { "arcseconds": 14 },
+              "q": { "arcseconds": 15 }
+            }
+          }
+        }
+      """
+
+    val pattern =
+      json"""
+        {
+          "generators": [
+            {
+              "generatorType": "SPIRAL",
+              "spiral": {
+                "size": { "arcseconds": 10 },
+                "center": {
+                  "p": { "arcseconds": 11 },
+                  "q": { "arcseconds": 12 }
+                }
+              },
+              "random": null
+            },
+            $sky,
+            $sky
+          ],
+          "segments": [
+            { "generator": 1, "purpose": "SKY", "count": 2, "guiding": "DISABLED" },
+            { "generator": 0, "purpose": "OBJECT", "count": null, "guiding": "ENABLED" },
+            { "generator": 2, "purpose": "SKY", "count": 2, "guiding": "DISABLED" }
+          ]
+        }
+      """
 
     val update0 = """
       scienceRequirements: {
@@ -592,7 +640,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
           variant: {
             grouped: {
               order: DECREASING
-              offsets: {
+              pattern: { generators: [ {
                 spiral: {
                   size: { arcseconds: 10 }
                   center: {
@@ -600,9 +648,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                     q: { arcseconds: 12 }
                   }
                 }
-              }
-              skyCount: 2
-              skyOffsets: {
+              }, {
                 random: {
                   size: { arcseconds: 13 }
                   center: {
@@ -610,7 +656,15 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                     q: { arcseconds: 15 }
                   }
                 }
-              }
+              }, {
+                random: {
+                  size: { arcseconds: 13 }
+                  center: {
+                    p: { arcseconds: 14 }
+                    q: { arcseconds: 15 }
+                  }
+                }
+              } ], segments: [ { generator: 1, purpose: SKY, count: 2 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 2 } ] }
             }
           }
         }
@@ -633,27 +687,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                   "variant": {
                     "grouped": {
                       "order": "DECREASING",
-                      "offsets": {
-                        "generatorType": "SPIRAL",
-                        "spiral": {
-                          "size": { "arcseconds": 10 },
-                          "center": {
-                            "p": { "arcseconds": 11 },
-                            "q": { "arcseconds": 12 }
-                          }
-                        }
-                      },
-                      "skyCount": 2,
-                      "skyOffsets": {
-                        "generatorType": "RANDOM",
-                        "random": {
-                          "size": { "arcseconds": 13 },
-                          "center": {
-                            "p": { "arcseconds": 14 },
-                            "q": { "arcseconds": 15 }
-                          }
-                        }
-                      }
+                      "pattern": $pattern
                     },
                     "interleaved": null
                   }
@@ -692,15 +726,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                   "variant": {
                     "grouped": null,
                     "interleaved": {
-                      "offsets": {
-                        "generatorType": "NONE",
-                        "spiral": null
-                      },
-                      "skyCount": 0,
-                      "skyOffsets": {
-                        "generatorType": "NONE",
-                        "random": null
-                      }
+                      "pattern": $pattern
                     }
                   }
                 }
@@ -738,15 +764,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                   "variant": {
                     "grouped": {
                       "order": "INCREASING",
-                      "offsets": {
-                        "generatorType": "NONE",
-                        "spiral": null
-                      },
-                      "skyCount": 0,
-                      "skyOffsets": {
-                        "generatorType": "NONE",
-                        "random": null
-                      }
+                      "pattern": $pattern
                     },
                     "interleaved": null
                   }

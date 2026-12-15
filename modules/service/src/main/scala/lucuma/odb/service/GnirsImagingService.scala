@@ -6,7 +6,6 @@ package lucuma.odb.service
 import cats.data.NonEmptyList
 import cats.effect.Concurrent
 import cats.syntax.all.*
-import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import grackle.ResultT
@@ -15,7 +14,6 @@ import lucuma.core.enums.GnirsAcquisitionType
 import lucuma.core.enums.GnirsCamera
 import lucuma.core.enums.GnirsWellDepth
 import lucuma.core.enums.ImagingVariantType
-import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
@@ -29,8 +27,6 @@ import lucuma.odb.data.ObservingModeRowVersion
 import lucuma.odb.graphql.input.GnirsImagingFilterInput
 import lucuma.odb.graphql.input.GnirsImagingInput
 import lucuma.odb.graphql.input.ImagingVariantInput
-import lucuma.odb.graphql.input.TelescopeConfigGeneratorInput
-import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.gnirs as gnirs
 import lucuma.odb.sequence.gnirs.AcquisitionConfig
 import lucuma.odb.sequence.gnirs.imaging.Config
@@ -38,7 +34,6 @@ import lucuma.odb.sequence.gnirs.imaging.Filter
 import lucuma.odb.sequence.imaging.Variant
 import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.GnirsCodecs.*
-import monocle.Optional
 import skunk.*
 import skunk.codec.boolean.bool
 import skunk.codec.numeric.int4
@@ -109,13 +104,10 @@ object GnirsImagingService:
 
             for
               c <- precursorMap
-              o <- services.telescopeConfigGeneratorService.select(oids, OffsetPurpose.Object)
-              s <- services.telescopeConfigGeneratorService.select(oids, OffsetPurpose.Sky)
+              p <- services.telescopeConfigGeneratorService.selectPatterns(oids)
             yield c.view.map { case (oid, (fs, vf, mf)) =>
-              val og = o.getOrElse(oid, TelescopeConfigGenerator.NoGenerator)
-              val sg = s.getOrElse(oid, TelescopeConfigGenerator.NoGenerator)
               oid -> Config(
-                vf.toVariant(og, sg),
+                vf.toVariant(p.get(oid)),
                 fs,
                 mf.camera,
                 mf.defaultWellDepth,
@@ -168,14 +160,6 @@ object GnirsImagingService:
         which:  List[Observation.Id]
       )(using Transaction[F]): F[Result[Unit]] =
 
-        def offsetInput(
-          in: Optional[ImagingVariantInput, Nullable[TelescopeConfigGeneratorInput]]
-        ): TelescopeConfigGeneratorInput =
-          in.getOption(input.variant).flatMap(_.toOption).getOrElse(TelescopeConfigGeneratorInput.NoGeneratorInput)
-
-        val offsets    = offsetInput(ImagingVariantInput.offsets)
-        val skyOffsets = offsetInput(ImagingVariantInput.skyOffsets)
-
         NonEmptyList
           .fromList(which)
           .fold(ResultT.unit[F]): oids =>
@@ -202,9 +186,7 @@ object GnirsImagingService:
               cur <- ResultT.liftF(services.exposureTimeModeService.insertResolvedScienceOnly(stripAcquisition(r)))
               _   <- ResultT.liftF(insertFilters(cur, ObservingModeRowVersion.Current))
 
-              // Insert the offset generators
-              _   <- ResultT.liftF(services.telescopeConfigGeneratorService.insert(oids, offsets, OffsetPurpose.Object))
-              _   <- ResultT.liftF(services.telescopeConfigGeneratorService.insert(oids, skyOffsets, OffsetPurpose.Sky))
+              _   <- ResultT.liftF(services.telescopeConfigGeneratorService.createPattern(oids, input.variant))
             yield ()
           .value
 
@@ -263,31 +245,8 @@ object GnirsImagingService:
 
             etmUpdate *> snUpdate
 
-          def updateOffsetForRole(
-            input:   Nullable[TelescopeConfigGeneratorInput],
-            variant: ImagingVariantType,
-            role:    OffsetPurpose
-          ): F[Unit] =
-            input.toOptionOption.fold(
-              // the offset generator field was Absent, which means we should
-              // default it to no generator when switching variants.
-              services.telescopeConfigGeneratorService.resetWhenVariantNotMatching(
-                oids,
-                GnirsImagingService.ModeTableName,
-                variant,
-                role
-              )
-            ): in =>
-              services.telescopeConfigGeneratorService.replace(oids, in, role)
-
           val offsetUpdates =
-            SET.variant.fold(().pure[F]): v =>
-              val (o, s) = v match
-                case ImagingVariantInput.Grouped(_, offsets, _, skyOffsets, _)  => (offsets, skyOffsets)
-                case ImagingVariantInput.Interleaved(offsets, _, skyOffsets, _) => (offsets, skyOffsets)
-                case _                                                       => (Nullable.Null, Nullable.Null)
-              updateOffsetForRole(o, v.variantType, OffsetPurpose.Object) *>
-              updateOffsetForRole(s, v.variantType, OffsetPurpose.Sky)
+            SET.variant.traverse_(services.telescopeConfigGeneratorService.updatePattern(oids, _))
 
           (for
             _ <- ResultT.liftF(offsetUpdates)
@@ -418,7 +377,7 @@ object GnirsImagingService:
             ${angle_µas.opt},
             $imaging_variant,
             $wavelength_order,
-            $int4_nonneg,
+            $bool,
             $int4_pos,
             $offset,
             $offset,
@@ -436,7 +395,7 @@ object GnirsImagingService:
             acqSkyOffset.map(_.q.toAngle),
             input.variant.variantType,
             ImagingVariantInput.order.getOption(input.variant).flatten.getOrElse(WavelengthOrder.Increasing),
-            ImagingVariantInput.skyCount.getOption(input.variant).flatten.getOrElse(NonNegInt.MinValue),
+            ImagingVariantInput.roundUp.getOption(input.variant).flatten.getOrElse(false),
             ImagingVariantInput.exposuresPerOffset.getOption(input.variant).flatten.getOrElse(PosInt.MinValue),
             ImagingVariantInput.preImaging.getOption(input.variant).flatMap(_.offset1).getOrElse(Offset.Zero),
             ImagingVariantInput.preImaging.getOption(input.variant).flatMap(_.offset2).getOrElse(Offset.Zero),

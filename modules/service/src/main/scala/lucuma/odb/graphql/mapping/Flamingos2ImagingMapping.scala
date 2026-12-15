@@ -23,7 +23,7 @@ import lucuma.odb.graphql.table.*
 trait Flamingos2ImagingMapping[F[_]]
   extends Flamingos2ImagingView[F]
      with ExposureTimeModeMapping[F]
-     with TelescopeConfigGeneratorView[F]
+     with TelescopeConfigGeneratorMapping[F]
      with OptionalFieldMapping[F]
      with Predicates[F] { this: SkunkMapping[F] =>
 
@@ -41,19 +41,17 @@ trait Flamingos2ImagingMapping[F[_]]
     ObjectMapping(Flamingos2ImagingType / "variant" / "grouped")(
       SqlField("observationId",      Flamingos2ImagingView.Grouped.ObservationId, key = true, hidden = true),
       SqlField("order",              Flamingos2ImagingView.Grouped.WavelengthOrder),
-      SqlField("skyCount",           Flamingos2ImagingView.Sky.Count),
+      SqlField("roundUp",            Flamingos2ImagingView.RoundUp),
       SqlField("exposuresPerOffset", Flamingos2ImagingView.ExposuresPerOffset),
-      SqlObject("offsets",           Join(Flamingos2ImagingView.ObservationId, TelescopeConfigGeneratorView.ObjectObservationId)),
-      SqlObject("skyOffsets",        Join(Flamingos2ImagingView.ObservationId, TelescopeConfigGeneratorView.SkyObservationId)),
+      SqlObject("pattern")
     )
 
   lazy val Flamingos2InterleavedImagingMapping: ObjectMapping =
     ObjectMapping(Flamingos2ImagingType / "variant" / "interleaved")(
       SqlField("observationId",      Flamingos2ImagingView.Interleaved.ObservationId, key = true, hidden = true),
-      SqlField("skyCount",           Flamingos2ImagingView.Sky.Count),
+      SqlField("roundUp",            Flamingos2ImagingView.RoundUp),
       SqlField("exposuresPerOffset", Flamingos2ImagingView.ExposuresPerOffset),
-      SqlObject("offsets",           Join(Flamingos2ImagingView.ObservationId, TelescopeConfigGeneratorView.ObjectObservationId)),
-      SqlObject("skyOffsets",        Join(Flamingos2ImagingView.ObservationId, TelescopeConfigGeneratorView.SkyObservationId)),
+      SqlObject("pattern")
     )
 
   lazy val Flamingos2PreImagingMapping: ObjectMapping =
@@ -123,6 +121,8 @@ trait Flamingos2ImagingMapping[F[_]]
       Flamingos2InterleavedImagingMapping,
       Flamingos2PreImagingMapping,
       Flamingos2ImagingVariantMapping,
-      Flamingos2ImagingMapping
+      Flamingos2ImagingMapping,
+      imagingPatternMapping(Flamingos2ImagingType / "variant" / "grouped" / "pattern", Flamingos2ImagingView.Grouped.ObservationId, Flamingos2ImagingView.ObservationId),
+      imagingPatternMapping(Flamingos2ImagingType / "variant" / "interleaved" / "pattern", Flamingos2ImagingView.Interleaved.ObservationId, Flamingos2ImagingView.ObservationId)
     )
 }
