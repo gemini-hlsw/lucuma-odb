@@ -185,7 +185,7 @@ object GroupStandingService:
         // In group order, so that two refreshers upserting the same rows lock
         // them in the same order.
         val rows = standings.toList.sortBy(_._1).map: (gid, s) =>
-          (gid, root, s.status, Statements.decidingGroup(s), progress.get(gid))
+          (gid, root, s.status, s.decidingGroup, progress.get(gid))
         session.execute(Statements.SetReady)(root, reevaluateAt) *>
         session.execute(Statements.DeleteOthers)(root, standings.keys.toList, root) *>
         session.execute(Statements.upsert(rows.length))(rows) *>
@@ -202,12 +202,6 @@ object GroupStandingService:
 
     // deadlock_detected and serialization_failure.
     val TransientSqlStates: Set[String] = Set("40P01", "40001")
-
-    def decidingGroup(s: GroupStanding): Option[Group.Id] =
-      s match
-        case GroupStanding.Viable           => None
-        case GroupStanding.Complete(g)      => Some(g)
-        case GroupStanding.Unschedulable(g) => Some(g)
 
     // The trees whose retry or re-evaluation time has passed, which are few
     // and can't wait behind a stream of edits, then the trees marked (oldest

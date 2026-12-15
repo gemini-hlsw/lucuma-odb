@@ -261,11 +261,7 @@ trait GroupProgressCodec:
     Encoder.instance: s =>
       Json.obj(
         "status"  -> s.status.asJson,
-        "groupId" -> (s match
-          case GroupStanding.Viable           => Option.empty[Group.Id]
-          case GroupStanding.Complete(g)      => Some(g)
-          case GroupStanding.Unschedulable(g) => Some(g)
-        ).asJson
+        "groupId" -> s.decidingGroup.asJson
       )
 
   // The deciding group is required unless viable, and absent when viable.
