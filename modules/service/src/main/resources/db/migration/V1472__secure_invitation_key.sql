@@ -1,6 +1,6 @@
 -- Invitation keys were built from random(), which is not a CSPRNG, and stored as unsalted MD5
 -- hashes. New keys have the format gpp_inv_<id>_<secret>, where <secret> is 32 bytes from
--- gen_random_bytes (pgcrypto) as 64 lowercase hex characters. We store the SHA-256 hash of <secret>.
+-- gen_random_bytes (pgcrypto) as 64 lowercase hex characters. We store the SHA-384 hash of <secret>.
 -- A salt is not necessary because the secret is long and random.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -10,7 +10,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 -- after the UPDATE below. Invitations from before this migration have no hash.
 ALTER TABLE t_invitation
   DROP COLUMN c_key_hash,
-  ADD COLUMN c_key_hash bytea NULL CHECK (octet_length(c_key_hash) = 32);
+  ADD COLUMN c_key_hash bytea NULL CHECK (octet_length(c_key_hash) = 48);
 
 -- Revoke the pending invitations in the old <id>.<secret> format. The others stay as they are.
 UPDATE t_invitation
@@ -32,7 +32,7 @@ CREATE OR REPLACE FUNCTION insert_invitation(
   DECLARE
     invitation_key_id   d_invitation_id := to_hex(nextval('s_invitation_id'::regclass));
     invitation_key      text            := encode(gen_random_bytes(32), 'hex');
-    invitation_key_hash bytea           := sha256(convert_to(invitation_key, 'UTF8'));
+    invitation_key_hash bytea           := sha384(convert_to(invitation_key, 'UTF8'));
   BEGIN
     INSERT INTO t_invitation (
       c_invitation_id,

@@ -357,7 +357,7 @@ object UserInvitationService:
         set c_status = $user_invitation_status
         where c_status = 'pending'
         and c_invitation_id = $user_invitation_id
-        and c_key_hash = sha256(convert_to($varchar, 'UTF8'))
+        and c_key_hash = sha384(convert_to($varchar, 'UTF8'))
         and c_issuer_id <> $user_id -- can't redeem your own invitation
         returning c_program_user_id
       """.query(program_user_id)

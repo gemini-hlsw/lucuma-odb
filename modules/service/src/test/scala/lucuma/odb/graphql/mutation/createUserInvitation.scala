@@ -77,9 +77,9 @@ class createUserInvitation extends OdbSuite:
       Resource.eval(response)
     }
 
-  test("the database stores the SHA-256 hash of the invitation secret"):
-    def sha256(s: String): List[Byte] =
-      MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)).toList
+  test("the database stores the SHA-384 hash of the invitation secret"):
+    def sha384(s: String): List[Byte] =
+      MessageDigest.getInstance("SHA-384").digest(s.getBytes(StandardCharsets.UTF_8)).toList
     for
       pid    <- createProgramAs(pi)
       mid    <- addProgramUserAs(pi, pid)
@@ -88,7 +88,7 @@ class createUserInvitation extends OdbSuite:
                   s.unique(
                     sql"SELECT c_key_hash FROM t_invitation WHERE c_invitation_id = $user_invitation_id".query(bytea)
                   )(inv.id)
-    yield assertEquals(stored.toList, sha256(inv.body))
+    yield assertEquals(stored.toList, sha384(inv.body))
 
   List(ProgramUserRole.Coi, ProgramUserRole.CoiRO, ProgramUserRole.External).foreach: role =>
     test(s"invite ${role.toString.toLowerCase} (key)"):
