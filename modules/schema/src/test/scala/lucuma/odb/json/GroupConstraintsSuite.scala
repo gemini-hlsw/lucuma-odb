@@ -15,17 +15,18 @@ import munit.DisciplineSuite
 class GroupConstraintsSuite extends DisciplineSuite with ArbitraryInstances {
 
   import ArbGroupConstraints.given
-  import groupconstraints.given
 
   {
-    import time.query.given
+    import groupconstraints.query.given
     checkAll("GroupConstraints (query)", CodecTests[GroupConstraints].codec)
   }
 
   {
-    import time.transport.given
+    import groupconstraints.transport.given
     checkAll("GroupConstraints (transport)", CodecTests[GroupConstraints].codec)
   }
+
+  import groupconstraints.decoder.given
 
   test("an OR group's constraints decode from the GraphQL shape"):
     assertEquals(

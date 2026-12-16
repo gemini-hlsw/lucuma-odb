@@ -15,31 +15,34 @@ import lucuma.core.util.TimeSpan
 
 /**
  * The GraphQL `GroupConstraints` interface: `type` names the implementation,
- * whose fields sit beside it.  Times are encoded with whichever
- * `Encoder[TimeSpan]` is in scope (`time.query` or `time.transport`), and
- * decoded from either.
+ * whose fields sit beside it.  The query and transport encoders differ only
+ * in their times (see `time`); the decoder reads either.
  */
-trait GroupConstraintsCodec:
+object groupconstraints:
 
-  import time.decoder.given
+  trait DecoderGroupConstraints:
 
-  given Decoder_GroupConstraints: Decoder[GroupConstraints] =
-    Decoder.instance: c =>
-      c.downField("type").as[GroupConstraintsType].flatMap:
-        case GroupConstraintsType.And =>
-          for
-            o  <- c.downField("ordered").as[Boolean]
-            mi <- c.downField("minimumInterval").as[Option[TimeSpan]]
-            ma <- c.downField("maximumInterval").as[Option[TimeSpan]]
-            s  <- c.downField("strictIntervals").as[Boolean]
-            sn <- c.downField("sameNight").as[Boolean]
-            mn <- c.downField("minimumObservationsPerNight").as[Option[PosShort]]
-            mx <- c.downField("maximumObservationsPerNight").as[Option[PosShort]]
-          yield GroupConstraints.And(o, mi, ma, s, sn, mn, mx)
-        case GroupConstraintsType.Or  =>
-          c.downField("minimumRequired").as[PosShort].map(GroupConstraints.Or(_))
+    import time.decoder.given
 
-  given Encoder_GroupConstraints(using Encoder[TimeSpan]): Encoder[GroupConstraints] =
+    given Decoder[GroupConstraints] =
+      Decoder.instance: c =>
+        c.downField("type").as[GroupConstraintsType].flatMap:
+          case GroupConstraintsType.And =>
+            for
+              o  <- c.downField("ordered").as[Boolean]
+              mi <- c.downField("minimumInterval").as[Option[TimeSpan]]
+              ma <- c.downField("maximumInterval").as[Option[TimeSpan]]
+              s  <- c.downField("strictIntervals").as[Boolean]
+              sn <- c.downField("sameNight").as[Boolean]
+              mn <- c.downField("minimumObservationsPerNight").as[Option[PosShort]]
+              mx <- c.downField("maximumObservationsPerNight").as[Option[PosShort]]
+            yield GroupConstraints.And(o, mi, ma, s, sn, mn, mx)
+          case GroupConstraintsType.Or  =>
+            c.downField("minimumRequired").as[PosShort].map(GroupConstraints.Or(_))
+
+  object decoder extends DecoderGroupConstraints
+
+  private def encoder(using Encoder[TimeSpan]): Encoder[GroupConstraints] =
     Encoder.instance:
       case GroupConstraints.And(o, mi, ma, s, sn, mn, mx) =>
         Json.obj(
@@ -58,4 +61,14 @@ trait GroupConstraintsCodec:
           "minimumRequired" -> n.asJson
         )
 
-object groupconstraints extends GroupConstraintsCodec
+  trait QueryCodec extends DecoderGroupConstraints:
+    given Encoder_GroupConstraints: Encoder[GroupConstraints] =
+      encoder(using time.query.Encoder_TimeSpan)
+
+  object query extends QueryCodec
+
+  trait TransportCodec extends DecoderGroupConstraints:
+    given Encoder_GroupConstraints: Encoder[GroupConstraints] =
+      encoder(using time.transport.Encoder_TimeSpan)
+
+  object transport extends TransportCodec
