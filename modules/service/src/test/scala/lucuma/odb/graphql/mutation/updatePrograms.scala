@@ -82,7 +82,15 @@ class updatePrograms extends OdbSuite {
             "c_mod_program_id"      : false,
             "c_new_program_id"      : null,
             "c_mod_proposal_status" : false,
-            "c_new_proposal_status" : null
+            "c_new_proposal_status" : null,
+            "c_mod_accepted_interrupts_gn" : false,
+            "c_new_accepted_interrupts_gn" : null,
+            "c_mod_accepted_interrupts_gs" : false,
+            "c_new_accepted_interrupts_gs" : null,
+            "c_mod_explicit_interrupt_limit_gn" : false,
+            "c_new_explicit_interrupt_limit_gn" : null,
+            "c_mod_explicit_interrupt_limit_gs" : false,
+            "c_new_explicit_interrupt_limit_gs" : null
           }
           """
         )
@@ -230,7 +238,15 @@ class updatePrograms extends OdbSuite {
             "c_mod_program_id"      : false,
             "c_new_program_id"      : null,
             "c_mod_proposal_status" : false,
-            "c_new_proposal_status" : null
+            "c_new_proposal_status" : null,
+            "c_mod_accepted_interrupts_gn" : false,
+            "c_new_accepted_interrupts_gn" : null,
+            "c_mod_accepted_interrupts_gs" : false,
+            "c_new_accepted_interrupts_gs" : null,
+            "c_mod_explicit_interrupt_limit_gn" : false,
+            "c_new_explicit_interrupt_limit_gn" : null,
+            "c_mod_explicit_interrupt_limit_gs" : false,
+            "c_new_explicit_interrupt_limit_gs" : null
           }
           """
         )
