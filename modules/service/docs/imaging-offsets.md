@@ -108,6 +108,193 @@ A pattern can only be built with `Pattern.from`, which takes the flat lists and 
 
 A filter, a `TelescopeConfig` (offset, guide state, purpose), a number of exposures and an `atom`. Stops with the same `atom` must stay together in the sequence: they are one cycle, or one group of a single pass. When the sequence has no sky stop, `atom` is empty and every exposure stands alone.
 
+## Examples
+
+These are cases of the imaging offset specification, expanded by `Expansion.expand`. Unless stated, there is one exposure per offset and round-up is on.
+
+How to read them:
+
+- **Generators** are numbered from 0. Sizes and steps are in arcseconds.
+- **Segments** are written as purpose, generator, count. `all` means the segment has no count.
+- **Sequence** lists the exposures in order. `J:o3` is an object exposure in filter J at position 3 of the object plot. `J:s2` is a sky exposure at position 2 of the sky plot. `x3` means three exposures at that position.
+- **Plots** are drawn as on the sky, with p growing to the left and q up, all at the same scale. The axes give the distance in arcseconds from the center named in the title. Each position is marked with the number of its first visit, object in blue and sky in orange. Arrows join the positions in visiting order.
+
+### On-source grid
+
+A 3x3 grid on the object, 20 exposures required.
+
+| | |
+|---|---|
+| Generators | 0: fixed grid 3x3, step 20 |
+| Segments | object, 0, 9 |
+| Cycles | 3 |
+| Exposures | 27 object, 0 sky |
+```
+J:o1 J:o2 J:o3 J:o4 J:o5 J:o6 J:o7 J:o8 J:o9
+J:o1 J:o2 J:o3 J:o4 J:o5 J:o6 J:o7 J:o8 J:o9
+J:o1 J:o2 J:o3 J:o4 J:o5 J:o6 J:o7 J:o8 J:o9
+```
+
+![Nine object positions of a 3x3 grid, in visiting order](imaging-offsets/grid.svg)
+
+Round-up finishes the third cycle, so 27 exposures are taken for the 20 required. With no sky in the sequence, every exposure stands alone.
+
+### Object then sky
+
+Five positions on the object, then the same five on blank sky 300" away. 12 exposures required.
+
+| | |
+|---|---|
+| Generators | 0: fixed grid 2x2 with center, step 20<br/>1: the same, centered on p = 300 |
+| Segments | object, 0, 5<br/>sky, 1, 5 |
+| Cycles | 3 |
+| Exposures | 15 object, 15 sky |
+```
+cycle 1: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+cycle 2: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+cycle 3: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+```
+
+![Five object positions and five sky positions, in visiting order](imaging-offsets/object-then-sky.svg)
+
+With round-up off the object exposures stop at 12, and the sky of the third cycle is still taken: 12 object, 15 sky.
+```
+cycle 1: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+cycle 2: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+cycle 3: J:o1 J:o2 J:s1 J:s2 J:s3 J:s4 J:s5
+```
+
+### Alternating object and sky
+
+The same generators, taking one position at a time. 6 exposures required.
+
+| | |
+|---|---|
+| Generators | as in "Object then sky" |
+| Segments | object, 0, 1<br/>sky, 1, 1 |
+| Cycles | 6 |
+| Exposures | 6 object, 6 sky |
+```
+cycle 1: J:o1 J:s1
+cycle 2: J:o2 J:s2
+cycle 3: J:o3 J:s3
+cycle 4: J:o4 J:s4
+cycle 5: J:o5 J:s5
+cycle 6: J:o1 J:s1
+```
+
+![Object and sky positions joined by the moves between them](imaging-offsets/alternating.svg)
+
+Solid arrows are the moves from an object position to its sky position. Dashed arrows are the moves back to the next object position.
+
+Each cycle carries on from where the last one stopped. The grid has five positions, so the sixth cycle wraps to the first.
+
+### Sky bracket
+
+Sky before and after all the object exposures. This is the shape that the old sky count produced. 12 exposures required.
+
+| | |
+|---|---|
+| Generators | 0: spiral, size 30<br/>1: spiral, size 30, centered on p = 300<br/>2: a copy of 1, with the same seed |
+| Segments | sky, 1, 2<br/>object, 0, all<br/>sky, 2, 2 |
+| Cycles | 1 |
+| Exposures | 12 object, 4 sky |
+```
+r:s1 r:s2 r:o1 r:o2 r:o3 r:o4 r:o5 r:o6 r:o7 r:o8 r:o9 r:o10 r:o11 r:o12 r:s1 r:s2
+```
+
+![Twelve object positions of a spiral and two sky positions, in visiting order](imaging-offsets/sky-bracket.svg)
+
+The segment with no count makes this a single pass. The second sky generator is a copy of the first with the same seed, so the sky after repeats the positions of the sky before.
+
+### Random offsets with a sky bracket
+
+One sky generator for both sky segments. 8 exposures required.
+
+| | |
+|---|---|
+| Generators | 0: random, size 30<br/>1: fixed grid 2x2 with center, step 20, centered on p = 300 |
+| Segments | sky, 1, 3<br/>object, 0, all<br/>sky, 1, 3 |
+| Cycles | 1 |
+| Exposures | 8 object, 6 sky |
+```
+J:s1 J:s2 J:s3 J:o1 J:o2 J:o3 J:o4 J:o5 J:o6 J:o7 J:o8 J:s4 J:s5 J:s1
+```
+
+![Eight random object positions and five sky positions, in visiting order](imaging-offsets/random-sky-bracket.svg)
+
+Both sky segments draw from generator 1, so the sky after carries on at positions 4 and 5 and wraps to 1. Compare with the sky bracket above, where a second generator repeats the positions.
+
+### Random with a fixed count
+
+A random generator that makes four positions once and reuses them. 12 exposures required.
+
+| | |
+|---|---|
+| Generators | 0: random, size 30, fixed count 4 |
+| Segments | object, 0, 4 |
+| Cycles | 3 |
+| Exposures | 12 object, 0 sky |
+```
+J:o1 J:o2 J:o3 J:o4
+J:o1 J:o2 J:o3 J:o4
+J:o1 J:o2 J:o3 J:o4
+```
+
+![Four random object positions, in visiting order](imaging-offsets/random-fixed-count.svg)
+
+Without the fixed count the generator would make 12 different positions, one for each draw.
+
+### Two filters
+
+"Object then sky" with J requiring 12 exposures and K requiring 7. J needs three cycles and K two: 25 object and 25 sky exposures in all. Each filter draws its own run of positions, so both visit the same ones.
+
+![Five object and five sky positions, in visiting order](imaging-offsets/object-then-sky.svg)
+
+Every cycle visits the positions above. The two variants differ in which filter each cycle uses:
+
+![The filter of each cycle, grouped and interleaved](imaging-offsets/two-filters.svg)
+
+Grouped finishes J before K:
+```
+cycle 1: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+cycle 2: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+cycle 3: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+cycle 4: K:o1 K:o2 K:o3 K:o4 K:o5 K:s1 K:s2 K:s3 K:s4 K:s5
+cycle 5: K:o1 K:o2 K:o3 K:o4 K:o5 K:s1 K:s2 K:s3 K:s4 K:s5
+```
+
+Interleaved changes filter after each cycle, until a filter has no cycle left:
+```
+cycle 1: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+cycle 2: K:o1 K:o2 K:o3 K:o4 K:o5 K:s1 K:s2 K:s3 K:s4 K:s5
+cycle 3: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+cycle 4: K:o1 K:o2 K:o3 K:o4 K:o5 K:s1 K:s2 K:s3 K:s4 K:s5
+cycle 5: J:o1 J:o2 J:o3 J:o4 J:o5 J:s1 J:s2 J:s3 J:s4 J:s5
+```
+
+### Exposures per offset
+
+Three exposures at each position of a five-position grid.
+
+| | |
+|---|---|
+| Generators | 0: fixed grid 2x2 with center, step 20 |
+| Segments | object, 0, 5 |
+| Exposures per offset | 3 |
+
+![Five object positions, in visiting order](imaging-offsets/exposures-per-offset.svg)
+
+With 12 exposures required and round-up on, the cycle is finished: 15 exposures.
+```
+J:o1x3 J:o2x3 J:o3x3 J:o4x3 J:o5x3
+```
+
+With 7 exposures required and round-up off, the last position gets what is left: 7 exposures.
+```
+J:o1x3 J:o2x3 J:o3
+```
+
 ## Tests
 
 `ExpansionSuite` covers the cases of the imaging offset specification, the rules above, and the validation in `Pattern.from`.

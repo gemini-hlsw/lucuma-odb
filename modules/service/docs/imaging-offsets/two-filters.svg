@@ -1,0 +1,224 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 832 174" width="832" height="174" font-family="Helvetica, Arial, sans-serif">
+  <text x="9" y="20" font-size="14" fill="#6e7781">Grouped</text>
+  <rect x="9" y="30" width="158" height="46" rx="6" fill="#8b949e" fill-opacity="0.18" stroke="#8b949e" stroke-width="1"/>
+  <text x="17" y="45" font-size="11" fill="#6e7781">cycle 1, filter <tspan font-weight="bold">J</tspan></text>
+  <circle cx="20.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="20.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="35.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="35.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="50.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="50.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="65.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="65.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="80.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="80.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="95.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="95.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="110.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="110.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="125.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="125.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="140.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="140.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="155.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="155.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <rect x="173" y="30" width="158" height="46" rx="6" fill="#8b949e" fill-opacity="0.18" stroke="#8b949e" stroke-width="1"/>
+  <text x="181" y="45" font-size="11" fill="#6e7781">cycle 2, filter <tspan font-weight="bold">J</tspan></text>
+  <circle cx="184.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="184.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="199.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="199.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="214.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="214.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="229.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="229.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="244.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="244.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="259.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="259.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="274.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="274.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="289.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="289.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="304.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="304.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="319.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="319.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <rect x="337" y="30" width="158" height="46" rx="6" fill="#8b949e" fill-opacity="0.18" stroke="#8b949e" stroke-width="1"/>
+  <text x="345" y="45" font-size="11" fill="#6e7781">cycle 3, filter <tspan font-weight="bold">J</tspan></text>
+  <circle cx="348.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="348.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="363.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="363.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="378.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="378.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="393.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="393.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="408.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="408.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="423.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="423.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="438.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="438.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="453.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="453.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="468.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="468.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="483.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="483.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <rect x="501" y="30" width="158" height="46" rx="6" fill="none" stroke="#8b949e" stroke-width="1"/>
+  <text x="509" y="45" font-size="11" fill="#6e7781">cycle 4, filter <tspan font-weight="bold">K</tspan></text>
+  <circle cx="512.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="512.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="527.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="527.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="542.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="542.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="557.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="557.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="572.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="572.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="587.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="587.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="602.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="602.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="617.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="617.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="632.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="632.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="647.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="647.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <rect x="665" y="30" width="158" height="46" rx="6" fill="none" stroke="#8b949e" stroke-width="1"/>
+  <text x="673" y="45" font-size="11" fill="#6e7781">cycle 5, filter <tspan font-weight="bold">K</tspan></text>
+  <circle cx="676.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="676.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="691.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="691.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="706.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="706.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="721.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="721.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="736.5" cy="62" r="6.5" fill="#2f81f7"/>
+  <text x="736.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="751.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="751.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="766.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="766.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="781.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="781.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="796.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="796.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="811.5" cy="62" r="6.5" fill="#d4761a"/>
+  <text x="811.5" y="65" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <text x="9" y="104" font-size="14" fill="#6e7781">Interleaved</text>
+  <rect x="9" y="114" width="158" height="46" rx="6" fill="#8b949e" fill-opacity="0.18" stroke="#8b949e" stroke-width="1"/>
+  <text x="17" y="129" font-size="11" fill="#6e7781">cycle 1, filter <tspan font-weight="bold">J</tspan></text>
+  <circle cx="20.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="20.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="35.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="35.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="50.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="50.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="65.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="65.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="80.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="80.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="95.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="95.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="110.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="110.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="125.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="125.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="140.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="140.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="155.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="155.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <rect x="173" y="114" width="158" height="46" rx="6" fill="none" stroke="#8b949e" stroke-width="1"/>
+  <text x="181" y="129" font-size="11" fill="#6e7781">cycle 2, filter <tspan font-weight="bold">K</tspan></text>
+  <circle cx="184.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="184.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="199.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="199.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="214.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="214.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="229.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="229.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="244.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="244.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="259.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="259.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="274.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="274.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="289.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="289.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="304.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="304.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="319.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="319.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <rect x="337" y="114" width="158" height="46" rx="6" fill="#8b949e" fill-opacity="0.18" stroke="#8b949e" stroke-width="1"/>
+  <text x="345" y="129" font-size="11" fill="#6e7781">cycle 3, filter <tspan font-weight="bold">J</tspan></text>
+  <circle cx="348.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="348.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="363.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="363.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="378.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="378.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="393.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="393.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="408.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="408.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="423.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="423.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="438.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="438.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="453.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="453.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="468.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="468.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="483.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="483.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <rect x="501" y="114" width="158" height="46" rx="6" fill="none" stroke="#8b949e" stroke-width="1"/>
+  <text x="509" y="129" font-size="11" fill="#6e7781">cycle 4, filter <tspan font-weight="bold">K</tspan></text>
+  <circle cx="512.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="512.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="527.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="527.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="542.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="542.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="557.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="557.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="572.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="572.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="587.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="587.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="602.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="602.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="617.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="617.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="632.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="632.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="647.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="647.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <rect x="665" y="114" width="158" height="46" rx="6" fill="#8b949e" fill-opacity="0.18" stroke="#8b949e" stroke-width="1"/>
+  <text x="673" y="129" font-size="11" fill="#6e7781">cycle 5, filter <tspan font-weight="bold">J</tspan></text>
+  <circle cx="676.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="676.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="691.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="691.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="706.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="706.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="721.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="721.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="736.5" cy="146" r="6.5" fill="#2f81f7"/>
+  <text x="736.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+  <circle cx="751.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="751.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+  <circle cx="766.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="766.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+  <circle cx="781.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="781.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+  <circle cx="796.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="796.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+  <circle cx="811.5" cy="146" r="6.5" fill="#d4761a"/>
+  <text x="811.5" y="149" font-size="9" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+</svg>

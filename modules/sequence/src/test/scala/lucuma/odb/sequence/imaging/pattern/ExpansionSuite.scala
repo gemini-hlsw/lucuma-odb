@@ -179,6 +179,14 @@ class ExpansionSuite extends FunSuite:
     assertEquals(sky.slice(4, 8).map(_.telescopeConfig), sky.take(4).reverse.map(_.telescopeConfig))
     assertEquals(sky.drop(8).map(_.telescopeConfig), sky.take(8).map(_.telescopeConfig))
 
+  test("interleaved single pass, the sky after is mirrored across its segments"):
+    val pat   = pattern(spiral(), spiral(at(300)), spiral(at(600)))(all(0), seg(1, Sky, 1), seg(2, Sky, 1))
+    val sky   = run(pat, List("g" -> 1, "r" -> 1), FilterOrder.Interleaved).filter(_.telescopeConfig.purpose === Sky)
+    val far   = sky.map(s => Offset.P.signedDecimalArcseconds.get(s.telescopeConfig.offset.p) > 450)
+    // the last segment comes first, and within it the last filter
+    assertEquals(sky.map(_.filter), List("r", "g", "r", "g"))
+    assertEquals(far, List(true, true, false, false))
+
   test("round-up off stops the object exposures but finishes the sky"):
     val stops = run(objectThenSky, List("J" -> 12), roundUp = false)
     assertEquals(counts(stops), (12, 15))

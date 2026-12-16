@@ -147,6 +147,7 @@ object Expansion:
         filters.flatMap((f, _) => List.fill(n)(f)).zip(is).map((f, i) => Draw(f, s, i, 1, 0))
 
     val b = sky(beforeIdx)
+    // Mirrored whole (segments, filters and positions), as the old generation did.
     val a = sky(afterIdx).reverse
 
     plan.zipWithIndex
@@ -198,10 +199,7 @@ object Expansion:
 
     // Each filter draws its own run, so the batch covers the longest one.
     val totals: Map[Int, Int] =
-      draws
-        .groupMapReduce(d => (d.segment.generatorIdx, d.filter))(_.index + 1)(_ max _)
-        .toList
-        .groupMapReduce(_._1._1)(_._2)(_ max _)
+      draws.groupMapReduce(_.segment.generatorIdx)(_.index + 1)(_ max _)
 
     val generators = in.pattern.generators.toList
 
