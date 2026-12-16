@@ -16,7 +16,8 @@ CREATE TYPE e_group_constraints_type AS ENUM ('and', 'or');
 -- offers them only for AND groups, and switching a group from AND to OR left
 -- them behind.  Clear them, as an OR group can no longer have them.  (The
 -- standing triggers mark the trees of the groups this changes, and every
--- tree is marked below anyway.)
+-- tree is marked below anyway.)  Their waivers are kept: a waiver outlives
+-- constraint edits until it is revoked.
 UPDATE t_group
 SET    c_ordered           = false,
        c_min_interval      = NULL,

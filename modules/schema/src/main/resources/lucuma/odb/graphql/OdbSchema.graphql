@@ -16814,6 +16814,10 @@ judged data taken at the wrong time usable.  A waived violation no longer
 counts against the group, while the constraint itself stays as written, so
 that any other violation is still caught.  A waiver is granted only for a
 violation that has happened.  A revoked waiver is kept, but no longer applies.
+
+A waiver outlives edits of the group's constraints, a change to an OR group
+included: it stays active, applying whenever its violation is found again,
+until it is revoked.
 """
 type GroupConstraintWaiver {
   id: GroupConstraintWaiverId!
@@ -25844,7 +25848,11 @@ input WhereGroup {
   "Matches whether the group has any waiver, revoked ones included."
   hasWaiver: WhereBoolean
 
-  "Matches whether the group has an active (unrevoked) waiver."
+  """
+  Matches whether the group has an active (unrevoked) waiver, whether or not
+  its violation is found now: an OR group keeps the waivers it had as an AND
+  group.
+  """
   hasActiveWaiver: WhereBoolean
 
   "Matches whether the group is managed by the system."
