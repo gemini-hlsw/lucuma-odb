@@ -194,7 +194,7 @@ class regenerateProposalSummaries extends OdbSuite
       )
 
   lazy val fixture: Json =
-    decode[Json](Using.resource(Source.fromResource("lucuma/odb/summary/payload-v1.json"))(_.mkString)).toOption.get
+    decode[Json](Using.resource(Source.fromResource("lucuma/odb/summary/payload-v2.json"))(_.mkString)).toOption.get
 
   test("submission enqueues one pending job per partner"):
     for

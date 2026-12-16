@@ -26,7 +26,7 @@ import io.circe.syntax.*
  *    serves the standalone scripts that query the ODB directly.
  *
  * The json shared by both repositories is pyexplore's
- * `pdf/tests/fixtures/payload-v1.json`.
+ * `pdf/tests/fixtures/payload-v2.json`.
  */
 object PdfSummaryJobPayload:
 
