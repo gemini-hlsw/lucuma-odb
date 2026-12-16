@@ -1230,7 +1230,7 @@ lazy val calibrations = project
   )
 
 // Pinned so a deploy always builds the same renderer; bump by PR.
-lazy val pyexploreRef = "b803838a9dede6911666eb22676dbbb087d08a55"
+lazy val pyexploreRef = "5ec3da781fb7feda91e06cc1dde5995879a80a62"
 
 lazy val pdfSummary = project
   .in(file("modules/pdf-summary"))
