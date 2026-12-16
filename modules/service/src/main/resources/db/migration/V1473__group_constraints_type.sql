@@ -5,6 +5,11 @@
 -- c_min_required set, and any group could have any constraint.  The type now
 -- says which it is, and each type's checks keep the other type's settings out.
 
+-- The updates below fire t_group's deferred constraint triggers, and a table
+-- with pending trigger events cannot be altered in the same transaction, so
+-- run them at the end of each statement instead (for this transaction only).
+SET CONSTRAINTS ALL IMMEDIATE;
+
 CREATE TYPE e_group_constraints_type AS ENUM ('and', 'or');
 
 -- An OR group's timing constraints were enforced but never shown: Explore
