@@ -1111,11 +1111,7 @@ trait Codecs extends CoreCodecs {
     int2_nonneg.imap(lucuma.core.model.Extinction.FromRefined.get)(lucuma.core.model.Extinction.FromRefined.reverseGet)
 
   val user_invitation: Codec[UserInvitation] =
-    import UserInvitation.fromString
-    text.eimap(
-      fromString.getOption(_).toRight("Invalid invitatation"))(
-      fromString.reverseGet
-    )
+    text.eimap(UserInvitation.parse)(_.show)
 
   val user_invitation_id: Codec[UserInvitation.Id] =
     import UserInvitation.Id.fromString

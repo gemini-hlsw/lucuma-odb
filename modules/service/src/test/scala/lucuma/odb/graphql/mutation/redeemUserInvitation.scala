@@ -30,10 +30,13 @@ class redeemUserInvitation extends OdbSuite:
   override val httpRequestHandler = invitationEmailRequestHandler
 
   def redeem(inv: UserInvitation, accept: Boolean = true): String =
+    redeemKey(inv.show, accept)
+
+  def redeemKey(key: String, accept: Boolean = true): String =
     s"""
       mutation {
         redeemUserInvitation(input: {
-          key: "${UserInvitation.fromString.reverseGet(inv)}"
+          key: "$key"
           accept: $accept
         }) {
           invitation {
@@ -167,6 +170,36 @@ class redeemUserInvitation extends OdbSuite:
               "Invitation is invalid, or has already been accepted, declined, or revoked."
             ).asLeft
           )
+
+  test("can't redeem an invitation with the wrong secret"):
+    createProgramAs(pi).flatMap: pid =>
+      addProgramUserAs(pi, pid).flatMap: mid =>
+        createUserInvitationAs(pi, mid).flatMap: inv =>
+          expect(
+            user     = pi2,
+            query    = redeem(inv.copy(body = inv.body.reverse)),
+            expected = List(
+              "Invitation is invalid, or has already been accepted, declined, or revoked."
+            ).asLeft
+          )
+
+  test("redeeming an invitation in the old format fails with a clear message"):
+    expect(
+      user     = pi2,
+      query    = redeemKey(s"10d.${"0123456789abcdef" * 6}"),
+      expected = List(
+        s"Argument 'input.key' is invalid: ${UserInvitation.RevokedInvitation}"
+      ).asLeft
+    )
+
+  test("redeeming a malformed key fails"):
+    expect(
+      user     = pi2,
+      query    = redeemKey("bogus"),
+      expected = List(
+        s"Argument 'input.key' is invalid: ${UserInvitation.MalformedInvitation}"
+      ).asLeft
+    )
 
   test("guests can't redeem invitations"):
     createProgramAs(pi).flatMap: pid =>

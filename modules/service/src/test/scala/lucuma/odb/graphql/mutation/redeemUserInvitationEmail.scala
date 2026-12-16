@@ -72,7 +72,7 @@ class redeemUserInvitationEmail extends OdbSuite:
     s"""
       mutation {
         redeemUserInvitation(input: {
-          key: "${UserInvitation.fromString.reverseGet(inv)}"
+          key: "${inv.show}"
           accept: true
         }) {
           invitation { status }
