@@ -5,7 +5,7 @@ set -eu
 
 image=${1:-noirlab/pdf-summary-service}
 itc=${2:-https://itc-dev-4fbd2c8a3171.herokuapp.com/itc}
-payload=modules/service/src/test/resources/lucuma/odb/summary/payload-v1.json
+payload=modules/service/src/test/resources/lucuma/odb/summary/payload-v2.json
 styles="gemini-standard gemini-darp gemini-no-investigators gemini-investigators-at-end noirlab-darp chile"
 
 # The payload's attachment URLs point at an unresolvable host; serve stand-ins from inside the container.

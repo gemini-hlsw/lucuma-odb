@@ -5,10 +5,12 @@ package lucuma.odb.graphql
 package mutation
 
 import cats.effect.IO
+import cats.syntax.either.*
 import eu.timepit.refined.types.numeric.NonNegShort
 import io.circe.literal.*
 import lucuma.core.model.Group
 import lucuma.core.model.User
+import lucuma.core.util.TimeSpan
 import lucuma.odb.data.OdbError
 
 class cloneGroup extends OdbSuite {
@@ -80,9 +82,30 @@ class cloneGroup extends OdbSuite {
       assertEquals(ids1, List(Left(gid1)))
       assertEquals(ids2, Nil)
 
+  test("clone SET that conflicts with the group's constraints"):
+    for
+      pid <- createProgramAs(pi)
+      gid <- createGroupAs(pi, pid, maximumInterval = Some(TimeSpan.fromHours(1).get))
+      _   <- expect(
+               user = pi,
+               query = s"""
+                 mutation {
+                   cloneGroup(input: {
+                     groupId: "$gid",
+                     SET: { constraints: { and: { sameNight: true } } }
+                   }) {
+                     newGroup { id }
+                   }
+                 }
+               """,
+               expected = List("Same night and maximum interval are mutually exclusive.").asLeft
+             )
+      ids <- groupElementsAs(pi, pid, None)
+    yield assertEquals(ids, List(Left(gid)))
+
   test("simple clone of empty top-level group") {
     createProgramAs(pi).flatMap: pid =>
-      createGroupAs(pi, pid) >> createGroupAs(pi, pid, None, None, Some(NonNegShort.unsafeFrom(42)), strictIntervals = Some(true)).flatMap: gid =>
+      createGroupAs(pi, pid) >> createGroupAs(pi, pid, None, None, Some(NonNegShort.unsafeFrom(42))).flatMap: gid =>
         expect(
           user = pi,
           query = s"""
@@ -92,8 +115,7 @@ class cloneGroup extends OdbSuite {
               }) {
                 newGroup {
                   parentIndex
-                  minimumRequired
-                  strictIntervals
+                  constraints { type ... on OrGroupConstraints { minimumRequired } }
                 }
               }
             }
@@ -103,8 +125,7 @@ class cloneGroup extends OdbSuite {
               "cloneGroup" : {
                 "newGroup" : {
                   "parentIndex" : 1,
-                  "minimumRequired" : 42,
-                  "strictIntervals" : true
+                  "constraints" : { "type" : "OR", "minimumRequired" : 42 }
                 }
               }
             }

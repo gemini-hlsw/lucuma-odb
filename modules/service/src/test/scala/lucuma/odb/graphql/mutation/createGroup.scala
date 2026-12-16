@@ -69,13 +69,16 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
                 SET: {
                   name: "My Group"
                   description: "A description"
-                  minimumRequired: 4
-                  ordered: true
-                  minimumInterval: {
-                    hours: 3
-                  }
-                  maximumInterval: {
-                    hours: 36
+                  constraints: {
+                    and: {
+                      ordered: true
+                      minimumInterval: {
+                        hours: 3
+                      }
+                      maximumInterval: {
+                        hours: 36
+                      }
+                    }
                   }
                 }
               }
@@ -84,14 +87,18 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
                 name
                 existence
                 description
-                minimumRequired
-                ordered
-                sameNight
-                minimumInterval {
-                  hours
-                }
-                maximumInterval {
-                  hours
+                constraints {
+                  type
+                  ... on AndGroupConstraints {
+                    ordered
+                    sameNight
+                    minimumInterval {
+                      hours
+                    }
+                    maximumInterval {
+                      hours
+                    }
+                  }
                 }
                 elements {
                   parentGroupId
@@ -110,14 +117,16 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
                 "name" : "My Group",
                 "existence" : "PRESENT",
                 "description" : "A description",
-                "minimumRequired" : 4,
-                "ordered" : true,
-                "sameNight" : false,
-                "minimumInterval" : {
-                  "hours" : 3.000000
-                },
-                "maximumInterval" : {
-                  "hours" : 36.000000
+                "constraints" : {
+                  "type" : "AND",
+                  "ordered" : true,
+                  "sameNight" : false,
+                  "minimumInterval" : {
+                    "hours" : 3.000000
+                  },
+                  "maximumInterval" : {
+                    "hours" : 36.000000
+                  }
                 },
                 "elements" : [
                 ]
@@ -234,7 +243,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
               input: {
                 programId: "$pid",
                 SET: {
-                  minimumRequired: 0
+                  constraints: { or: { minimumRequired: 0 } }
                 }
               }
             ) {
@@ -243,7 +252,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
           }
         """,
         expected = List(
-          "Argument 'input.SET' is invalid: Minimum required must be at least 1."
+          "Argument 'input.SET.constraints.or' is invalid: Minimum required must be at least 1."
         ).asLeft
       )
     }
@@ -261,7 +270,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
                      input: {
                        programId: "$pid"
                        SET: {
-                         minimumRequired: 3
+                         constraints: { or: { minimumRequired: 3 } }
                        }
                        initialContents: [
                          { observationId: "$o1" }
@@ -333,7 +342,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
       _   <- createGroupAs(pi, pid, minRequired = NonNegShort.unsafeFrom(4).some)
     yield ()
 
-  test("cannot create group with sameNighte and maximumInterval"):
+  test("cannot create group with sameNight and maximumInterval"):
     createProgramAs(pi).flatMap { pid =>
       expect(
         user = pi,
@@ -343,8 +352,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
               input: {
                 programId: "$pid",
                 SET: {
-                  sameNight: true
-                  maximumInterval: { hours: 1 }
+                  constraints: { and: { sameNight: true, maximumInterval: { hours: 1 } } }
                 }
               }
             ) {
@@ -353,12 +361,35 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
           }
         """,
         expected = List(
-          "Argument 'input.SET' is invalid: Same night and maximum interval are mutually exclusive."
+          "Argument 'input.SET.constraints.and' is invalid: Same night and maximum interval are mutually exclusive."
         ).asLeft
       )
     }
 
-  test("can create group with sameNight and minimumRequired (OR)"):
+  test("a group is created as an AND group by default"):
+    createProgramAs(pi).flatMap { pid =>
+      expect(
+        user = pi,
+        query = s"""
+          mutation {
+            createGroup(input: { programId: "$pid" }) {
+              group { constraints { type ... on AndGroupConstraints { ordered strictIntervals sameNight } } }
+            }
+          }
+        """,
+        expected = json"""
+          {
+            "createGroup": {
+              "group": {
+                "constraints": { "type": "AND", "ordered": false, "strictIntervals": false, "sameNight": false }
+              }
+            }
+          }
+        """.asRight
+      )
+    }
+
+  test("can create an OR group"):
     createProgramAs(pi).flatMap { pid =>
       expect(
         user = pi,
@@ -368,12 +399,11 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
               input: {
                 programId: "$pid",
                 SET: {
-                  sameNight: true
-                  minimumRequired: 1
+                  constraints: { or: { minimumRequired: 1 } }
                 }
               }
             ) {
-              group { sameNight minimumRequired }
+              group { constraints { type ... on OrGroupConstraints { minimumRequired } } }
             }
           }
         """,
@@ -381,8 +411,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
           {
             "createGroup": {
               "group": {
-                "sameNight": true,
-                "minimumRequired": 1
+                "constraints": { "type": "OR", "minimumRequired": 1 }
               }
             }
           }

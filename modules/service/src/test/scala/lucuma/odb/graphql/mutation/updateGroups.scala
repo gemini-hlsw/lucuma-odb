@@ -31,7 +31,7 @@ class updateGroups extends OdbSuite {
   override lazy val validUsers: List[User] = List(pi, pi2, guest, service)
 
   val inputIntervalError =
-    "Argument 'input.SET' is invalid: Minimum interval must be less than or equal maximum interval."
+    "Argument 'input.SET.constraints.and' is invalid: Minimum interval must be less than or equal maximum interval."
   val odbIntervalError =
     "Minimum interval must be less than or equal maximum interval."
 
@@ -92,11 +92,14 @@ class updateGroups extends OdbSuite {
                   SET: {
                     name: "foo"
                     description: "bar"
-                    ordered: false
-                    minimumRequired: 4
-                    minimumInterval: { hours: 3 }
-                    maximumInterval: { hours: 55 }
-                    strictIntervals: true
+                    constraints: {
+                      and: {
+                        ordered: false
+                        minimumInterval: { hours: 3 }
+                        maximumInterval: { hours: 55 }
+                        strictIntervals: true
+                      }
+                    }
                   }
                 }
               ) {
@@ -104,12 +107,16 @@ class updateGroups extends OdbSuite {
                   id
                   name
                   description
-                  ordered
-                  strictIntervals
-                  sameNight
-                  minimumRequired
-                  minimumInterval { minutes }
-                  maximumInterval { minutes }
+                  constraints {
+                    type
+                    ... on AndGroupConstraints {
+                      ordered
+                      strictIntervals
+                      sameNight
+                      minimumInterval { minutes }
+                      maximumInterval { minutes }
+                    }
+                  }
                 }
               }
             }
@@ -122,30 +129,34 @@ class updateGroups extends OdbSuite {
                     "id" : $g1,
                     "name" : "foo",
                     "description": "bar",
-                    "ordered": false,
-                    "strictIntervals": true,
-                    "sameNight": false,
-                    "minimumRequired": 4,
-                    "minimumInterval" : {
-                      "minutes" : 180.000000
-                    },
-                    "maximumInterval" : {
-                      "minutes" : 3300.000000
+                    "constraints": {
+                      "type": "AND",
+                      "ordered": false,
+                      "strictIntervals": true,
+                      "sameNight": false,
+                      "minimumInterval" : {
+                        "minutes" : 180.000000
+                      },
+                      "maximumInterval" : {
+                        "minutes" : 3300.000000
+                      }
                     }
                   },
                   {
                     "id" : $g2,
                     "name" : "foo",
                     "description": "bar",
-                    "ordered": false,
-                    "strictIntervals": true,
-                    "sameNight": false,
-                    "minimumRequired": 4,
-                    "minimumInterval" : {
-                      "minutes" : 180.000000
-                    },
-                    "maximumInterval" : {
-                      "minutes" : 3300.000000
+                    "constraints": {
+                      "type": "AND",
+                      "ordered": false,
+                      "strictIntervals": true,
+                      "sameNight": false,
+                      "minimumInterval" : {
+                        "minutes" : 180.000000
+                      },
+                      "maximumInterval" : {
+                        "minutes" : 3300.000000
+                      }
                     }
                   }
                 ]
@@ -627,8 +638,12 @@ class updateGroups extends OdbSuite {
               input: {
                 programId: "$pid"
                 SET: {
-                  minimumInterval: { seconds: 5 }
-                  maximumInterval: { seconds: 4 }
+                  constraints: {
+                    and: {
+                      minimumInterval: { seconds: 5 }
+                      maximumInterval: { seconds: 4 }
+                    }
+                  }
                 }
               }
             ) {
@@ -678,8 +693,12 @@ class updateGroups extends OdbSuite {
         mutation {
           updateGroups(input: {
             SET: {
-              ${minimumInterval.toSetter("min")}
-              ${maximumInterval.toSetter("max")}
+              constraints: {
+                and: {
+                  ${minimumInterval.toSetter("min")}
+                  ${maximumInterval.toSetter("max")}
+                }
+              }
             },
             WHERE: {
               id: { EQ: ${gid.asJson} }
@@ -839,15 +858,15 @@ class updateGroups extends OdbSuite {
         query = s"""
           mutation {
             updateGroups(input: {
-              SET: { sameNight: true },
+              SET: { constraints: { and: { sameNight: true } } },
               WHERE: { id: { IN: [${gid.asJson}] } }
-            }) { groups { id sameNight } }
+            }) { groups { id constraints { ... on AndGroupConstraints { sameNight } } } }
           }
         """,
         expected = Right(json"""
           {
             "updateGroups": {
-              "groups": [ { "id": $gid, "sameNight": true } ]
+              "groups": [ { "id": $gid, "constraints": { "sameNight": true } } ]
             }
           }
         """)
@@ -873,7 +892,7 @@ class updateGroups extends OdbSuite {
       query = s"""
         mutation {
           updateGroups(input: {
-            SET: { $setFragment },
+            SET: { constraints: { $setFragment } },
             WHERE: { id: { EQ: ${gid.asJson} } }
           }) { groups { id } }
         }
@@ -885,18 +904,18 @@ class updateGroups extends OdbSuite {
     for {
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
-      _   <- updateSameNight(pi, gid, "sameNight: true", None)
-      _   <- updateSameNight(pi, gid, "maximumInterval: { hours: 1 }", sameNightDbError.some)
+      _   <- updateSameNight(pi, gid, "and: { sameNight: true }", None)
+      _   <- updateSameNight(pi, gid, "and: { maximumInterval: { hours: 1 } }", sameNightDbError.some)
     } yield ()
 
   private def updateMinimumRequired(gid: Group.Id, value: Int): String =
     s"""
       mutation {
         updateGroups(input: {
-          SET: { minimumRequired: $value }
+          SET: { constraints: { or: { minimumRequired: $value } } }
           WHERE: { id: { EQ: ${gid.asJson} } }
         }) {
-          groups { id minimumRequired }
+          groups { id constraints { ... on OrGroupConstraints { minimumRequired } } }
         }
       }
     """
@@ -909,7 +928,7 @@ class updateGroups extends OdbSuite {
                user = pi,
                query = updateMinimumRequired(gid, 0),
                expected = List(
-                 "Argument 'input.SET' is invalid: Minimum required must be at least 1."
+                 "Argument 'input.SET.constraints.or' is invalid: Minimum required must be at least 1."
                ).asLeft
              )
     yield ()
@@ -929,7 +948,7 @@ class updateGroups extends OdbSuite {
                      "groups": [
                        {
                          "id": $gid,
-                         "minimumRequired": 2
+                         "constraints": { "minimumRequired": 2 }
                        }
                      ]
                    }
@@ -968,7 +987,7 @@ class updateGroups extends OdbSuite {
                      "groups": [
                        {
                          "id": $gid,
-                         "minimumRequired": 1
+                         "constraints": { "minimumRequired": 1 }
                        }
                      ]
                    }
@@ -994,8 +1013,8 @@ class updateGroups extends OdbSuite {
     yield ()
 
   private def minimumRequiredAs(gid: Group.Id): IO[Option[Int]] =
-    query(pi, s"""query { group(groupId: "$gid") { minimumRequired } }""")
-      .map(_.hcursor.downFields("group", "minimumRequired").require[Option[Int]])
+    query(pi, s"""query { group(groupId: "$gid") { constraints { ... on OrGroupConstraints { minimumRequired } } } }""")
+      .map(_.hcursor.downFields("group", "constraints", "minimumRequired").require[Option[Int]])
 
   // The database clamps a stale minimumRequired down as elements leave; see the
   // *_clamp_min_required triggers.
@@ -1007,7 +1026,7 @@ class updateGroups extends OdbSuite {
       _   <- createObservationInGroupAs(pi, pid, gid.some)
       _   <- createObservationInGroupAs(pi, pid, gid.some)
       _   <- expect(user = pi, query = updateMinimumRequired(gid, 3), expected = Right(json"""
-               { "updateGroups": { "groups": [ { "id": $gid, "minimumRequired": 3 } ] } }
+               { "updateGroups": { "groups": [ { "id": $gid, "constraints": { "minimumRequired": 3 } } ] } }
              """))
       _   <- moveObservationAs(pi, o1, none)
       m   <- minimumRequiredAs(gid)
@@ -1020,7 +1039,7 @@ class updateGroups extends OdbSuite {
       o1  <- createObservationInGroupAs(pi, pid, gid.some)
       _   <- createObservationInGroupAs(pi, pid, gid.some)
       _   <- expect(user = pi, query = updateMinimumRequired(gid, 2), expected = Right(json"""
-               { "updateGroups": { "groups": [ { "id": $gid, "minimumRequired": 2 } ] } }
+               { "updateGroups": { "groups": [ { "id": $gid, "constraints": { "minimumRequired": 2 } } ] } }
              """))
       _   <- deleteObservation(pi, o1)
       m   <- minimumRequiredAs(gid)
@@ -1035,23 +1054,31 @@ class updateGroups extends OdbSuite {
       o1  <- createObservationInGroupAs(pi, pid, gid.some)
       _   <- createObservationInGroupAs(pi, pid, gid.some)
       _   <- expect(user = pi, query = updateMinimumRequired(gid, 2), expected = Right(json"""
-               { "updateGroups": { "groups": [ { "id": $gid, "minimumRequired": 2 } ] } }
+               { "updateGroups": { "groups": [ { "id": $gid, "constraints": { "minimumRequired": 2 } } ] } }
              """))
       _   <- moveObservationAs(pi, o1, gid.some)
       m   <- minimumRequiredAs(gid)
     yield assertEquals(m, 2.some)
 
-  // An emptied group keeps its value: minimumRequired is the only marker of OR-ness, so clearing
-  // it would silently turn the group into an AND group.
+  // An emptied group keeps its value: an OR group always has a minimum.
   test("minimumRequired is left alone when the group is emptied"):
     for
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
       o1  <- createObservationInGroupAs(pi, pid, gid.some)
       _   <- expect(user = pi, query = updateMinimumRequired(gid, 1), expected = Right(json"""
-               { "updateGroups": { "groups": [ { "id": $gid, "minimumRequired": 1 } ] } }
+               { "updateGroups": { "groups": [ { "id": $gid, "constraints": { "minimumRequired": 1 } } ] } }
              """))
       _   <- moveObservationAs(pi, o1, none)
+      m   <- minimumRequiredAs(gid)
+    yield assertEquals(m, 1.some)
+
+  // An empty group accepts any minimum, which the first elements added lower.
+  test("minimumRequired of an empty group is clamped when an element is added"):
+    for
+      pid <- createProgramAs(pi)
+      gid <- createGroupAs(pi, pid, minRequired = NonNegShort.unsafeFrom(5).some)
+      _   <- createObservationInGroupAs(pi, pid, gid.some)
       m   <- minimumRequiredAs(gid)
     yield assertEquals(m, 1.some)
 
@@ -1081,6 +1108,9 @@ class updateGroups extends OdbSuite {
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
       _   <- createObservationInGroupAs(pi, pid, gid.some)
+      _   <- expect(user = pi, query = updateMinimumRequired(gid, 1), expected = Right(json"""
+               { "updateGroups": { "groups": [ { "id": $gid, "constraints": { "minimumRequired": 1 } } ] } }
+             """))
       _   <- forceMinimumRequired(gid, 5)
       m   <- minimumRequiredAs(gid)
     yield assertEquals(m, 1.some)
@@ -1092,7 +1122,7 @@ class updateGroups extends OdbSuite {
       c1  <- createGroupAs(pi, pid, gid.some)
       _   <- createGroupAs(pi, pid, gid.some)
       _   <- expect(user = pi, query = updateMinimumRequired(gid, 2), expected = Right(json"""
-               { "updateGroups": { "groups": [ { "id": $gid, "minimumRequired": 2 } ] } }
+               { "updateGroups": { "groups": [ { "id": $gid, "constraints": { "minimumRequired": 2 } } ] } }
              """))
       _   <- expect(
                user = pi,
@@ -1111,13 +1141,65 @@ class updateGroups extends OdbSuite {
       m   <- minimumRequiredAs(gid)
     yield assertEquals(m, 1.some)
 
-  test("can set minimumRequired on a sameNight group"):
-    for {
+  private def constraintsAs(gid: Group.Id): IO[Json] =
+    query(pi, s"""
+      query {
+        group(groupId: "$gid") {
+          constraints {
+            type
+            ... on AndGroupConstraints { ordered sameNight maximumInterval { hours } }
+            ... on OrGroupConstraints { minimumRequired }
+          }
+        }
+      }
+    """).map(_.hcursor.downFields("group", "constraints").require[Json])
+
+  test("an AND edit changes only the fields it gives"):
+    for
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
-      _   <- updateSameNight(pi, gid, "sameNight: true", None)
-      _   <- updateSameNight(pi, gid, "minimumRequired: 1", None)
-    } yield ()
+      _   <- updateSameNight(pi, gid, "and: { sameNight: true }", None)
+      _   <- updateSameNight(pi, gid, "and: { ordered: true }", None)
+      c   <- constraintsAs(gid)
+    yield assertEquals(c, json"""{ "type": "AND", "ordered": true, "sameNight": true, "maximumInterval": null }""")
+
+  test("an AND group's settings are cleared when it becomes an OR group"):
+    for
+      pid <- createProgramAs(pi)
+      gid <- createGroupAs(pi, pid)
+      _   <- updateSameNight(pi, gid, "and: { sameNight: true, ordered: true }", None)
+      _   <- updateSameNight(pi, gid, "or: { minimumRequired: 1 }", None)
+      c0  <- constraintsAs(gid)
+      _   <- updateSameNight(pi, gid, "and: { }", None)
+      c1  <- constraintsAs(gid)
+    yield
+      assertEquals(c0, json"""{ "type": "OR", "minimumRequired": 1 }""")
+      // Back to AND, with the defaults rather than the old settings.
+      assertEquals(c1, json"""{ "type": "AND", "ordered": false, "sameNight": false, "maximumInterval": null }""")
+
+  test("an OR group becoming an AND group takes the fields given"):
+    for
+      pid <- createProgramAs(pi)
+      gid <- createGroupAs(pi, pid)
+      _   <- updateSameNight(pi, gid, "or: { minimumRequired: 1 }", None)
+      _   <- updateSameNight(pi, gid, "and: { maximumInterval: { hours: 2 } }", None)
+      c   <- constraintsAs(gid)
+    yield assertEquals(c, json"""{ "type": "AND", "ordered": false, "sameNight": false, "maximumInterval": { "hours": 2.000000 } }""")
+
+  test("constraints can't be both AND and OR"):
+    for
+      pid <- createProgramAs(pi)
+      gid <- createGroupAs(pi, pid)
+      r   <- updateSameNight(pi, gid, "and: { ordered: true }, or: { minimumRequired: 1 }", None).attempt
+    yield assert(r.isLeft)
+
+  test("the database keeps an OR group free of AND settings"):
+    for
+      pid <- createProgramAs(pi)
+      gid <- createGroupAs(pi, pid)
+      _   <- updateSameNight(pi, gid, "or: { minimumRequired: 1 }", None)
+      r   <- withSession(_.execute(sql"update t_group set c_ordered = true where c_group_id = $group_id".command)(gid)).attempt
+    yield assert(r.isLeft)
 
   test("can move per-observation calibration system group"):
     for {

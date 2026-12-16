@@ -15,7 +15,7 @@ import cats.syntax.functor.*
 import cats.syntax.functorFilter.*
 import cats.syntax.monoid.*
 import cats.syntax.traverse.*
-import eu.timepit.refined.types.numeric.NonNegShort
+import eu.timepit.refined.types.numeric.PosShort
 import lucuma.core.enums.ScienceBand
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
@@ -120,14 +120,14 @@ object TimeEstimateService:
           CalculatedValue(cv.state, CategorizedTimeRange.single(cv.value))
 
       def parentRange(
-        minRequired: Option[NonNegShort],
+        minRequired: Option[PosShort],
         children:    List[Option[CalculatedValue[CategorizedTimeRange]]]
       ): Option[CalculatedValue[CategorizedTimeRange]] =
         // combine after skipping any elements for which we cannot compute the
         // time estimate
         val valid = children.flattenOption
 
-        // If no expicit `minRequired` is set, only count the complete and
+        // An AND group (no `minRequired`) counts only the complete and
         // Approved (i.e., valid) observations.
         combine(minRequired.fold(valid.size)(_.value.toInt), valid)
 
@@ -143,8 +143,8 @@ object TimeEstimateService:
           t match
             case GroupTree.Leaf(oid)                                                     =>
               leafRange(oid, m)
-            case GroupTree.Branch(groupId = gid, minRequired = min, children = children) =>
-              val r = parentRange(min, children.map(go))
+            case GroupTree.Branch(groupId = gid, constraints = c, children = children) =>
+              val r = parentRange(c.fold(_ => None, o => Some(o.minimumRequired)), children.map(go))
               groups += gid -> r
               r
             case GroupTree.Root(_, children)                                             =>

@@ -6,7 +6,6 @@ package lucuma.odb.logic
 import cats.Order.catsKernelOrderingForOrder
 import cats.syntax.either.*
 import eu.timepit.refined.types.numeric.NonNegInt
-import eu.timepit.refined.types.numeric.NonNegShort
 import eu.timepit.refined.types.numeric.PosInt
 import eu.timepit.refined.types.numeric.PosShort
 import eu.timepit.refined.types.string.NonEmptyString
@@ -25,6 +24,7 @@ import lucuma.core.model.ObservingNight
 import lucuma.core.model.User
 import lucuma.core.model.group.GroupConstraintViolation as Violation
 import lucuma.core.model.group.GroupConstraintWaiver
+import lucuma.core.model.group.GroupConstraints
 import lucuma.core.model.group.GroupProgress
 import lucuma.core.model.group.GroupStanding
 import lucuma.core.model.group.GroupWindow
@@ -77,9 +77,10 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   def done(n: Long, t: Timestamp, site: Site = Site.GN, start: Option[Timestamp] = None): Node =
     leaf(n, ExecutionState.Completed, Some(t), site, start = start.orElse(Some(t)))
 
-  // Strict intervals by default, unlike a new group, so that most tests see
-  // every violation make the group unschedulable.  The strictness tests turn
-  // it off.
+  // An OR group when `min` is given, which can have no other constraints,
+  // and otherwise an AND group.  Strict intervals by default, unlike a new
+  // group, so that most tests see every violation make the group
+  // unschedulable.  The strictness tests turn it off.
   def branch(
     n:         Long,
     children:  List[Node],
@@ -95,19 +96,27 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     Node(
       GroupTree.Branch(
         groupId          = gid(n),
-        minRequired      = min.map(m => NonNegShort.unsafeFrom(m.toShort)),
-        ordered          = ordered,
+        constraints      = min.fold(
+          GroupConstraints.And(
+            ordered                     = ordered,
+            minimumInterval             = minI,
+            maximumInterval             = maxI,
+            strictIntervals             = strict,
+            sameNight                   = sameNight,
+            minimumObservationsPerNight = minN.map(m => PosShort.unsafeFrom(m.toShort)),
+            maximumObservationsPerNight = maxN.map(m => PosShort.unsafeFrom(m.toShort))
+          )
+        ): m =>
+          require(
+            !ordered && minI.isEmpty && maxI.isEmpty && !sameNight && minN.isEmpty && maxN.isEmpty,
+            "An OR group can have no other constraints."
+          )
+          GroupConstraints.Or(PosShort.unsafeFrom(m.toShort)),
         children         = children.map(_.child),
         name             = None,
         description      = None,
-        minInterval      = minI,
-        maxInterval      = maxI,
-        strictIntervals  = strict,
         system           = false,
-        calibrationRoles = Nil,
-        sameNight        = sameNight,
-        minObsPerNight   = minN.map(m => PosShort.unsafeFrom(m.toShort)),
-        maxObsPerNight   = maxN.map(m => PosShort.unsafeFrom(m.toShort))
+        calibrationRoles = Nil
       ),
       children.flatMap(_.facts).toMap
     )
@@ -278,12 +287,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
       ongoing(0, 1)
     )
 
-  test("an ordered group has started with an element past its first required executing or rejected"):
-    val g = (second: Node) => branch(1, List(leaf(1), second), min = Some(1), ordered = true)
-    assertEquals(eval(g(leaf(2, ExecutionState.Ongoing, start = Some(t0))), t0 +| hours(1)), ongoing(0, 1))
-    assertEquals(eval(g(assessed(2, t0, ObservationQaState.Fail)), t0 +| hours(1)), ongoing(0, 1))
-    assertEquals(eval(g(leaf(2)), t0 +| hours(1)), pending(1))
-
   test("a failed completion doesn't count"):
     assertEquals(
       eval(branch(1, List(assessed(1, t0, ObservationQaState.Fail), leaf(2, ExecutionState.Ongoing)), min = Some(1))),
@@ -306,10 +309,9 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val g = branch(
       1,
       List(done(1, t0), assessed(2, t0 +| minutes(30), ObservationQaState.Fail), done(3, t0 +| hours(2))),
-      min  = Some(2),
       minI = Some(hours(1))
     )
-    assertEquals(eval(g, now = t0 +| hours(3)), complete(2, 2))
+    assertEquals(eval(g, now = t0 +| hours(3)), unschedulable(2, 3, InsufficientElements))
 
   test("an observation still executing counts as started whatever its QA so far"):
     assertEquals(
@@ -346,11 +348,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(eval(g(leaf(3)), t0 +| hours(1)), ongoing(1, 2))
     assertEquals(eval(g(done(3, t0 +| hours(1))), t0 +| hours(2)), complete(2, 2))
 
-  test("ordered with a minimum, a replacement takes a rejected completion's place"):
-    val g = (third: Node) => branch(1, List(assessed(1, t0, ObservationQaState.Fail), done(2, t0 +| hours(1)), third), min = Some(2), ordered = true)
-    assertEquals(eval(g(leaf(3)), t0 +| hours(2)), ongoing(1, 2))
-    assertEquals(eval(g(done(3, t0 +| hours(2))), t0 +| hours(3)), complete(2, 2))
-
   test("a calibration group goes with its rejected science observation"):
     val telluric = leaf(3, ExecutionState.Completed, Some(t0 +| hours(1)), start = Some(t0 +| hours(1)), role = Some(CalibrationRole.Telluric), science = Some(2))
     val sub      = branch(2, List(assessed(2, t0, ObservationQaState.Usable), telluric))
@@ -358,10 +355,10 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(all(gid(2)), unschedulable(0, 2, InsufficientElements))
     assertEquals(all(gid(1)), unschedulable(1, 2, InsufficientElements))
 
-  test("a rejected calibration group is left out of a parent with a minimum"):
+  test("a rejected calibration group is left out of an OR parent"):
     val telluric = leaf(3, ExecutionState.Completed, Some(t0 +| hours(1)), start = Some(t0 +| hours(1)), role = Some(CalibrationRole.Telluric), science = Some(2))
     val sub      = branch(2, List(assessed(2, t0, ObservationQaState.Usable), telluric))
-    val all      = evalAll(branch(1, List(sub, done(1, t0)), min = Some(1), ordered = true), t0 +| hours(2))
+    val all      = evalAll(branch(1, List(sub, done(1, t0)), min = Some(1)), t0 +| hours(2))
     assertEquals(all(gid(1)), complete(1, 1))
 
   test("a calibration group's telluric still to do goes with its rejected science observation"):
@@ -410,15 +407,15 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val all = evalAll(branch(1, List(done(1, t0), sub)), t0 +| hours(1))
     assertEquals(all(gid(2)), unschedulable(0, 2, InsufficientElements))
     assertEquals(all(gid(1)), unschedulable(1, 2, InsufficientElements))
-    // Left out of an ordered parent with a minimum, rather than blocking it.
-    assertEquals(eval(branch(1, List(sub, done(1, t0)), min = Some(1), ordered = true), t0 +| hours(1)), complete(1, 1))
+    // Left out of an OR parent, rather than blocking it.
+    assertEquals(eval(branch(1, List(sub, done(1, t0)), min = Some(1)), t0 +| hours(1)), complete(1, 1))
 
   test("a subgroup with some rejected observations is unschedulable, not rejected, in its parent"):
     val sub = branch(2, List(done(2, t0), assessed(3, t0, ObservationQaState.Fail)))
-    val all = evalAll(branch(1, List(sub, done(1, t0)), min = Some(1), ordered = true), t0 +| hours(1))
+    val all = evalAll(branch(1, List(sub, done(1, t0))), t0 +| hours(1))
     assertEquals(all(gid(2)), unschedulable(1, 2, InsufficientElements))
-    // The observation after it, which never counts, completed first as well.
-    assertEquals(all(gid(1)), unschedulable(0, 1, Order, SubgroupUnschedulable))
+    // A rejected subgroup would leave the parent too few elements instead.
+    assertEquals(all(gid(1)), unschedulable(1, 2, SubgroupUnschedulable))
 
   test("a group with nothing viable is empty, and its parent leaves it out"):
     val empty  = branch(2, List(leaf(2, inactive = true), leaf(3, inactive = true)))
@@ -457,74 +454,31 @@ class GroupProgressEvaluatorSuite extends FunSuite:
       List(Order)
     )
 
-  test("ordered n of m: requires the first n"):
-    assertEquals(
-      eval(branch(1, List(done(1, t0), done(2, t0 +| hours(1)), leaf(3)), min = Some(2), ordered = true)),
-      complete(2, 2)
-    )
-    // The third element never counts, but completing it before the second is
-    // out of order.
-    assertEquals(
-      eval(branch(1, List(done(1, t0), leaf(2), done(3, t0 +| hours(1))), min = Some(2), ordered = true)),
-      unschedulable(1, 2, Order)
-    )
-
-  test("ordered n of m: an element after the first n completing first is out of order"):
-    assertEquals(
-      eval(branch(1, List(done(1, t0 +| hours(1)), done(2, t0 +| hours(2)), done(3, t0)), min = Some(2), ordered = true)),
-      unschedulable(2, 2, Order)
-    )
-
-  test("ordered n of m: elements after the first n completing after them, in order, are extra"):
-    assertEquals(
-      eval(branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t0 +| hours(2))), min = Some(2), ordered = true)),
-      complete(2, 2)
-    )
-    assertEquals(
-      eval(branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t0 +| hours(2)), done(4, t0 +| hours(3))), min = Some(2), ordered = true)),
-      complete(2, 2)
-    )
-
-  test("ordered n of m: elements after the first n are held to the order among themselves"):
-    // The fourth completes while the third is still to do, or before it.
-    assertEquals(
-      eval(branch(1, List(done(1, t0), done(2, t0 +| hours(1)), leaf(3), done(4, t0 +| hours(2))), min = Some(2), ordered = true)),
-      unschedulable(2, 2, Order)
-    )
-    assertEquals(
-      eval(branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t0 +| hours(3)), done(4, t0 +| hours(2))), min = Some(2), ordered = true)),
-      unschedulable(2, 2, Order)
-    )
-
-  test("ordered n of m with per-night limits: an element after the first n completing first is out of order at once"):
-    // The surplus element completes before the first starts, closer than the
-    // minimum interval: the group is unschedulable as soon as it completes,
-    // not only once the count is met.
-    val g = (second: Node) =>
-      branch(1, List(done(1, t0 +| hours(2), start = Some(t0 +| hours(1))), second, done(3, t0)), min = Some(2), ordered = true, minI = Some(hours(3)), minN = Some(2))
-    assertEquals(eval(g(leaf(2)), now = t0 +| hours(3)).violationList, List(Order))
-    assert(eval(g(done(2, t0 +| hours(5))), now = t0 +| hours(6)).violationList.contains(Order))
-
   // Extra elements
-
-  test("unordered: an element started too soon after the group completed is extra"):
-    val g = branch(1, List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(30)))), min = Some(1), minI = Some(hours(1)))
-    assertEquals(eval(g, now = t0 +| hours(1)), complete(1, 1))
-
-  test("unordered: a completion after the group completed is extra, however late"):
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(3))), min = Some(1), maxI = Some(hours(1)))
-    assertEquals(eval(g, now = t0 +| hours(4)), complete(1, 1))
 
   test("unordered: only the completions that met the minimum are counted"):
     assertEquals(eval(branch(1, List(done(1, t0), done(2, t0 +| hours(1))), min = Some(1))), complete(1, 1))
 
-  test("same night: an observation on another night after the group completed is extra"):
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, ts("2026-10-17T05:00:00Z"))), min = Some(2), sameNight = true)
-    assertEquals(eval(g), complete(2, 2))
+  // AND and OR
 
-  test("a violation among the completions that met the minimum still counts"):
-    val g = branch(1, List(done(1, t0), done(2, t0 +| minutes(30)), leaf(3)), min = Some(2), minI = Some(hours(1)))
-    assertEquals(eval(g).violationList, List(MinimumInterval))
+  test("an AND group with a rejected element is unschedulable"):
+    val g = branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), ObservationQaState.Fail), leaf(3)))
+    assertEquals(eval(g, now = t0 +| hours(2)), unschedulable(1, 3, InsufficientElements))
+
+  test("an OR group lets a replacement take a rejected element's place"):
+    val g = (third: Node) => branch(1, List(assessed(1, t0, ObservationQaState.Fail), done(2, t0 +| hours(1)), third), min = Some(2))
+    assertEquals(eval(g(leaf(3)), now = t0 +| hours(2)), ongoing(1, 2))
+    assertEquals(eval(g(done(3, t0 +| hours(2))), now = t0 +| hours(3)), complete(2, 2))
+
+  test("an OR group survives an unschedulable subgroup while enough elements remain"):
+    val sub = branch(2, List(done(2, t0), assessed(3, t0, ObservationQaState.Fail)))
+    assertEquals(evalAll(branch(1, List(sub, leaf(1)), min = Some(1)), t0 +| hours(1))(gid(1)), ongoing(0, 1))
+    assertEquals(evalAll(branch(1, List(sub, leaf(1)), min = Some(2)), t0 +| hours(1))(gid(1)), unschedulable(0, 2, SubgroupUnschedulable))
+
+  test("an OR group ignores completions after its minimum is met"):
+    // However late, and however soon after the last, since it has no timing.
+    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(72)), done(3, t0 +| hours(72) +| minutes(1))), min = Some(1))
+    assertEquals(evalFull(g, t0 +| hours(96))(gid(1)), GroupProgress.Complete(NonNegInt.unsafeFrom(1), PosInt.unsafeFrom(1), Nil, Nil))
 
   test("a complete subgroup's start, for its parent, is that of the elements that counted"):
     // Observation 3 started only 10 minutes after observation 1 completed, but
@@ -727,10 +681,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val g = branch(1, List(done(1, t0), leaf(2)), minI = Some(hours(19)), sameNight = true)
     assertEquals(eval(g, now = t0 +| hours(1)).status, GroupStatus.Unschedulable)
 
-  test("same night: a complete group isn't sunk by the minimum interval"):
-    val g = branch(1, List(done(1, t0), leaf(2)), min = Some(1), minI = Some(hours(20)), sameNight = true)
-    assertEquals(eval(g, now = t0 +| hours(1)), complete(1, 1))
-
   // Observations per night
 
   // The GN night of 15-16 October ends at 00:00 UT on the 17th, and t1 falls in
@@ -756,47 +706,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("per night: a night short of the minimum once the minimum interval passes its end"):
     val g = branch(1, List(done(1, t0), leaf(2), leaf(3)), minI = Some(hours(20)), minN = Some(2))
     assertEquals(eval(g, now = t0 +| hours(1)), unschedulable(1, 3, ObservationsPerNightMinimum))
-
-  test("per night: a group with enough completions stays ongoing while its night may take an extra"):
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), leaf(3)), min = Some(2), minN = Some(3), maxN = Some(3))
-    assertEquals(
-      eval(g, now = t0 +| hours(2)),
-      ongoing(2, 2, nextWindow = Some(TimestampInterval.between(t0 +| hours(1), night0End)))
-    )
-
-  // 2 of 4 required, 3 per night, completions an hour apart.
-  def shortNight(extra: Node, minI: Option[TimeSpan] = None, maxI: Option[TimeSpan] = None): Node =
-    branch(1, List(done(1, t0), done(2, t0 +| hours(1)), extra, leaf(4)), min = Some(2), minI = minI, maxI = maxI, minN = Some(3))
-
-  test("per night: a short night's extra must complete within the maximum interval"):
-    val g = shortNight(leaf(3), maxI = Some(hours(2)))
-    assertEquals(
-      eval(g, now = t0 +| hours(2)),
-      ongoing(2, 2, nextWindow = Some(TimestampInterval.between(t0 +| hours(1), t0 +| hours(3))))
-    )
-    assertEquals(eval(g, now = t0 +| hours(4)), unschedulable(2, 2, MaximumInterval))
-
-  test("per night: a short night's extra completed within the maximum interval completes the group"):
-    assertEquals(eval(shortNight(done(3, t0 +| hours(2)), maxI = Some(hours(2))), now = t0 +| hours(5)), complete(2, 2))
-
-  test("per night: a short night's extra completed after the maximum interval doesn't complete the group"):
-    assertEquals(
-      eval(shortNight(done(3, t0 +| hours(4)), maxI = Some(hours(2))), now = t0 +| hours(5)),
-      unschedulable(2, 2, MaximumInterval)
-    )
-
-  test("per night: a short night's extra started before the minimum interval"):
-    // The two completions are the minimum interval apart, and the extra starts
-    // an hour after the second.
-    val g = (start: Timestamp) =>
-      branch(1, List(done(1, t0), done(2, t0 +| hours(2)), leaf(3, ExecutionState.Ongoing, start = Some(start)), leaf(4)), min = Some(2), minI = Some(hours(2)), minN = Some(3))
-    assertEquals(eval(g(t0 +| hours(3)), now = t0 +| hours(3)), unschedulable(2, 2, MinimumInterval))
-    assertEquals(eval(g(t0 +| hours(4)), now = t0 +| hours(5)).violationList, Nil)
-
-  test("per night: an extra on the night its group completes is held to the maximum interval"):
-    // The night already has its 2, but the third completion counts toward it.
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t0 +| hours(3))), min = Some(2), maxI = Some(hours(1)), minN = Some(2))
-    assertEquals(eval(g, now = t0 +| hours(4)), unschedulable(2, 2, MaximumInterval))
 
   test("per night: a short night in progress is settled when no extras remain"):
     val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1))), minN = Some(3))
@@ -824,39 +733,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(eval(branch(1, List.tabulate(5)(i => leaf(i + 1)), minN = Some(2), maxN = Some(2))), pending(5))
     assertEquals(eval(branch(1, List(leaf(1)), minN = Some(2))), pending(1))
 
-  test("per night: an OR group's extras pad out its last night"):
-    // 3 of 5 with 2 per night: 2 on the first night, then 2 more, one extra.
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), leaf(3), leaf(4), leaf(5)), min = Some(3), minN = Some(2))
-    assertEquals(eval(g, now = t1).violationList, Nil)
-
-  test("per night: an OR group completing on a short night must take an extra"):
-    val night1End = ts("2026-10-18T00:00:00Z")
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t1), leaf(4), leaf(5)), min = Some(3), minN = Some(2))
-    assertEquals(
-      eval(g, now = t1 +| hours(1)),
-      ongoing(3, 3, nextWindow = Some(TimestampInterval.between(t1, night1End)))
-    )
-
-  test("per night: an extra on the night an OR group completes counts toward the minimum"):
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t1), done(4, t1 +| hours(1)), leaf(5)), min = Some(3), minN = Some(2))
-    assertEquals(eval(g, now = t1 +| hours(2)), complete(3, 3))
-
-  test("per night: an extra on the night an OR group completes counts toward the maximum"):
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t0 +| hours(2))), min = Some(2), maxN = Some(2))
-    assertEquals(eval(g, now = t0 +| hours(3)), unschedulable(2, 2, ObservationsPerNightMaximum))
-
-  test("per night: extras after the night an OR group completes are ignored"):
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t1)), min = Some(2), minN = Some(2))
-    assertEquals(eval(g, now = t1 +| hours(1)), complete(2, 2))
-
-  test("per night: an OR group without extras to pad out its last night ends short"):
-    // 3 of 4 with 2 per night, one inactive: after 2, one is required and only
-    // one remains, so its night can't reach the minimum.
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), leaf(3), leaf(4, inactive = true)), min = Some(3), minN = Some(2))
-    assertEquals(eval(g, now = t1), ongoing(2, 3, nextWindow = Some(TimestampInterval.between(t0 +| hours(1), Timestamp.Max))))
-    val h = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t1), leaf(4, inactive = true)), min = Some(3), minN = Some(2))
-    assertEquals(eval(h, now = t1 +| hours(1)), unschedulable(3, 3, ObservationsPerNightMinimum))
-
   test("per night: a legal night that leaves a remainder no night can take"):
     // 9 divides as 4 + 5, but after 6 on the first night 3 remain, and their
     // night is short as soon as the last of them completes.
@@ -874,30 +750,15 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   test("a rejection can leave a night that has ended short of the minimum"):
     val g = (qa: ObservationQaState) =>
-      branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), qa), done(3, t1), done(4, t1 +| hours(1)), leaf(5)), min = Some(4), minN = Some(2))
+      branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), qa), done(3, t1), done(4, t1 +| hours(1))), minN = Some(2))
     assertEquals(eval(g(ObservationQaState.Pass), now = t1 +| hours(2)), complete(4, 4))
-    assertEquals(eval(g(ObservationQaState.Usable), now = t1 +| hours(2)), unschedulable(3, 4, ObservationsPerNightMinimum))
-
-  test("a rejection in a same-night group can't be replaced on another night"):
-    val g = (qa: ObservationQaState) =>
-      branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), qa), done(3, t1)), min = Some(2), sameNight = true)
-    assertEquals(eval(g(ObservationQaState.Pass), now = t1 +| hours(1)), complete(2, 2))
-    assertEquals(eval(g(ObservationQaState.Fail), now = t1 +| hours(1)), unschedulable(2, 2, SameNight))
+    assertEquals(eval(g(ObservationQaState.Usable), now = t1 +| hours(2)), unschedulable(3, 4, InsufficientElements, ObservationsPerNightMinimum))
 
   test("a rejection can leave completions further apart than the maximum interval"):
     val g = (qa: ObservationQaState) =>
-      branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), qa), done(3, t0 +| hours(3))), min = Some(2), maxI = Some(hours(2)))
-    assertEquals(eval(g(ObservationQaState.Pass), now = t0 +| hours(4)), complete(2, 2))
-    assertEquals(eval(g(ObservationQaState.Fail), now = t0 +| hours(4)), unschedulable(2, 2, MaximumInterval))
-
-  test("an ordered group's replacement can't take a rejected element's place once a later one is complete"):
-    val rejected = assessed(1, t0, ObservationQaState.Fail)
-    val later    = done(2, t0 +| hours(1))
-    val inPlace  = branch(1, List(rejected, leaf(3), later), min = Some(2), ordered = true)
-    val appended = (r: Node) => branch(1, List(rejected, later, r), min = Some(2), ordered = true)
-    assertEquals(eval(inPlace, now = t0 +| hours(2)), unschedulable(1, 2, Order))
-    assertEquals(eval(appended(leaf(3)), now = t0 +| hours(2)), ongoing(1, 2))
-    assertEquals(eval(appended(done(3, t0 +| hours(2))), now = t0 +| hours(3)), complete(2, 2))
+      branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), qa), done(3, t0 +| hours(3))), maxI = Some(hours(2)))
+    assertEquals(eval(g(ObservationQaState.Pass), now = t0 +| hours(4)), complete(3, 3))
+    assertEquals(eval(g(ObservationQaState.Fail), now = t0 +| hours(4)), unschedulable(2, 3, InsufficientElements, MaximumInterval))
 
   // A GNIRS calibration group: science observation `n` completed at `t`, a
   // telluric `n + 1` completed at `telluric`, if any, and a daytime pinhole
@@ -1179,26 +1040,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(summary(p).window, Some(TimestampInterval.between(t0, ts("2026-10-17T00:00:00Z")))) // 14:00 HST
     assertEquals(p, full(g, now, List(wi)))
 
-  test("waivers: once a night's shortfall is waived, the extra it needed isn't held to the minimum interval"):
-    // The group has the one completion it needs, but its night needs an extra,
-    // which started too soon.
-    val g   = branch(1, List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(10))), leaf(3)), min = Some(1), minI = Some(hours(20)), minN = Some(2))
-    val now = t0 +| minutes(20)
-    val wi  = waiver(Violation.Waivable.MinimumInterval(oid(1).asRight))
-    val wn  = waiver(Violation.Waivable.ObservationsPerNightMinimum(nightAt(t0)))
-    assertEquals(full(g, now).located, List(Violation.Waivable.MinimumInterval(oid(1).asRight), Violation.Waivable.ObservationsPerNightMinimum(nightAt(t0))))
-    // Accepting the short night completes the group, and the extra no longer
-    // matters.
-    val p = full(g, now, List(wn))
-    assertEquals(summary(p), complete(1, 1))
-    assertEquals(p.waived, List(wn))
-    // Waiving the interval as well lets the extra make up the night, which is
-    // then waited on.
-    val q = full(g, now, List(wi, wn))
-    assertEquals(q.status, GroupStatus.Ongoing)
-    assertEquals(q.waived, List(wi))
-    assertEquals(summary(q).window, Some(TimestampInterval.between(t0, ts("2026-10-17T00:00:00Z"))))
-
   test("waivers: a waived night over the per-night maximum no longer counts"):
     val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t0 +| hours(2))), maxN = Some(2))
     assertEquals(full(g, t0 +| hours(3)).located, List(Violation.Waivable.ObservationsPerNightMaximum(nightAt(t0))))
@@ -1218,7 +1059,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   test("waivers: an unschedulable subgroup is named"):
     val sub = branch(2, List(done(2, t0), assessed(3, t0, ObservationQaState.Fail)))
-    assert(full(branch(1, List(sub, done(1, t0)), min = Some(1), ordered = true), t0 +| hours(1)).located.contains(Violation.Unwaivable.SubgroupUnschedulable(gid(2))))
+    assert(full(branch(1, List(sub, done(1, t0))), t0 +| hours(1)).located.contains(Violation.Unwaivable.SubgroupUnschedulable(gid(2))))
 
   // Input
 
@@ -1228,9 +1069,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
       summary(GroupProgressEvaluator.evaluate(List(g.branch), g.facts - oid(2), Map.empty, t0)(gid(1)).progress),
       ongoing(1, 2)
     )
-
-  test("a minimum of zero requires every element"):
-    assertEquals(eval(branch(1, List(done(1, t0), leaf(2)), min = Some(0))), ongoing(1, 2))
 
   // Standing
 
@@ -1354,18 +1192,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(
       p.nextWindow,
       Some(GroupWindow(None, TimestampInterval.between(t0, night0End)))
-    )
-
-  test("lenient: a short night's extra may complete after the maximum interval"):
-    // Strict, the group would be unschedulable (see "per night: a short
-    // night's extra must complete within the maximum interval").
-    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), leaf(3), leaf(4)), min = Some(2), maxI = Some(hours(2)), minN = Some(3), strict = false)
-    val p = full(g, t0 +| hours(4))
-    assertEquals(p.status, GroupStatus.Ongoing)
-    assertEquals(p.permitted, List(Violation.Waivable.MaximumInterval(oid(2).asRight)))
-    assertEquals(
-      p.nextWindow,
-      Some(GroupWindow(Some(TimestampInterval.between(t0 +| hours(1), t0 +| hours(3))), TimestampInterval.between(t0 +| hours(1), night0End)))
     )
 
   test("lenient: a night at the maximum may start the allowed window after the deadline, and none is preferred"):

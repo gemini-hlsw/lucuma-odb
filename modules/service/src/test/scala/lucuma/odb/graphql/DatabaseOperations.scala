@@ -2795,6 +2795,26 @@ trait DatabaseOperations { this: OdbSuite =>
       """.asRight
     )
 
+  // The `constraints` of a group's properties: an OR group with a minimum,
+  // otherwise an AND group with whichever of the rest are given, if any.
+  def groupConstraintsInput(
+    minRequired:     Option[NonNegShort],
+    minimumInterval: Option[TimeSpan] = None,
+    maximumInterval: Option[TimeSpan] = None,
+    strictIntervals: Option[Boolean]  = None
+  ): String =
+    minRequired match
+      case Some(n) =>
+        require(minimumInterval.isEmpty && maximumInterval.isEmpty && strictIntervals.isEmpty, "An OR group can have no other constraints.")
+        s"constraints: { or: { minimumRequired: ${n.value} } }"
+      case None    =>
+        val and = List(
+          minimumInterval.map(ts => s"minimumInterval: { microseconds: \"${ts.toMicroseconds}\" }"),
+          maximumInterval.map(ts => s"maximumInterval: { microseconds: \"${ts.toMicroseconds}\" }"),
+          strictIntervals.map(b => s"strictIntervals: $b")
+        ).flatten
+        if and.isEmpty then "" else and.mkString("constraints: { and: { ", " ", " } }")
+
   def createGroupAs(
     user: User,
     pid: Program.Id,
@@ -2817,11 +2837,8 @@ trait DatabaseOperations { this: OdbSuite =>
               SET: {
                 parentGroup: ${parentGroupId.asJson.spaces2}
                 parentGroupIndex: ${parentIndex.map(_.value).asJson.spaces2}
-                minimumRequired: ${minRequired.map(_.value).asJson.spaces2}
-                ${minimumInterval.foldMap(ts => s"minimumInterval: { microseconds: \"${ts.toMicroseconds}\" }")}
-                ${maximumInterval.foldMap(ts => s"maximumInterval: { microseconds: \"${ts.toMicroseconds}\" }")}
+                ${groupConstraintsInput(minRequired, minimumInterval, maximumInterval, strictIntervals)}
                 ${name.foldMap(n => s"name: ${n.asJson.spaces2}")}
-                ${strictIntervals.foldMap(b => s"strictIntervals: $b")}
               }
               ${
                 initialContents.foldMap: es =>

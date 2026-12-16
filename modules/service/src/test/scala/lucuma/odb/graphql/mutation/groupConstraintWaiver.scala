@@ -88,7 +88,7 @@ class groupConstraintWaiver extends GroupTestSupport:
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2))
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { ordered: true }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { ordered: true } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- completeObservation(o2)
     yield (g, o1, o2)
 
@@ -195,7 +195,7 @@ class groupConstraintWaiver extends GroupTestSupport:
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2))
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { maximumObservationsPerNight: 1 }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { maximumObservationsPerNight: 1 } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- completeObservation(o1)
       _  <- completeObservation(o2)
       d  <- nightOf(o1)
@@ -318,7 +318,7 @@ class groupConstraintWaiver extends GroupTestSupport:
       _  <- completeObservation(o1)
       _  <- startObservation(o2)
       w  <- waive(pi, g, s"""{ code: MINIMUM_INTERVAL, element: { observationId: "$o1" } }""")
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { strictIntervals: true }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { strictIntervals: true } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       js <- queryProgress(pi, s"""query { group(groupId: "$g") { progress { calculationState value { status violations { code } waived { id } permitted { code } } } } }""")
     yield
       val c = js.hcursor.downFields("group", "progress")

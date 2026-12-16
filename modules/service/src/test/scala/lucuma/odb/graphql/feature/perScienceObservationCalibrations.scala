@@ -361,18 +361,26 @@ class perScienceObservationCalibrations
               id
               system
               name
-              ordered
-              calibrationRoles
-              minimumRequired
-              maximumInterval {
-                microseconds
+              constraints {
+                ... on AndGroupConstraints {
+                  ordered
+                  maximumInterval {
+                    microseconds
+                  }
+                }
+                ... on OrGroupConstraints {
+                  minimumRequired
+                }
               }
+              calibrationRoles
               parentId
               parentIndex
             }
           }"""
     ).flatMap { c =>
-      c.hcursor.downField("group").as[GroupInfo]
+      // GroupInfo reads the constraints' fields alongside the group's own.
+      val g = c.hcursor.downField("group")
+      g.focus.flatMap(j => g.downField("constraints").focus.map(j.deepMerge)).getOrElse(Json.Null).as[GroupInfo]
         .leftMap(f => new RuntimeException(f.message))
         .liftTo[IO]
     }

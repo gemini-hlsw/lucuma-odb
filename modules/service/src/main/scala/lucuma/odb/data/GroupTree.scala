@@ -6,13 +6,12 @@ package lucuma.odb.data
 import cats.syntax.eq.*
 import cats.syntax.option.*
 import eu.timepit.refined.types.numeric.NonNegShort
-import eu.timepit.refined.types.numeric.PosShort
 import eu.timepit.refined.types.string.NonEmptyString
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
-import lucuma.core.util.TimeSpan
+import lucuma.core.model.group.GroupConstraints
 
 /**
  * A simple in-memory group representation.
@@ -118,9 +117,7 @@ object GroupTree {
    * GroupTree nodes that can contain other group tree nodes.
    */
   sealed trait Parent extends GroupTree {
-    def minRequired: Option[NonNegShort]
-    def ordered:     Boolean
-    def children:    List[GroupTree.Child]
+    def children: List[GroupTree.Child]
   }
 
   /**
@@ -136,10 +133,7 @@ object GroupTree {
   case class Root(
     programId: Program.Id,
     children:  List[Child]
-  ) extends Parent {
-    override def minRequired: Option[NonNegShort] = None
-    override def ordered: Boolean                 = false
-  }
+  ) extends Parent
 
   /**
    * GroupTree branches correspond to Group, which can be children of a program
@@ -147,19 +141,12 @@ object GroupTree {
    */
   case class Branch(
     groupId:          Group.Id,
-    minRequired:      Option[NonNegShort],
-    ordered:          Boolean,
+    constraints:      GroupConstraints,
     children:         List[Child],
     name:             Option[NonEmptyString],
     description:      Option[NonEmptyString],
-    minInterval:      Option[TimeSpan],
-    maxInterval:      Option[TimeSpan],
-    strictIntervals:  Boolean,
     system:           Boolean,
-    calibrationRoles: List[CalibrationRole],
-    sameNight:        Boolean,
-    minObsPerNight:   Option[PosShort],
-    maxObsPerNight:   Option[PosShort]
+    calibrationRoles: List[CalibrationRole]
   ) extends Parent with Child
 
   /**

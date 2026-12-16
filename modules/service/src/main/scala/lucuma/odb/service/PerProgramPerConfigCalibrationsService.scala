@@ -25,6 +25,7 @@ import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.Target
+import lucuma.core.model.group.GroupConstraints
 import lucuma.odb.data.Existence
 import lucuma.odb.data.ExposureTimeModeRole
 import lucuma.odb.data.GroupTree
@@ -138,14 +139,7 @@ object PerProgramPerConfigCalibrationsService:
                             SET = GroupPropertiesInput.Create(
                               name = CalibrationsGroupName.some,
                               description = CalibrationsGroupName.some,
-                              minimumRequired = none,
-                              ordered = false,
-                              minimumInterval = none,
-                              maximumInterval = none,
-                              strictIntervals = false,
-                              sameNight = false,
-                              minimumObservationsPerNight = none,
-                              maximumObservationsPerNight = none,
+                              constraints = GroupConstraints.Default,
                               parentGroupId = none,
                               parentGroupIndex = none,
                               existence = Existence.Present

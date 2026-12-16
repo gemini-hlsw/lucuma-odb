@@ -34,7 +34,7 @@ val keySemaphoreVersion          = "0.3.0"
 val kittensVersion               = "3.5.0"
 val logbackVersion               = "1.6.8"
 val log4catsVersion              = "2.8.0"
-val lucumaCoreVersion            = "0.302.2"
+val lucumaCoreVersion            = "0.302.3"
 val lucumaRefinedVersion         = "0.1.4"
 val monocleVersion               = "3.3.0"
 val munitVersion                 = "1.3.6"
@@ -1230,7 +1230,7 @@ lazy val calibrations = project
   )
 
 // Pinned so a deploy always builds the same renderer; bump by PR.
-lazy val pyexploreRef = "b803838a9dede6911666eb22676dbbb087d08a55"
+lazy val pyexploreRef = "5ec3da781fb7feda91e06cc1dde5995879a80a62"
 
 lazy val pdfSummary = project
   .in(file("modules/pdf-summary"))

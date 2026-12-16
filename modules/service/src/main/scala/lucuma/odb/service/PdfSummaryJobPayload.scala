@@ -13,6 +13,9 @@ import io.circe.syntax.*
  * (`generate_from_payload`):
  *
  *  - `schemaVersion`: refused by the renderer on a major-version mismatch.
+ *    2.0.0 moved a group's `minimumRequired`, intervals, `ordered`,
+ *    `sameNight` and per-night limits under `constraints` (an AND or OR
+ *    group's), which a 1.x renderer would silently read as missing.
  *  - `program`: the `query program` response as the pdf scripts receive it
  *    from the ODB, i.e. `{"data": {"program": ...}}`; `parse_response.parse`
  *    consumes it unchanged and ignores fields it does not know.
@@ -23,11 +26,11 @@ import io.circe.syntax.*
  *    serves the standalone scripts that query the ODB directly.
  *
  * The json shared by both repositories is pyexplore's
- * `pdf/tests/fixtures/payload-v1.json`.
+ * `pdf/tests/fixtures/payload-v2.json`.
  */
 object PdfSummaryJobPayload:
 
-  val SchemaVersion: String = "1.0.0"
+  val SchemaVersion: String = "2.0.0"
 
   // Observations per proposal the payload can carry; a larger one fails the job
   // rather than rendering a truncated summary.
@@ -256,9 +259,20 @@ fragment Group on Group {
   parentIndex
   existence
   system
-  minimumRequired
-  minimumInterval { hours }
-  maximumInterval { hours }
+  constraints {
+    type
+    ... on AndGroupConstraints {
+      ordered
+      minimumInterval { hours }
+      maximumInterval { hours }
+      sameNight
+      minimumObservationsPerNight
+      maximumObservationsPerNight
+    }
+    ... on OrGroupConstraints {
+      minimumRequired
+    }
+  }
   timeEstimateRange {
     calculationState
     state
@@ -273,10 +287,6 @@ fragment Group on Group {
       }
     }
   }
-  ordered
-  sameNight
-  minimumObservationsPerNight
-  maximumObservationsPerNight
 }
 
 fragment Observation on Observation {
