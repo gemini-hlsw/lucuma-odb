@@ -9,15 +9,18 @@ import cats.data.NonEmptyList
 import cats.effect.Concurrent
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.NonNegShort
+import eu.timepit.refined.types.numeric.PosShort
 import grackle.Result
 import grackle.ResultT
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.CloneSequenceMode
+import lucuma.core.enums.GroupConstraintsType
 import lucuma.core.model.Access
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.User
+import lucuma.core.model.group.GroupConstraints
 import lucuma.odb.data.Existence
 import lucuma.odb.data.GroupTree
 import lucuma.odb.data.GroupTree.Branch
@@ -28,6 +31,7 @@ import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
 import lucuma.odb.graphql.input.CloneGroupInput
 import lucuma.odb.graphql.input.CreateGroupInput
+import lucuma.odb.graphql.input.GroupConstraintsInput
 import lucuma.odb.graphql.input.GroupPropertiesInput
 import lucuma.odb.graphql.input.ObservationPropertiesInput
 import lucuma.odb.graphql.mapping.AccessControl
@@ -130,16 +134,19 @@ object GroupService {
       // always created before its contents are moved in (see `cloneGroupImpl`), so at that point
       // the count says nothing about the final size. Values that go stale as elements leave are
       // clamped down by the database (see the `*_clamp_min_required` triggers).
-      private def checkMinimumRequired(minimumRequired: Option[NonNegShort], elementCount: Long, gid: Option[Group.Id]): Result[Unit] =
+      private def checkMinimumRequired(minimumRequired: Option[PosShort], elementCount: Long, gid: Option[Group.Id]): Result[Unit] =
         minimumRequired.filter(m => elementCount > 0 && m.value > elementCount).fold(Result.unit): m =>
           val where: String = gid.fold("the group")(g => s"group $g")
           OdbError.InvalidArgument(s"Minimum required (${m.value}) cannot exceed the number of elements in $where ($elementCount).".some).asFailure
 
-      private def checkMinimumRequiredOf(minimumRequired: NonNegShort, which: AppliedFragment, accessPredicate: AppliedFragment): F[Result[Unit]] =
+      private def checkMinimumRequiredOf(minimumRequired: PosShort, which: AppliedFragment, accessPredicate: AppliedFragment): F[Result[Unit]] =
         val af: AppliedFragment = Statements.selectElementCounts(which, accessPredicate)
         session.prepareR(af.fragment.query(group_id *: int8)).use: pq =>
           pq.stream(af.argument, 512).compile.toList.map: counts =>
             counts.traverse_((gid, n) => checkMinimumRequired(minimumRequired.some, n, gid.some))
+
+      private def minimumRequiredOf(constraints: GroupConstraints): Option[PosShort] =
+        constraints.fold(_ => none, _.minimumRequired.some)
 
       override def createGroup(input: AccessControl.CheckedWithId[NewGroup, Program.Id], system: Boolean, calibrationRoles: List[CalibrationRole])(using Transaction[F]): F[Result[Group.Id]] =
         input.foldWithId(
@@ -149,7 +156,7 @@ object GroupService {
 
       private def createGroupIn(pid: Program.Id, SET: GroupPropertiesInput.Create, initialContents: List[Either[Group.Id, Observation.Id]], system: Boolean, calibrationRoles: List[CalibrationRole])(using Transaction[F]): F[Result[Group.Id]] =
         (for
-          _ <- ResultT.fromResult(checkMinimumRequired(SET.minimumRequired, initialContents.size.toLong, none))
+          _ <- ResultT.fromResult(checkMinimumRequired(minimumRequiredOf(SET.constraints), initialContents.size.toLong, none))
           _ <- SET.parentGroupId.traverse_(gid => ResultT(checkGroupInProgram(pid, gid)))
           _ <- ResultT(checkContentsIn(pid, initialContents))
           g <- ResultT.liftF(createGroupImpl(pid, SET, initialContents, system, calibrationRoles))
@@ -295,6 +302,7 @@ object GroupService {
         for
           (cgi, roles) <- selectGroupAsInput(input.groupId)
           setʹ          = input.SET.foldLeft(cgi.SET)(_.withEdit(_))
+          _            <- ResultT.fromResult(GroupConstraintsInput.check(setʹ.constraints))
           clone        <- ResultT(createGroupIn(pid, setʹ, Nil, false, roles))
           elems        <- selectGroupElements(input.groupId)
           _            <- elems.traverse(cloneGroupElementInto(pid, _, Some(clone), input.sequence))
@@ -348,7 +356,7 @@ object GroupService {
         // Validate against the groups' current contents before touching anything.
         (for
           _   <- ResultT(SET.parentGroupId.toOption.fold(Result.unit.pure[F])(checkSameProgram(which, _)))
-          _   <- ResultT(SET.minimumRequired.toOption.fold(Result.unit.pure[F])(checkMinimumRequiredOf(_, which, accessPredicate)))
+          _   <- ResultT(SET.constraints.collect { case GroupConstraintsInput.Edit.Or(n) => n }.fold(Result.unit.pure[F])(checkMinimumRequiredOf(_, which, accessPredicate)))
           ids <- ResultT(update)
         yield ids).value
 
@@ -477,6 +485,28 @@ object GroupService {
 
   object Statements {
 
+    // The columns of a group's constraints, as `group_constraints` reads and
+    // writes them.
+    val ConstraintsColumns: String =
+      "c_constraints_type, c_min_required, c_ordered, c_min_interval, c_max_interval, c_strict_intervals, c_same_night, c_min_obs_per_night, c_max_obs_per_night"
+
+    // An OR group has only its minimum; the table's checks keep the rest at
+    // their defaults, which are written for it.
+    val group_constraints: Codec[GroupConstraints] =
+      (group_constraints_type *: int2_pos.opt *: bool *: time_span.opt *: time_span.opt *: bool *: bool *: int2_pos.opt *: int2_pos.opt).eimap {
+        case (GroupConstraintsType.And, _, ordered, minInterval, maxInterval, strictIntervals, sameNight, minObsPerNight, maxObsPerNight) =>
+          GroupConstraints.And(ordered, minInterval, maxInterval, strictIntervals, sameNight, minObsPerNight, maxObsPerNight).asRight
+        case (GroupConstraintsType.Or, Some(minRequired), _, _, _, _, _, _, _) =>
+          GroupConstraints.Or(minRequired).asRight
+        case (GroupConstraintsType.Or, None, _, _, _, _, _, _, _) =>
+          "An OR group without a minimum required.".asLeft
+      } {
+        case GroupConstraints.And(ordered, minInterval, maxInterval, strictIntervals, sameNight, minObsPerNight, maxObsPerNight) =>
+          (GroupConstraintsType.And, none, ordered, minInterval, maxInterval, strictIntervals, sameNight, minObsPerNight, maxObsPerNight)
+        case GroupConstraints.Or(minRequired) =>
+          (GroupConstraintsType.Or, minRequired.some, false, none, none, false, false, none, none)
+      }
+
     val InsertGroup: Query[Program.Id ~ GroupPropertiesInput.Create ~ NonNegShort ~ Boolean ~ List[CalibrationRole], Group.Id] =
       sql"""
       insert into t_group (
@@ -485,34 +515,20 @@ object GroupService {
         c_parent_index,
         c_name,
         c_description,
-        c_min_required,
-        c_ordered,
-        c_min_interval,
-        c_max_interval,
-        c_strict_intervals,
+        #$ConstraintsColumns,
         c_existence,
         c_system,
-        c_calibration_roles,
-        c_same_night,
-        c_min_obs_per_night,
-        c_max_obs_per_night
+        c_calibration_roles
       ) values (
         $program_id,
         ${group_id.opt},
         ${int2_nonneg},
         ${text_nonempty.opt},
         ${text_nonempty.opt},
-        ${int2_nonneg.opt},
-        $bool,
-        ${time_span.opt},
-        ${time_span.opt},
-        $bool,
+        $group_constraints,
         $existence,
         $bool,
-        ${_calibration_role},
-        $bool,
-        ${int2_pos.opt},
-        ${int2_pos.opt}
+        ${_calibration_role}
       ) returning c_group_id
       """.query(group_id)
          .contramap[Program.Id ~ GroupPropertiesInput.Create ~ NonNegShort ~ Boolean ~ List[CalibrationRole]] { case ((((pid, c), index), system), calibrationRoles) => (
@@ -521,17 +537,10 @@ object GroupService {
           index,
           c.name,
           c.description,
-          c.minimumRequired,
-          c.ordered,
-          c.minimumInterval,
-          c.maximumInterval,
-          c.strictIntervals,
+          c.constraints,
           c.existence,
           system,
-          calibrationRoles,
-          c.sameNight,
-          c.minimumObservationsPerNight,
-          c.maximumObservationsPerNight
+          calibrationRoles
         )}
 
     val OpenHole: Query[(Program.Id, Option[Group.Id], Option[NonNegShort]), NonNegShort] =
@@ -543,16 +552,8 @@ object GroupService {
         List(
           SET.name.toOptionOption.map(sql"c_name = ${text_nonempty.opt}"),
           SET.description.toOptionOption.map(sql"c_description = ${text_nonempty.opt}"),
-          SET.ordered.map(sql"c_ordered = $bool"),
-          SET.minimumRequired.toOptionOption.map(sql"c_min_required = ${int2_nonneg.opt}"),
-          SET.minimumInterval.toOptionOption.map(sql"c_min_interval = ${time_span.opt}"),
-          SET.maximumInterval.toOptionOption.map(sql"c_max_interval = ${time_span.opt}"),
-          SET.strictIntervals.map(sql"c_strict_intervals = $bool"),
-          SET.sameNight.map(sql"c_same_night = $bool"),
-          SET.minimumObservationsPerNight.toOptionOption.map(sql"c_min_obs_per_night = ${int2_pos.opt}"),
-          SET.maximumObservationsPerNight.toOptionOption.map(sql"c_max_obs_per_night = ${int2_pos.opt}"),
           SET.existence.map(sql"c_existence = $existence"),
-        ).flatten
+        ).flatten ++ SET.constraints.toList.flatMap(constraintsUpdates)
 
       val idPredicate: AppliedFragment =
         void" c_group_id IN (" |+| which |+| void")";
@@ -570,6 +571,42 @@ object GroupService {
 
     }
 
+    /**
+     * The assignments that apply a constraints edit to each group.  An OR
+     * edit replaces whatever the group had.  An AND edit sets the fields it
+     * gives, and keeps the others for a group that is already an AND group,
+     * but resets them to their defaults for an OR group becoming one.  (Every
+     * expression reads the row as it was, so `c_constraints_type` in them is
+     * the old type.)
+     */
+    def constraintsUpdates(edit: GroupConstraintsInput.Edit): List[AppliedFragment] =
+      edit match
+        case GroupConstraintsInput.Edit.Or(n) =>
+          List(
+            void"c_constraints_type = 'or'",
+            sql"c_min_required = $int2_pos"(n),
+            void"c_ordered = false",
+            void"c_min_interval = NULL",
+            void"c_max_interval = NULL",
+            void"c_strict_intervals = false",
+            void"c_same_night = false",
+            void"c_min_obs_per_night = NULL",
+            void"c_max_obs_per_night = NULL"
+          )
+
+        case a: GroupConstraintsInput.Edit.And =>
+          List(
+            void"c_constraints_type = 'and'",
+            void"c_min_required = NULL",
+            a.ordered.fold(void"c_ordered = CASE WHEN c_constraints_type = 'and' THEN c_ordered ELSE false END")(sql"c_ordered = $bool"),
+            a.minimumInterval.toOptionOption.fold(void"c_min_interval = CASE WHEN c_constraints_type = 'and' THEN c_min_interval END")(sql"c_min_interval = ${time_span.opt}"),
+            a.maximumInterval.toOptionOption.fold(void"c_max_interval = CASE WHEN c_constraints_type = 'and' THEN c_max_interval END")(sql"c_max_interval = ${time_span.opt}"),
+            a.strictIntervals.fold(void"c_strict_intervals = CASE WHEN c_constraints_type = 'and' THEN c_strict_intervals ELSE false END")(sql"c_strict_intervals = $bool"),
+            a.sameNight.fold(void"c_same_night = CASE WHEN c_constraints_type = 'and' THEN c_same_night ELSE false END")(sql"c_same_night = $bool"),
+            a.minimumObservationsPerNight.toOptionOption.fold(void"c_min_obs_per_night = CASE WHEN c_constraints_type = 'and' THEN c_min_obs_per_night END")(sql"c_min_obs_per_night = ${int2_pos.opt}"),
+            a.maximumObservationsPerNight.toOptionOption.fold(void"c_max_obs_per_night = CASE WHEN c_constraints_type = 'and' THEN c_max_obs_per_night END")(sql"c_max_obs_per_night = ${int2_pos.opt}")
+          )
+
     /** Count the present elements of each group selected by `which`, per `group_element_count`. */
     def selectElementCounts(which: AppliedFragment, accessPredicate: AppliedFragment): AppliedFragment =
       void"""
@@ -585,10 +622,10 @@ object GroupService {
      */
     val CheckViolationMessages: Map[String, String] =
       Map(
-        "t_group_check"                        -> "Minimum interval must be less than or equal maximum interval.",
-        "group_same_night_check"               -> "Same night and maximum interval are mutually exclusive.",
-        "group_obs_per_night_order_check"      -> GroupPropertiesInput.ObservationsPerNightOutOfOrder,
-        "group_obs_per_night_same_night_check" -> GroupPropertiesInput.ObservationsPerNightSameNight
+        "t_group_check"                        -> GroupConstraintsInput.IntervalsOutOfOrder,
+        "group_same_night_check"               -> GroupConstraintsInput.SameNightMaximumInterval,
+        "group_obs_per_night_order_check"      -> GroupConstraintsInput.ObservationsPerNightOutOfOrder,
+        "group_obs_per_night_same_night_check" -> GroupConstraintsInput.ObservationsPerNightSameNight
       )
 
     def selectProgramsOf(which: AppliedFragment): AppliedFragment =
@@ -606,9 +643,9 @@ object GroupService {
       """.apply(gid, index) |+| which |+| access |+| void")"
 
     val branch: Decoder[GroupTree.Branch] =
-      (group_id *: text_nonempty.opt *: text_nonempty.opt *: int2_nonneg.opt *: bool *:  time_span.opt *: time_span.opt *: bool *: bool *: _calibration_role *: bool *: int2_pos.opt *: int2_pos.opt).map {
-        case (gid, name, description, minRequired, ordered, minInterval, maxInterval, strictIntervals, system, calibrationRoles, sameNight, minObsPerNight, maxObsPerNight) =>
-          GroupTree.Branch(gid, minRequired, ordered, Nil, name, description, minInterval, maxInterval, strictIntervals, system, calibrationRoles, sameNight, minObsPerNight, maxObsPerNight)
+      (group_id *: text_nonempty.opt *: text_nonempty.opt *: group_constraints *: bool *: _calibration_role).map {
+        case (gid, name, description, constraints, system, calibrationRoles) =>
+          GroupTree.Branch(gid, constraints, Nil, name, description, system, calibrationRoles)
       }
 
     def SelectGroups(pid: Program.Id, filter: AppliedFragment): AppliedFragment =
@@ -619,16 +656,9 @@ object GroupService {
           c_group_id,
           c_name,
           c_description,
-          c_min_required,
-          c_ordered,
-          c_min_interval,
-          c_max_interval,
-          c_strict_intervals,
+          #$ConstraintsColumns,
           c_system,
-          c_calibration_roles,
-          c_same_night,
-          c_min_obs_per_night,
-          c_max_obs_per_night
+          c_calibration_roles
         FROM
           t_group
         WHERE
@@ -739,17 +769,10 @@ object GroupService {
           c_parent_index,
           c_name,
           c_description,
-          c_min_required,
-          c_ordered,
-          c_min_interval,
-          c_max_interval,
-          c_strict_intervals,
+          #$ConstraintsColumns,
           c_existence,
           c_system,
-          c_calibration_roles,
-          c_same_night,
-          c_min_obs_per_night,
-          c_max_obs_per_night
+          c_calibration_roles
         FROM
           t_group
         WHERE
@@ -760,19 +783,12 @@ object GroupService {
           int2_nonneg ~
           text_nonempty.opt ~
           text_nonempty.opt ~
-          int2_nonneg.opt ~
-          bool ~
-          time_span.opt ~
-          time_span.opt ~
-          bool ~
+          group_constraints ~
           existence ~
           bool ~
-          _calibration_role ~
-          bool ~
-          int2_pos.opt ~
-          int2_pos.opt
+          _calibration_role
         ).map:
-          case pid ~ gid ~ gix ~ nam ~ des ~ mre ~ ord ~ min ~ max ~ str ~ exi ~ sys ~ roles ~ sn ~ minN ~ maxN =>
+          case pid ~ gid ~ gix ~ nam ~ des ~ con ~ exi ~ sys ~ roles =>
             (CreateGroupInput(
               programId = Some(pid),
               proposalReference = None,
@@ -780,14 +796,7 @@ object GroupService {
               SET = GroupPropertiesInput.Create(
                 name = nam,
                 description = des,
-                minimumRequired = mre,
-                ordered = ord,
-                minimumInterval = min,
-                maximumInterval = max,
-                strictIntervals = str,
-                sameNight = sn,
-                minimumObservationsPerNight = minN,
-                maximumObservationsPerNight = maxN,
+                constraints = con,
                 parentGroupId = gid,
                 parentGroupIndex = Some(gix),
                 existence = exi,

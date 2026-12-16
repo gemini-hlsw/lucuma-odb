@@ -259,6 +259,7 @@ object OdbMapping {
           with GmosSouthStaticMapping[F]
           with GoaPropertiesMapping[F]
           with GroupMapping[F]
+          with GroupConstraintsMapping[F]
           with GroupEditMapping[F]
           with GroupCalculationUpdateMapping[F]
           with GroupElementMapping[F]
@@ -737,6 +738,7 @@ object OdbMapping {
                 SiteCoordinateLimitsMappings,
                 TelescopeConfigMappings,
                 TimeSpanMappings,
+                GroupConstraintsMappings,
                 UnchargedTimeMappings,
                 UserProfileMappings,
                 WavelengthMappings

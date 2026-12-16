@@ -7,6 +7,7 @@ package mutation
 
 import cats.effect.IO
 import cats.syntax.all.*
+import eu.timepit.refined.types.numeric.NonNegShort
 import io.circe.Json
 import io.circe.literal.*
 import io.circe.parser.decode
@@ -245,14 +246,28 @@ class regenerateProposalSummaries extends OdbSuite
       val missing = keys(f) -- keys(p)
       assert(missing.isEmpty, s"payload ${path.mkString("/")} lacks fixture keys $missing")
 
+    // The program's top-level group of the given constraints type.
+    def groupOf(c: io.circe.ACursor, tpe: String): io.circe.ACursor =
+      c.downField("program").downField("data").downField("program").downField("groupElements").values.toList.flatten
+        .map(_.hcursor.downField("group"))
+        .find(_.downField("constraints").downField("type").as[String] === tpe.asRight)
+        .getOrElse(fail(s"no $tpe group"))
+
     for
       pid      <- setupProposal()
+      _        <- createGroupAs(pi, pid)
+      _        <- createGroupAs(pi, pid, minRequired = NonNegShort.unsafeFrom(1).some)
       _        <- submitProposal(pi, pid)
       prepared <- nextAll(pid)
     yield
       val payload = prepared.head.payload.hcursor
       val fix     = fixture.hcursor
       assertEquals(keys(payload), keys(fix))
+      List("AND", "OR").foreach: tpe =>
+        val p = groupOf(payload, tpe)
+        val f = groupOf(fix, tpe)
+        assertContains(p, f)
+        assertContains(p, f, "constraints")
       assertEquals(
         payload.downField("attachments").as[List[Json]].map(_.flatMap(_.hcursor.downField("fileName").as[String].toOption)),
         List("science.pdf", "team.pdf").asRight

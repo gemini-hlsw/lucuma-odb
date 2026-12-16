@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "2.0.0",
 
   "program": {
     "data": {
@@ -54,7 +54,51 @@
           "keck": null,
           "subaru": null
         },
-        "groupElements": [],
+        "groupElements": [
+          {
+            "observation": null,
+            "group": {
+              "id": "g-101",
+              "name": "Fixture AND group",
+              "parentId": null,
+              "description": null,
+              "calibrationRoles": [],
+              "parentIndex": 1,
+              "existence": "PRESENT",
+              "system": false,
+              "constraints": {
+                "type": "AND",
+                "ordered": true,
+                "minimumInterval": null,
+                "maximumInterval": {"hours": 2.0},
+                "sameNight": false,
+                "minimumObservationsPerNight": null,
+                "maximumObservationsPerNight": null
+              },
+              "timeEstimateRange": null,
+              "elements": []
+            }
+          },
+          {
+            "observation": null,
+            "group": {
+              "id": "g-102",
+              "name": "Fixture OR group",
+              "parentId": null,
+              "description": null,
+              "calibrationRoles": [],
+              "parentIndex": 2,
+              "existence": "PRESENT",
+              "system": false,
+              "constraints": {
+                "type": "OR",
+                "minimumRequired": 1
+              },
+              "timeEstimateRange": null,
+              "elements": []
+            }
+          }
+        ],
         "observations": {
           "matches": [
             {

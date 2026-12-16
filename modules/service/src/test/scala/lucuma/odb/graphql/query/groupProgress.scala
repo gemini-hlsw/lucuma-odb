@@ -60,10 +60,10 @@ class groupProgress extends GroupTestSupport:
       .map(_.hcursor.downFields("observation", "execution", "timestamps", "completionTime").require[Timestamp])
 
   def setSameNight(gid: Group.Id): IO[Unit] =
-    query(pi, s"""mutation { updateGroups(input: { SET: { sameNight: true }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
+    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { sameNight: true } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   def setOrdered(gid: Group.Id): IO[Unit] =
-    query(pi, s"""mutation { updateGroups(input: { SET: { ordered: true }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
+    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { ordered: true } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   def setVisitSiteDirectly(oid: Observation.Id, site: String): IO[Unit] =
     withFreshSession: s =>
@@ -444,7 +444,7 @@ class groupProgress extends GroupTestSupport:
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2))
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { maximumObservationsPerNight: 1 }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { maximumObservationsPerNight: 1 } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- completeObservation(o1)
       _  <- completeObservation(o2)
       c  <- completionTime(o1)
@@ -540,7 +540,7 @@ class groupProgress extends GroupTestSupport:
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2))
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { maximumObservationsPerNight: 1 }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { maximumObservationsPerNight: 1 } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- completeObservation(o1)
       _  <- completeObservation(o2)
       c  <- completionTime(o1)
@@ -651,7 +651,7 @@ class groupProgress extends GroupTestSupport:
     s"""
       query {
         group(groupId: "$gid") {
-          strictIntervals
+          constraints { ... on AndGroupConstraints { strictIntervals } }
           progress { calculationState value {
             status
             nextWindow { preferred { start end } allowed { start end } }
@@ -666,7 +666,7 @@ class groupProgress extends GroupTestSupport:
     queryProgress(pi, strictnessQuery(gid)).map(_.hcursor.downField("group").focus.getOrElse(Json.Null))
 
   def setStrictIntervals(gid: Group.Id, strict: Boolean): IO[Unit] =
-    query(pi, s"""mutation { updateGroups(input: { SET: { strictIntervals: $strict }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
+    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { strictIntervals: $strict } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   // A group whose second observation started within the minimum interval of
   // the first's completion.
@@ -685,7 +685,7 @@ class groupProgress extends GroupTestSupport:
       p  <- createProgram
       g  <- group(p, Nil)
       js <- strictness(g)
-    yield assertEquals(js.hcursor.downField("strictIntervals").require[Boolean], false)
+    yield assertEquals(js.hcursor.downFields("constraints", "strictIntervals").require[Boolean], false)
 
   test("a short gap in a group whose intervals aren't strict is permitted"):
     for
@@ -712,7 +712,7 @@ class groupProgress extends GroupTestSupport:
         strict,
         json"""
           {
-            "strictIntervals": true,
+            "constraints": { "strictIntervals": true },
             "progress": {
               "status": "UNSCHEDULABLE",
               "nextWindow": null,

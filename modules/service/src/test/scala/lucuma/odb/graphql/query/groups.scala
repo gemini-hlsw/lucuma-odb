@@ -134,7 +134,7 @@ class groups extends GroupTestSupport:
       o1  <- newObservation(p)
       o2  <- newObservation(p)
       bad <- group(p, List(o1, o2))
-      _   <- query(pi, s"""mutation { updateGroups(input: { SET: { ordered: true }, WHERE: { id: { EQ: "$bad" } } }) { groups { id } } }""")
+      _   <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { ordered: true } } }, WHERE: { id: { EQ: "$bad" } } }) { groups { id } } }""")
       ok  <- createGroupAs(pi, p)
       _   <- completeObservation(o2)
       _   <- refreshGroupStandingsAs(serviceUser)
@@ -286,58 +286,66 @@ class groups extends GroupTestSupport:
     query(pi, s"""mutation { updateGroups(input: { SET: { $set }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   test("groups may be found by their constraints"):
+    def and(where: String): String = s"constraints: { and: { $where } }"
     for
-      p        <- createProgram
-      plain    <- createGroupAs(pi, p)
-      ordered  <- createGroupAs(pi, p, minRequired = Some(NonNegShort.unsafeFrom(2)), minimumInterval = Some(1.hourTimeSpan), maximumInterval = Some(24.hourTimeSpan))
-      _        <- setGroup(ordered, "ordered: true, strictIntervals: true")
-      night    <- createGroupAs(pi, p)
-      _        <- setGroup(night, "sameNight: true")
-      perNight <- createGroupAs(pi, p)
-      _        <- setGroup(perNight, "minimumObservationsPerNight: 1, maximumObservationsPerNight: 3")
-      all       = List(plain, ordered, night, perNight)
-      rs       <- List(
-                    "ordered: { EQ: true }",
-                    "sameNight: { EQ: true }",
-                    "system: { EQ: false }",
-                    "system: { EQ: true }",
-                    "minimumRequired: { IS_NULL: true }",
-                    "minimumRequired: { GTE: 2 }",
-                    "minimumInterval: { EQ: { hours: 1 } }",
-                    "maximumInterval: { LT: { hours: 48 } }",
-                    "maximumInterval: { LT: { hours: 12 } }",
-                    "maximumInterval: { IS_NULL: false }",
-                    "minimumObservationsPerNight: { IS_NULL: false }",
-                    "maximumObservationsPerNight: { LTE: 2 }",
-                    "maximumObservationsPerNight: { LTE: 3 }",
-                    "minimumInterval: { IS_NULL: true }",
-                    "maximumInterval: { IS_NULL: true }",
-                    "minimumObservationsPerNight: { IS_NULL: true }",
-                    "maximumObservationsPerNight: { IS_NULL: true }",
-                    "strictIntervals: { EQ: true }",
-                    "strictIntervals: { EQ: false }"
-                  ).traverse(byGroup(p, _))
+      p         <- createProgram
+      plain     <- createGroupAs(pi, p)
+      intervals <- createGroupAs(pi, p, minimumInterval = Some(1.hourTimeSpan), maximumInterval = Some(24.hourTimeSpan))
+      _         <- setGroup(intervals, and("ordered: true, strictIntervals: true"))
+      night     <- createGroupAs(pi, p)
+      _         <- setGroup(night, and("sameNight: true"))
+      perNight  <- createGroupAs(pi, p)
+      _         <- setGroup(perNight, and("minimumObservationsPerNight: 1, maximumObservationsPerNight: 3"))
+      or        <- createGroupAs(pi, p, minRequired = Some(NonNegShort.unsafeFrom(2)))
+      ands       = List(plain, intervals, night, perNight)
+      rs        <- List(
+                     "constraints: { type: { EQ: OR } }",
+                     "constraints: { type: { EQ: AND } }",
+                     and(""),
+                     and("ordered: { EQ: true }"),
+                     and("sameNight: { EQ: true }"),
+                     "system: { EQ: false }",
+                     "system: { EQ: true }",
+                     "constraints: { or: { minimumRequired: { GTE: 2 } } }",
+                     "constraints: { or: { minimumRequired: { GTE: 3 } } }",
+                     and("minimumInterval: { EQ: { hours: 1 } }"),
+                     and("maximumInterval: { LT: { hours: 48 } }"),
+                     and("maximumInterval: { LT: { hours: 12 } }"),
+                     and("maximumInterval: { IS_NULL: false }"),
+                     and("minimumObservationsPerNight: { IS_NULL: false }"),
+                     and("maximumObservationsPerNight: { LTE: 2 }"),
+                     and("maximumObservationsPerNight: { LTE: 3 }"),
+                     and("minimumInterval: { IS_NULL: true }"),
+                     and("maximumInterval: { IS_NULL: true }"),
+                     and("minimumObservationsPerNight: { IS_NULL: true }"),
+                     and("maximumObservationsPerNight: { IS_NULL: true }"),
+                     and("strictIntervals: { EQ: true }"),
+                     and("strictIntervals: { EQ: false }")
+                   ).traverse(byGroup(p, _))
     yield assertEquals(
       rs,
       List(
-        List(ordered),
+        List(or),
+        ands,
+        ands,
+        List(intervals),
         List(night),
-        all,
+        ands :+ or,
         Nil,
-        List(plain, night, perNight),
-        List(ordered),
-        List(ordered),
-        List(ordered),
+        List(or),
         Nil,
-        List(ordered),
+        List(intervals),
+        List(intervals),
+        Nil,
+        List(intervals),
         List(perNight),
         Nil,
         List(perNight),
         List(plain, night, perNight),
         List(plain, night, perNight),
-        List(plain, ordered, night),
-        List(plain, ordered, night),
-        List(ordered),
+        List(plain, intervals, night),
+        List(plain, intervals, night),
+        List(intervals),
         List(plain, night, perNight)
       )
     )

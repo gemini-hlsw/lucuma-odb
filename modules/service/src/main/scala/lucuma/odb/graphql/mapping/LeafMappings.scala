@@ -18,6 +18,7 @@ import lucuma.core.data.EmailAddress
 import lucuma.core.enums.*
 import lucuma.core.enums.GmosMosAcquisitionType
 import lucuma.core.enums.GroupConstraintViolationCode
+import lucuma.core.enums.GroupConstraintsType
 import lucuma.core.enums.GroupStatus
 import lucuma.core.enums.ProposalSummaryGenerationState
 import lucuma.core.math.Epoch
@@ -191,6 +192,7 @@ trait LeafMappings[F[_]] extends BaseMapping[F]:
       LeafMapping[GroupConstraintWaiver.Id](GroupConstraintWaiverIdType),
       LeafMapping[GroupStatus](GroupStatusType),
       LeafMapping[GroupStandingStatus](GroupStandingStatusType),
+      LeafMapping[GroupConstraintsType](GroupConstraintsTypeType),
       LeafMapping[GuideProbe](GuideProbeType),
       LeafMapping[StepGuideState](GuideStateType),
       LeafMapping[OffsetPurpose](OffsetPurposeType),

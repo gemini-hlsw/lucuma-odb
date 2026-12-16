@@ -18,7 +18,10 @@ trait GroupView[F[_]] extends BaseMapping[F]:
     val ParentIndex   = col("c_parent_index", int2_nonneg)
     val Name          = col("c_name", text_nonempty.opt)
     val Description   = col("c_description", text_nonempty.opt)
-    val MinRequired   = col("c_min_required", int2.opt)
+    val ConstraintsType = col("c_constraints_type", group_constraints_type)
+    // Set only for an OR group, whose constraints alone read it, and so
+    // embedded: null only where there is no OrGroupConstraints.
+    val MinRequired   = col("c_min_required", int2_pos.embedded)
     val Ordered       = col("c_ordered", bool)
     val MinInterval   = col("c_min_interval", time_span.embedded)
     val MaxInterval   = col("c_max_interval", time_span.embedded)

@@ -82,7 +82,7 @@ class groupStanding extends GroupTestSupport:
     """
 
   def setMinimumRequired(gid: Group.Id, min: Int): IO[Unit] =
-    query(pi, s"""mutation { updateGroups(input: { SET: { minimumRequired: $min }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
+    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { or: { minimumRequired: $min } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   def deleteGroup(gid: Group.Id): IO[Unit] =
     query(pi, s"""mutation { updateGroups(input: { SET: { existence: DELETED }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
@@ -421,7 +421,7 @@ class groupStanding extends GroupTestSupport:
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2))
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { ordered: true }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { ordered: true } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- completeObservation(o2)
       _  <- refresh
       u  <- groupStanding(g)
@@ -943,7 +943,7 @@ class groupStanding extends GroupTestSupport:
       _  <- startObservation(o2)
       _  <- refresh
       b  <- observationStanding(o2)
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { strictIntervals: true }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { strictIntervals: true } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- refresh
       a  <- observationStanding(o2)
     yield

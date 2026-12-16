@@ -17,6 +17,7 @@ import io.circe.syntax.*
 import lucuma.ags.GuideStarName
 import lucuma.core.data.EmailAddress
 import lucuma.core.enums.*
+import lucuma.core.enums.GroupConstraintsType
 import lucuma.core.enums.ImagingCapability
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.OffsetPurpose
@@ -589,6 +590,9 @@ trait Codecs extends CoreCodecs {
 
   val group_constraint_waiver_id: Codec[GroupConstraintWaiver.Id] =
     gid[GroupConstraintWaiver.Id]
+
+  val group_constraints_type: Codec[GroupConstraintsType] =
+    enumerated(Type("e_group_constraints_type"))
 
   val group_standing_status: Codec[GroupStandingStatus] =
     enumerated(Type("e_group_standing"))
