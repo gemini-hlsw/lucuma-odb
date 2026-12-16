@@ -24,9 +24,15 @@ import lucuma.core.model.Program
 import lucuma.core.model.ProgramUser
 import lucuma.core.model.User
 import lucuma.odb.data.OdbError
+import lucuma.odb.util.Codecs.*
 import org.http4s.Charset
 import org.http4s.UrlForm
 import org.http4s.dsl.Http4sDsl
+import skunk.codec.all.*
+import skunk.syntax.all.*
+
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 class createUserInvitation extends OdbSuite:
 
@@ -70,6 +76,19 @@ class createUserInvitation extends OdbSuite:
         )
       Resource.eval(response)
     }
+
+  test("the database stores the SHA-256 hash of the invitation secret"):
+    def sha256(s: String): List[Byte] =
+      MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)).toList
+    for
+      pid    <- createProgramAs(pi)
+      mid    <- addProgramUserAs(pi, pid)
+      inv    <- createUserInvitationAs(pi, mid)
+      stored <- withSession: s =>
+                  s.unique(
+                    sql"SELECT c_key_hash FROM t_invitation WHERE c_invitation_id = $user_invitation_id".query(bytea)
+                  )(inv.id)
+    yield assertEquals(stored.toList, sha256(inv.body))
 
   List(ProgramUserRole.Coi, ProgramUserRole.CoiRO, ProgramUserRole.External).foreach: role =>
     test(s"invite ${role.toString.toLowerCase} (key)"):

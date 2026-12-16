@@ -9,5 +9,4 @@ import lucuma.odb.graphql.binding.StringBinding
 
 object UserInvitationInput:
   val Binding: Matcher[UserInvitation] =
-    StringBinding.emap: s =>
-      UserInvitation.fromString.getOption(s).toRight(s"Invalid user invitation key: $s")
+    StringBinding.emap(UserInvitation.parse)

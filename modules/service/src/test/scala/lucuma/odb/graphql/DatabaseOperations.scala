@@ -3594,7 +3594,7 @@ trait DatabaseOperations { this: OdbSuite =>
       query = s"""
         mutation {
           redeemUserInvitation(input: {
-            key: "${UserInvitation.fromString.reverseGet(inv)}"
+            key: "${inv.show}"
             accept: $accept
           }) {
             invitation { id }

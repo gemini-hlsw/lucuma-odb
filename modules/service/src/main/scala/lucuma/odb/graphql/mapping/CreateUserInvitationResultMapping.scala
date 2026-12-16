@@ -16,5 +16,5 @@ trait CreateUserInvitationResultMapping[F[_]] extends UserInvitationTable[F]:
     ObjectMapping(CreateUserInvitationResultType)(
       SqlField("id", UserInvitationTable.InvitationId, key = true, hidden = true),
       SqlObject("invitation"),
-      CursorField("key", c => c.envR[UserInvitation]("inv").map(UserInvitation.fromString.reverseGet), List("id"))
+      CursorField("key", c => c.envR[UserInvitation]("inv").map(_.show), List("id"))
     )

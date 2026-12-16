@@ -99,7 +99,7 @@ object UserInvitationService:
         val textMessage: NonEmptyString = NonEmptyString.unsafeFrom(
           s"""${user.displayName} has invited you to $action $preposition a Gemini proposal. To accept this invitation go to ${emailConfig.exploreUrl} to log in, then from the upper right menu select "Redeem Invitations" and enter the following key:
           |
-          |${invitation.token}
+          |${invitation.show}
           |
           |If you have any trouble or questions please submit a Gemini help desk ticket: https://www.gemini.edu/observing/helpdesk/submit-general-helpdesk-request""".stripMargin
         )
@@ -357,7 +357,7 @@ object UserInvitationService:
         set c_status = $user_invitation_status
         where c_status = 'pending'
         and c_invitation_id = $user_invitation_id
-        and c_key_hash = md5($varchar)
+        and c_key_hash = sha256(convert_to($varchar, 'UTF8'))
         and c_issuer_id <> $user_id -- can't redeem your own invitation
         returning c_program_user_id
       """.query(program_user_id)
