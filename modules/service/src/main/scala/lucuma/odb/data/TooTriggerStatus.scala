@@ -16,7 +16,8 @@ import lucuma.core.util.Enumerated
  *
  * `Accepted` is the answer the request was asking for: the observatory acted, and
  * the database records it at the first non-slew event, which is when an
- * observation transitions to `Ongoing`.
+ * observation transitions to `Ongoing`.  A visitor instrument has only slew events,
+ * so for one it is recorded when staff move the observation to `Ongoing` by hand.
  *
  * `Superseded` is the one status nobody sets deliberately.  A trigger records
  * the ToO activation it was requested at, and that value never changes: an

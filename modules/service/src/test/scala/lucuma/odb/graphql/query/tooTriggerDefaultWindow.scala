@@ -102,6 +102,23 @@ class tooTriggerDefaultWindow extends ExecutionTestSupportForGmos with TooTrigge
       flags       <- automatic(oid)
     yield assertEquals(flags, List(true))
 
+  // Acceptance leaves the window in place, so one from an earlier request may be
+  // there when a visitor observation goes back to Ready.  By then it may have closed.
+  test("a new trigger replaces the default window of an accepted one"):
+    for
+      (_, oid) <- createVisitorTooObservationAs(pi, staff)
+      _        <- setWorkflowState(oid, ObservationWorkflowState.Ready)
+      first    <- requestedAt(oid)
+      _        <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ongoing)
+      accepted <- windows(oid)
+      _        <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ready)
+      second   <- requestedAt(oid)
+      again    <- windows(oid)
+    yield
+      assertNotEquals(first, second)
+      assertEquals(accepted, List(defaultWindow(first)))
+      assertEquals(again, List(defaultWindow(second)))
+
   // WHAT IT LEAVES ALONE ------------------------------------------------------
 
   test("an observation with a window of its own gets no default"):
@@ -116,6 +133,17 @@ class tooTriggerDefaultWindow extends ExecutionTestSupportForGmos with TooTrigge
       assertEquals(after, List(Window(Include, start, none)))
       // The PI's, so nothing here will ever remove it.
       assertEquals(flags, List(false))
+
+  test("a new trigger after an accepted one leaves the PI's own window alone"):
+    for
+      (_, oid)        <- createVisitorTooObservationAs(pi, staff)
+      (start, startS) <- fromNow(-1)
+      _               <- setTimingWindowsAs(pi, oid, s"""[ { inclusion: INCLUDE, startUtc: "$startS" } ]""")
+      _               <- setWorkflowState(oid, ObservationWorkflowState.Ready)
+      _               <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ongoing)
+      _               <- setTooWorkflowState(staff, oid, ObservationWorkflowState.Ready)
+      after           <- windows(oid)
+    yield assertEquals(after, List(Window(Include, start, none)))
 
   // The rule asks whether the PI said anything, not whether what they said is
   // still useful.  A window they wrote is theirs even once it has closed, and

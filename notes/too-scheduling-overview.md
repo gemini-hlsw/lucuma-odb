@@ -337,7 +337,7 @@ came with its own scheduling windows keeps them. See [§7](#7-scheduling-windows
 stateDiagram-v2
     [*] --> Requested: observation is Ready
     Requested --> Accepted: execution begins
-    Requested --> Withdrawn: PI clears Ready, or the ceiling drops beneath it
+    Requested --> Withdrawn: PI clears Ready, the ceiling drops beneath it, or the observation is deleted
     Requested --> Declined: observer says no, with a reason
     Requested --> Superseded: activation changes, replaced by a new request
 ```
@@ -345,8 +345,14 @@ stateDiagram-v2
 `Requested` is the only non-terminal state; every other status ends the request. The
 observatory's implicit affirmative answer to the request is **`Accepted`**, recorded at
 the first non-slew execution event. This is the same moment the observation transitions
-to `Ongoing`. A trigger cannot be withdrawn out from under a running observation, since
-the workflow forbids backing out of `Ongoing`.
+to `Ongoing`. A visitor instrument records only slews, so for one it is recorded when staff
+move the observation to `Ongoing` by hand. A trigger cannot be withdrawn out from under a
+running observation, since the workflow forbids backing out of `Ongoing`. The exception is
+that staff may move a visitor observation back to `Ready`, which requests a new trigger and
+leaves the old one `Accepted`.
+
+Deleting an observation withdraws its outstanding trigger. Restoring it does not trigger it
+again: the PI has to set it `Ready`.
 
 `Declined`, `Withdrawn` and `Superseded` are, for the purpose of triggering again,
 equivalent to never having been triggered: setting the observation `Ready` once more
@@ -448,6 +454,7 @@ which merge together as a single schema change once Explore has caught up.
 |------------------------------------------------------------------------------------|------------------------------------------------------------------------------|
 | Trigger records, lifecycle, subscription, decline mutation                         | built                                                                        |
 | `Accepted` recorded at the first non-slew execution event                          | built                                                                        |
+| `Accepted` recorded when staff move a visitor observation to `Ongoing`             | built                                                                        |
 | Trigger records its activation; a change supersedes it                             | built                                                                        |
 | Region reaches the configuration request and is enforced at the observed position  | built — carries over to swapping and to cloning unchanged                    |
 | `SchedulingMode` reduced to three rungs; `Interrupting` moved onto `TooActivation` | built (branch)                                                               |

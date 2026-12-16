@@ -28,8 +28,10 @@ import lucuma.core.model.sequence.TimeChargeCorrection
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.core.util.TimestampInterval
+import lucuma.odb.data.ObservationTimeCharge
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
+import lucuma.odb.data.ProgramTimeCharge
 import lucuma.odb.data.TimeCharge
 import lucuma.odb.graphql.input.TimeChargeCorrectionInput
 import lucuma.odb.service.Services.SuperUserAccess
@@ -139,6 +141,21 @@ trait TimeAccountingService[F[_]] {
   def selectProgram(
     programId: Program.Id
   )(using Transaction[F], SuperUserAccess): F[List[BandedTime]]
+
+  /**
+   * Time charged for each of the given observations, including the overhead for
+   * interrupting.
+   */
+  def selectObservationCharges(
+    observationIds: List[Observation.Id]
+  )(using Transaction[F], SuperUserAccess): F[Map[Observation.Id, ObservationTimeCharge]]
+
+  /**
+   * Time charged to a program, including the overhead for interrupting.
+   */
+  def selectProgramCharge(
+    programId: Program.Id
+  )(using Transaction[F], SuperUserAccess): F[ProgramTimeCharge]
 }
 
 object TimeAccountingService {
@@ -546,6 +563,31 @@ object TimeAccountingService {
       )(using Transaction[F], SuperUserAccess): F[List[BandedTime]] =
         session
           .execute(SelectProgram)(programId)
+
+      def selectObservationCharges(
+        observationIds: List[Observation.Id]
+      )(using Transaction[F], SuperUserAccess): F[Map[Observation.Id, ObservationTimeCharge]] =
+        NonEmptyList.fromList(observationIds.distinct) match
+          case None      => Map.empty.pure
+          case Some(nel) =>
+            for
+              execution <- selectObservations(observationIds)
+              interrupt <- session.execute(Statements.selectObservationInterrupts(nel))(nel).map(_.toMap)
+            yield
+              nel
+                .toList
+                .fproduct: oid =>
+                  ObservationTimeCharge(
+                    execution.getOrElse(oid, CategorizedTime.Zero),
+                    interrupt.getOrElse(oid, TimeSpan.Zero)
+                  )
+                .toMap
+
+      def selectProgramCharge(
+        programId: Program.Id
+      )(using Transaction[F], SuperUserAccess): F[ProgramTimeCharge] =
+        (selectProgram(programId), session.unique(SelectProgramInterrupts)(programId))
+          .mapN(ProgramTimeCharge.apply)
 
     }
 
@@ -1009,5 +1051,27 @@ object TimeAccountingService {
         GROUP BY o.c_science_band
         ORDER BY o.c_science_band ASC NULLS FIRST
       """.query(codec.banded_time)
+
+    /** Only observations that have been charged for interrupting are included. */
+    def selectObservationInterrupts(
+      oids: NonEmptyList[Observation.Id]
+    ): Query[oids.type, (Observation.Id, TimeSpan)] =
+      sql"""
+        SELECT
+          c_observation_id,
+          SUM(c_interrupt_overhead)
+        FROM v_too_interrupt
+        WHERE c_observation_id IN (${observation_id.nel(oids)})
+          AND c_charged
+        GROUP BY c_observation_id
+      """.query(observation_id *: time_span)
+
+    val SelectProgramInterrupts: Query[Program.Id, TimeSpan] =
+      sql"""
+        SELECT COALESCE(SUM(c_interrupt_overhead), '0'::interval)
+        FROM v_too_interrupt
+        WHERE c_program_id = $program_id
+          AND c_charged
+      """.query(time_span)
   }
 }

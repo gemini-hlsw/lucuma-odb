@@ -65,6 +65,7 @@ trait ExecutionMapping[F[_]] extends ObservationEffectHandler[F]
       SqlObject("events"),
       SqlObject("visits"),
       SqlObject("originalEstimate"),
+      EffectField("charge", chargeHandler, List("id", "programId")),
       EffectField("timeCharge", timeChargeHandler, List("id", "programId")),
       SqlObject("timestamps", Join(ObservationView.Id, ExecutionTimestampsView.ObservationId)),
       SqlField("scienceSequenceIsMaterialized", ObservationView.ScienceSequenceIsMaterialized),
@@ -153,6 +154,12 @@ trait ExecutionMapping[F[_]] extends ObservationEffectHandler[F]
   private def withStepViolationSeverity(digest: Json): Result[Json] =
     List("acquisition", "science").foldLeftM(digest): (json, sequence) =>
       ValidationSeverity.addAllAt(json, json.hcursor.downFields(sequence, "stepViolations"))
+
+  private lazy val chargeHandler: EffectHandler[F] =
+    batchedEffectHandler: oids =>
+      services.useTransactionally:
+        Services.asSuperUser:
+          timeAccountingService.selectObservationCharges(oids).map(_.fmap(Result(_)))
 
   private lazy val timeChargeHandler: EffectHandler[F] =
     batchedEffectHandler: oids =>
