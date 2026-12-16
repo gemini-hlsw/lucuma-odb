@@ -16445,7 +16445,7 @@ type OrGroupConstraints implements GroupConstraints {
   """
   How many of the group's elements must be completed.  It never exceeds the
   number of elements, unless the group is empty: it is lowered automatically
-  when elements leave a group that still has some.
+  whenever elements join or leave a group that then has fewer.
   """
   minimumRequired: PosShort!
 }
@@ -17105,8 +17105,9 @@ input OrGroupConstraintsInput {
   """
   How many of the group's elements must be observed.  For a non-empty group it
   may not exceed the number of elements the group already has; an empty group
-  accepts any value.  It is lowered automatically if elements are later
-  removed, but is left alone once the group is empty.
+  accepts any value, which is lowered to the number of its first elements when
+  they are added.  It is lowered automatically if elements are later removed,
+  but is left alone once the group is empty.
   """
   minimumRequired: PosShort!
 }

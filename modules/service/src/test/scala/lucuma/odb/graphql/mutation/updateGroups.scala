@@ -1073,6 +1073,15 @@ class updateGroups extends OdbSuite {
       m   <- minimumRequiredAs(gid)
     yield assertEquals(m, 1.some)
 
+  // An empty group accepts any minimum, which the first elements added lower.
+  test("minimumRequired of an empty group is clamped when an element is added"):
+    for
+      pid <- createProgramAs(pi)
+      gid <- createGroupAs(pi, pid, minRequired = NonNegShort.unsafeFrom(5).some)
+      _   <- createObservationInGroupAs(pi, pid, gid.some)
+      m   <- minimumRequiredAs(gid)
+    yield assertEquals(m, 1.some)
+
   // An AND group must never be turned into an OR group by the clamp.
   test("a null minimumRequired is never populated by the clamp"):
     for
