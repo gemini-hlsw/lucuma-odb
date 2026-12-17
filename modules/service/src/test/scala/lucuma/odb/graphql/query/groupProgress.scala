@@ -18,7 +18,6 @@ import lucuma.core.model.Group
 import lucuma.core.model.LocalObservingNight
 import lucuma.core.model.Observation
 import lucuma.core.model.group.GroupConstraintWaiver
-import lucuma.core.syntax.string.*
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
@@ -147,21 +146,6 @@ class groupProgress extends GroupTestSupport:
     yield
       assertEquals(js.hcursor.downField("status").require[String], "COMPLETE")
 
-  def setQaOverride(oid: Observation.Id, qa: ObservationQaState): IO[Unit] =
-    query(
-      staff,
-      s"""
-        mutation {
-          updateObservations(input: {
-            SET: { qaStateOverride: ${qa.tag.toScreamingSnakeCase} }
-            WHERE: { id: { EQ: "$oid" } }
-          }) {
-            observations { id }
-          }
-        }
-      """
-    ).void
-
   test("a completion whose QA is usable doesn't count"):
     for
       p  <- createProgram
@@ -213,7 +197,7 @@ class groupProgress extends GroupTestSupport:
           "completed": 1,
           "required": 2,
           "nextWindow": null,
-          "violations": [{ "code": "INSUFFICIENT_ELEMENTS" }]
+          "violations": [{ "code": "REJECTED_ELEMENT" }]
         }
       """
     )

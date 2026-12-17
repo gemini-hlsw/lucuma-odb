@@ -4498,8 +4498,10 @@ type Mutation {
   against the group.  The violation must have happened: it must be one the
   group's progress lists among its `violations` or `permitted`.  Waiving a
   permitted violation only acknowledges it, and keeps it accepted should the
-  group's intervals later become strict.  Anyone who may edit the group may
-  waive its violations.
+  group's intervals later become strict.  Waiving every `REJECTED_ELEMENT` of an
+  AND group whose elements are all rejected leaves it with nothing to observe:
+  it is `EMPTY`, and its parent leaves it out.  Anyone who may edit the group
+  may waive its violations.
   """
   waiveGroupConstraint(input: WaiveGroupConstraintInput!): WaiveGroupConstraintResult!
 
@@ -16379,7 +16381,8 @@ interface GroupConstraints {
 
 """
 The constraints of an AND group, which requires all of its elements.
-Inactive elements are left out (see `GroupProgress`).
+Inactive elements are left out, and so are rejected ones once their rejection
+is waived (see `GroupProgress`).
 """
 type AndGroupConstraints implements GroupConstraints {
   "Always `AND`."
@@ -16554,8 +16557,9 @@ enum GroupStatus {
   """
   The group has nothing to observe: no elements, or only inactive observations,
   observations declared complete without ever having been observed, daytime
-  calibrations, the calibrations of a science observation left out, and empty
-  subgroups.  Its parent group leaves it out.  (Group
+  calibrations, the calibrations of a science observation left out, empty
+  subgroups, and elements rejected for their QA state whose rejections are
+  waived (see `GroupProgress.waived`).  Its parent group leaves it out.  (Group
   progress ignores daytime calibrations, which may be taken the following day.)
   """
   EMPTY
@@ -16627,10 +16631,18 @@ enum GroupConstraintViolationCode {
   OBSERVATIONS_PER_NIGHT_MULTIPLE_SITES
 
   """
-  Too few elements remain to complete the group: in an OR group, fewer than its
-  `minimumRequired` are viable (not inactive, nor rejected for their QA state);
-  in an AND group, which requires all of its elements, one has been rejected.
-  In an OR group a replacement observation may take a rejected one's place.
+  An element of an AND group was rejected for its QA state (see
+  `GroupProgress`), so it can never count as complete.  The group needs it until
+  a waiver accepts the rejection, which takes the element out of the group's
+  requirement.  To replace it, add a new element to the group and waive the
+  rejected one.
+  """
+  REJECTED_ELEMENT
+
+  """
+  Too few elements remain to reach an OR group's `minimumRequired`: fewer are
+  viable (not inactive, nor rejected for their QA state).  A replacement
+  observation may take a rejected one's place, or the minimum may be lowered.
   """
   INSUFFICIENT_ELEMENTS
 
@@ -16707,13 +16719,25 @@ observation is assumed to be good, so that group progress never sends the
 scheduler back into a group without a QA decision.  The calibrations in a
 per-observation calibration group go with their science observation: they are
 left out when it is, and rejected when it is.  A subgroup with only rejected
-elements is itself rejected.  An AND group requires all of its elements,
-rejected ones included, so a rejection makes it `UNSCHEDULABLE`.  It can also
-break the group's time constraints (its intervals, same night, or observations
-per night), or the order of an ordered group whose later elements are already
-complete, since the completions left are checked without it.  An OR group
-leaves rejected elements out, and a replacement (a new observation) may take a
-rejected one's place.
+elements is itself rejected, unless it is an AND group whose rejections are
+all waived (see below).
+
+An AND group requires all of its elements, so each rejected one is a
+`REJECTED_ELEMENT` violation that makes it `UNSCHEDULABLE` until waived.  A
+waived rejection is taken out of the group's requirement, and the group carries
+on with its other elements: add a new one to replace it.
+
+An AND group whose elements are all rejected can recover in two ways.  While
+any of its rejections is unwaived, it is `UNSCHEDULABLE`, and its parent sees
+it as a rejected element, which the parent may waive instead.  Once every
+rejection is waived, it has nothing left to observe: it is `EMPTY`, listing the
+waivers in `waived`, and its parent leaves it out.
+
+A rejection can also break an AND group's time constraints (its intervals,
+same night, or observations per night), or the order of an ordered group whose
+later elements are already complete, since the completions left are checked
+without it.  An OR group leaves rejected elements out, and a
+replacement (a new observation) may take a rejected one's place.
 """
 type GroupProgress {
   status: GroupStatus!
@@ -16729,7 +16753,8 @@ type GroupProgress {
   """
   The number of elements the group requires: an OR group's `minimumRequired`,
   or, for an AND group, every element that isn't left out (see
-  `GroupStatus.EMPTY`), rejected ones included.  Zero only when empty.
+  `GroupStatus.EMPTY`), rejected ones included unless their rejection is
+  waived.  Zero only when empty.
   """
   required: NonNegInt!
 
@@ -16749,7 +16774,8 @@ type GroupProgress {
   """
   The waivers that accept violations of the group's constraints which would
   otherwise make it unschedulable.  An ongoing, complete or unschedulable group
-  may have them.
+  may have them, and so may an empty one: the waivers of its rejected elements,
+  when waiving them all is why nothing is left.
   """
   waived: [GroupConstraintWaiver!]!
 
@@ -16776,7 +16802,7 @@ type GroupConstraintViolation {
   """
   For `ORDER`, the element that completed before an earlier one.  For
   `MINIMUM_INTERVAL` and `MAXIMUM_INTERVAL`, the element whose completion the
-  interval is measured from.
+  interval is measured from.  For `REJECTED_ELEMENT`, the rejected element.
   """
   element: GroupElementId
 
@@ -16810,7 +16836,8 @@ type ObservingNight {
 
 """
 The acceptance of one violation of a group's constraints, say because the PI
-judged data taken at the wrong time usable.  A waived violation no longer
+judged data taken at the wrong time usable, or no longer needs an element
+rejected for its QA state.  A waived violation no longer
 counts against the group, while the constraint itself stays as written, so
 that any other violation is still caught.  A waiver is granted only for a
 violation that has happened.  A revoked waiver is kept, but no longer applies.
@@ -16838,8 +16865,8 @@ type GroupConstraintWaiver {
 """
 A violation of a group's constraints to waive, identified as
 `GroupConstraintViolation` identifies it: its kind and where in the group it
-happened.  `element` is required for `ORDER`, `MINIMUM_INTERVAL` and
-`MAXIMUM_INTERVAL`, and `night` for `SAME_NIGHT`,
+happened.  `element` is required for `ORDER`, `MINIMUM_INTERVAL`,
+`MAXIMUM_INTERVAL` and `REJECTED_ELEMENT`, and `night` for `SAME_NIGHT`,
 `OBSERVATIONS_PER_NIGHT_MINIMUM` and `OBSERVATIONS_PER_NIGHT_MAXIMUM`.  Other
 kinds can't be waived.
 """

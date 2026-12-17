@@ -52,7 +52,8 @@ import lucuma.odb.service.ObsExtract
  *     One not yet assessed counts.  The calibrations in a per-observation
  *     calibration group go with their science observation, whatever their own
  *     QA states: they are left out when it is, and rejected when it is.  A
- *     subgroup with only rejected elements is itself rejected.
+ *     subgroup with only rejected elements is itself rejected, unless it is
+ *     an AND group whose rejections are all waived (see below).
  *   - A subgroup counts as one element, complete when its own status is
  *     complete.  A complete subgroup is summarized for its parent (its start,
  *     nights and sites) from the elements that counted.
@@ -64,13 +65,19 @@ import lucuma.odb.service.ObsExtract
  *     observed afterwards is extra.  It is unschedulable only when too few
  *     elements remain, counting a subgroup that is itself unschedulable as
  *     gone.
- *   - An AND group requires all of its elements, the rejected ones included,
- *     so a rejected element keeps it from completing: it is unschedulable.
- *     A rejection can also break the group's time constraints, or the order
- *     of an ordered group whose later elements are already complete, since
- *     the completions left are checked without it.  Any unschedulable
- *     subgroup makes it unschedulable.  The rest of these rules are an AND
- *     group's constraints.
+ *   - An AND group requires all of its elements, so each rejected element is
+ *     a violation (`RejectedElement`) that makes it unschedulable.  A waiver
+ *     of the rejection takes the element out of the group's requirement, and
+ *     the group carries on with the rest (a replacement is simply a new
+ *     element).  A group whose elements are all rejected can recover in two
+ *     ways.  While any of its rejections is unwaived, it is unschedulable,
+ *     and its parent sees it as rejected, which the parent may waive instead.
+ *     Once every rejection is waived, it has nothing left to observe, so it
+ *     is empty (and lists the waivers).  A rejection can also break the
+ *     group's time constraints, or the order of an ordered group whose later
+ *     elements are already complete, since the completions left are checked
+ *     without it.  Any unschedulable subgroup makes it unschedulable.  The
+ *     rest of these rules are an AND group's constraints.
  *   - Zero intervals are treated as unset.  The intervals are checked between
  *     consecutive elements in completion order: the later one must start no
  *     earlier than the minimum interval after the earlier one completes, and
@@ -219,10 +226,11 @@ object GroupProgressEvaluator:
   // A group element as its parent sees it: an observation, or a subgroup
   // summarized, identified by `id`.  `excluded` elements are left out of the
   // group entirely.  `rejected` ones never count, but an AND group still
-  // requires them.  `completion` is when it completed, once it has.  `started` is
-  // whether it has started its group, left out or not.  `nights` are the
-  // nights of the completions it counts, each at the site of its completion,
-  // and `sites` the sites of the observations it holds.
+  // requires them unless the rejection is waived.  `completion` is when it
+  // completed, once it has.  `started` is whether it has started its group,
+  // left out or not.  `nights` are the nights of the completions it counts,
+  // each at the site of its completion, and `sites` the sites of the
+  // observations it holds.
   private final case class Element(
     id:            Either[Group.Id, Observation.Id],
     excluded:      Boolean,
@@ -388,13 +396,16 @@ object GroupProgressEvaluator:
     val active: List[GroupConstraintWaiver] =
       waivers.getOrElse(branch.groupId, Nil).filter(_.isActive)
 
+    def empty(waived: List[GroupConstraintWaiver]): (Evaluation, Element) =
+      (Evaluation(GroupProgress.Empty(waived), None), emptyElement(branch.groupId, started))
+
     val (evaluation, element) =
-      NonEmptyList.fromList(elements).fold(
-        (Evaluation(GroupProgress.Empty, None), emptyElement(branch.groupId, started))
-      ): all =>
+      NonEmptyList.fromList(elements).fold(empty(Nil)): all =>
         branch.constraints match
-          case c: GroupConstraints.And => evaluateAnd(branch.groupId, c, all, started, active, now)
-          case GroupConstraints.Or(n)  => evaluateOr(branch.groupId, n, all, started)
+          case c: GroupConstraints.And =>
+            waivedAway(all, active).fold(evaluateAnd(branch.groupId, c, all, started, active, now))(empty)
+          case GroupConstraints.Or(n)  =>
+            evaluateOr(branch.groupId, n, all, started)
 
     (element, nested + (branch.groupId -> evaluation))
 
@@ -412,6 +423,18 @@ object GroupProgressEvaluator:
       nights        = Set.empty,
       sites         = Set.empty
     )
+
+  // The waivers of an AND group's rejections when every one of its elements is
+  // rejected and waived, which leaves it nothing to observe, so that it is
+  // empty.
+  private def waivedAway(
+    all:     NonEmptyList[Element],
+    waivers: List[GroupConstraintWaiver]
+  ): Option[List[GroupConstraintWaiver]] =
+    all.traverse: e =>
+      Option.when(e.rejected)(GroupConstraintViolation.Waivable.RejectedElement(e.id))
+        .flatMap(v => waivers.find(_.violation === v))
+    .map(_.toList)
 
   // A non-empty group as its parent sees it.  Its start, nights and sites are
   // those of the elements that count, and it completed with the last of the
@@ -495,9 +518,9 @@ object GroupProgressEvaluator:
     (Evaluation(progress, None), groupElement(id, progress.status, viable, elements, completions, started))
 
   // An AND group, which requires every one of `all`, its elements that aren't
-  // left out, rejected ones included, under its constraints `c`.  `started`
-  // is whether anything in the group has started it.  `waivers` are the
-  // group's active waivers.
+  // left out, rejected ones included unless a waiver accepts their rejection,
+  // under its constraints `c`.  `started` is whether anything in the group has
+  // started it.  `waivers` are the group's active waivers.
   private def evaluateAnd(
     id:      Group.Id,
     c:       GroupConstraints.And,
@@ -510,6 +533,10 @@ object GroupProgressEvaluator:
     import GroupConstraintViolation.Unwaivable.*
     import GroupConstraintViolation.Waivable
     import GroupConstraintViolation.Waivable.*
+
+    // The elements that may yet count, which everything below considers.
+    val viable: List[Element] =
+      all.filterNot(_.rejected)
 
     // The waiver accepting each violation it names.
     val waiverFor: Map[Waivable, GroupConstraintWaiver] =
@@ -533,17 +560,19 @@ object GroupProgressEvaluator:
     def isAccepted(v: GroupConstraintViolation): Boolean =
       isWaived(v) || isPermitted(v)
 
-    // The elements that may yet count, which everything below considers.
-    val viable: List[Element] =
-      all.filterNot(_.rejected)
+    // Each rejected element's violation, waived or not.
+    val rejections: List[Waivable] =
+      all.filter(_.rejected).map(e => RejectedElement(e.id))
 
     val minInterval = c.minimumInterval.filterNot(_.isZero)
     val maxInterval = c.maximumInterval.filterNot(_.isZero)
 
-    // Every element, rejected ones included, so that a rejection keeps the
-    // group from completing.
+    // Every element, rejected ones included unless a waiver accepts their
+    // rejection, so that a rejection keeps the group from completing until
+    // then.  Never zero, since a group whose elements are all rejected and
+    // waived is empty instead (see `waivedAway`).
     val required: PosInt =
-      PosInt.unsafeFrom(all.length)
+      PosInt.unsafeFrom(all.length - rejections.count(isWaived))
 
     // The completions, in order.
     val completions: List[(Timestamp, Element)] =
@@ -559,7 +588,8 @@ object GroupProgressEvaluator:
 
     val completedCount: NonNegInt = NonNegInt.unsafeFrom(completions.size)
 
-    // Whether every element is complete (and so none is rejected).
+    // Whether every required element is complete (and so no rejection is
+    // unwaived).
     val countMet: Boolean =
       completions.size >= required.value
 
@@ -705,7 +735,7 @@ object GroupProgressEvaluator:
     val found: List[GroupConstraintViolation] =
       List(
         viable.filter(_.unschedulable).flatMap(_.id.left.toOption).map(SubgroupUnschedulable(_)),
-        if viable.size < required.value then List(InsufficientElements) else Nil,
+        rejections,
         if c.ordered then outOfOrder.map(e => Order(e.id)) else Nil,
         consecutive.collect { case ((t0, e0), (_, e1)) if startedTooSoon(t0, e1) => MinimumInterval(e0.id) } ++
           minimumAfterLast.toList,

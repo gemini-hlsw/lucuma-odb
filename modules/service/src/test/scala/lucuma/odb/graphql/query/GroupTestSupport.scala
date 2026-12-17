@@ -10,10 +10,12 @@ import cats.syntax.traverse.*
 import eu.timepit.refined.types.numeric.NonNegShort
 import eu.timepit.refined.types.numeric.PosInt
 import io.circe.Json
+import lucuma.core.enums.ObservationQaState
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.User
+import lucuma.core.syntax.string.*
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
 import lucuma.itc.IntegrationTime
@@ -39,6 +41,22 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
       v  <- recordVisitAs(serviceUser, oid)
       _  <- ss.traverse(sid => addEndStepEvent(sid, v))
     yield ()
+
+  // Staff's override of the observation's QA state.
+  def setQaOverride(oid: Observation.Id, qa: ObservationQaState): IO[Unit] =
+    query(
+      staff,
+      s"""
+        mutation {
+          updateObservations(input: {
+            SET: { qaStateOverride: ${qa.tag.toScreamingSnakeCase} }
+            WHERE: { id: { EQ: "$oid" } }
+          }) {
+            observations { id }
+          }
+        }
+      """
+    ).void
 
   def group(
     pid:      Program.Id,

@@ -142,7 +142,8 @@ trait GroupProgressCodec:
                      Code.MaximumInterval             |
                      Code.SameNight                   |
                      Code.ObservationsPerNightMinimum |
-                     Code.ObservationsPerNightMaximum) => waivable(code)
+                     Code.ObservationsPerNightMaximum |
+                     Code.RejectedElement)             => waivable(code)
         case Code.SameNightMultipleSites            => Unwaivable.SameNightMultipleSites.asRight
         case Code.ObservationsPerNightMultipleSites => Unwaivable.ObservationsPerNightMultipleSites.asRight
         case Code.InsufficientElements              => Unwaivable.InsufficientElements.asRight
@@ -212,7 +213,7 @@ trait GroupProgressCodec:
         d <- c.downField("completed").as[NonNegInt]
         p <- s match
                case GroupStatus.Empty         =>
-                 GroupProgress.Empty.asRight
+                 waived.map(GroupProgress.Empty(_))
                case GroupStatus.Pending       =>
                  required.map(GroupProgress.Pending(_))
                case GroupStatus.Ongoing       =>
@@ -242,7 +243,7 @@ trait GroupProgressCodec:
     Encoder.instance: p =>
       val (required, nextWindow, violations) =
         p match
-          case GroupProgress.Empty                         => (0, None, Nil)
+          case GroupProgress.Empty(_)                      => (0, None, Nil)
           case GroupProgress.Pending(r)                    => (r.value, None, Nil)
           case GroupProgress.Ongoing(_, r, w, _, _)        => (r.value, w, Nil)
           case GroupProgress.Complete(_, r, _, _)          => (r.value, None, Nil)
