@@ -134,7 +134,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   def summary(p: GroupProgress): Progress =
     p match
-      case GroupProgress.Empty                     => Progress.Empty
+      case GroupProgress.Empty(_)                  => Progress.Empty
       case GroupProgress.Pending(r)                => Progress.Pending(r)
       case GroupProgress.Ongoing(c, r, w, _, _)       => Progress.Ongoing(c, r, w.map(_.allowed))
       case GroupProgress.Complete(c, r, _, _)         => Progress.Complete(c, r)
@@ -311,7 +311,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
       List(done(1, t0), assessed(2, t0 +| minutes(30), ObservationQaState.Fail), done(3, t0 +| hours(2))),
       minI = Some(hours(1))
     )
-    assertEquals(eval(g, now = t0 +| hours(3)), unschedulable(2, 3, InsufficientElements))
+    assertEquals(eval(g, now = t0 +| hours(3)), unschedulable(2, 3, RejectedElement))
 
   test("an observation still executing counts as started whatever its QA so far"):
     assertEquals(
@@ -322,25 +322,25 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("with no minimum, a rejected completion is still required"):
     assertEquals(
       eval(branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), ObservationQaState.Usable))), t0 +| hours(2)),
-      unschedulable(1, 2, InsufficientElements)
+      unschedulable(1, 2, RejectedElement)
     )
 
   test("with no minimum, a group with only rejected completions is unschedulable, not empty"):
     assertEquals(
       eval(branch(1, List(assessed(1, t0, ObservationQaState.Usable), assessed(2, t0, ObservationQaState.Fail))), t0 +| hours(1)),
-      unschedulable(0, 2, InsufficientElements)
+      unschedulable(0, 2, RejectedElement)
     )
 
   test("with no minimum, a replacement doesn't make up for a rejected completion"):
     assertEquals(
       eval(branch(1, List(done(1, t0), assessed(2, t0, ObservationQaState.Fail), done(3, t0 +| hours(1)))), t0 +| hours(2)),
-      unschedulable(2, 3, InsufficientElements)
+      unschedulable(2, 3, RejectedElement)
     )
 
   test("ordered with no minimum, a rejected completion is still required"):
     assertEquals(
       eval(branch(1, List(assessed(1, t0, ObservationQaState.Fail), done(2, t0 +| hours(1))), ordered = true), t0 +| hours(2)),
-      unschedulable(1, 2, InsufficientElements)
+      unschedulable(1, 2, RejectedElement)
     )
 
   test("with a minimum, a replacement takes a rejected completion's place"):
@@ -352,8 +352,8 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val telluric = leaf(3, ExecutionState.Completed, Some(t0 +| hours(1)), start = Some(t0 +| hours(1)), role = Some(CalibrationRole.Telluric), science = Some(2))
     val sub      = branch(2, List(assessed(2, t0, ObservationQaState.Usable), telluric))
     val all      = evalAll(branch(1, List(done(1, t0), sub)), t0 +| hours(2))
-    assertEquals(all(gid(2)), unschedulable(0, 2, InsufficientElements))
-    assertEquals(all(gid(1)), unschedulable(1, 2, InsufficientElements))
+    assertEquals(all(gid(2)), unschedulable(0, 2, RejectedElement))
+    assertEquals(all(gid(1)), unschedulable(1, 2, RejectedElement))
 
   test("a rejected calibration group is left out of an OR parent"):
     val telluric = leaf(3, ExecutionState.Completed, Some(t0 +| hours(1)), start = Some(t0 +| hours(1)), role = Some(CalibrationRole.Telluric), science = Some(2))
@@ -365,7 +365,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val telluric = leaf(3, role = Some(CalibrationRole.Telluric), science = Some(2))
     val sub      = branch(2, List(assessed(2, t0, ObservationQaState.Fail), telluric))
     val all      = evalAll(branch(1, List(sub, leaf(4)), min = Some(1)), t0 +| hours(1))
-    assertEquals(all(gid(2)), unschedulable(0, 2, InsufficientElements))
+    assertEquals(all(gid(2)), unschedulable(0, 2, RejectedElement))
     assertEquals(all(gid(1)), ongoing(0, 1))
 
   test("a calibration group goes with its science observation declared complete without being observed"):
@@ -393,27 +393,27 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val telluric = leaf(4, ExecutionState.Completed, Some(t0 +| hours(1)), start = Some(t0 +| hours(1)), role = Some(CalibrationRole.Telluric), science = Some(3))
     val sub      = branch(2, List(done(2, t0), assessed(3, t0, ObservationQaState.Fail), telluric))
     assertEquals(eval(branch(1, List(sub), min = Some(1)), t0 +| hours(2)), unschedulable(0, 1, SubgroupUnschedulable))
-    assertEquals(evalAll(sub, t0 +| hours(2))(gid(2)), unschedulable(1, 3, InsufficientElements))
+    assertEquals(evalAll(sub, t0 +| hours(2))(gid(2)), unschedulable(1, 3, RejectedElement))
 
   test("an observation declared complete is rejected for its QA like a completed one"):
     val declared = leaf(1, ExecutionState.DeclaredComplete, Some(t0), start = Some(t0), qa = Some(ObservationQaState.Usable))
     assertEquals(
       eval(branch(1, List(declared, done(2, t0 +| hours(1)))), t0 +| hours(2)),
-      unschedulable(1, 2, InsufficientElements)
+      unschedulable(1, 2, RejectedElement)
     )
 
   test("a subgroup with only rejected observations is rejected in its parent"):
     val sub = branch(2, List(assessed(2, t0, ObservationQaState.Fail), assessed(3, t0, ObservationQaState.Usable)))
     val all = evalAll(branch(1, List(done(1, t0), sub)), t0 +| hours(1))
-    assertEquals(all(gid(2)), unschedulable(0, 2, InsufficientElements))
-    assertEquals(all(gid(1)), unschedulable(1, 2, InsufficientElements))
+    assertEquals(all(gid(2)), unschedulable(0, 2, RejectedElement))
+    assertEquals(all(gid(1)), unschedulable(1, 2, RejectedElement))
     // Left out of an OR parent, rather than blocking it.
     assertEquals(eval(branch(1, List(sub, done(1, t0)), min = Some(1)), t0 +| hours(1)), complete(1, 1))
 
   test("a subgroup with some rejected observations is unschedulable, not rejected, in its parent"):
     val sub = branch(2, List(done(2, t0), assessed(3, t0, ObservationQaState.Fail)))
     val all = evalAll(branch(1, List(sub, done(1, t0))), t0 +| hours(1))
-    assertEquals(all(gid(2)), unschedulable(1, 2, InsufficientElements))
+    assertEquals(all(gid(2)), unschedulable(1, 2, RejectedElement))
     // A rejected subgroup would leave the parent too few elements instead.
     assertEquals(all(gid(1)), unschedulable(1, 2, SubgroupUnschedulable))
 
@@ -463,7 +463,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   test("an AND group with a rejected element is unschedulable"):
     val g = branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), ObservationQaState.Fail), leaf(3)))
-    assertEquals(eval(g, now = t0 +| hours(2)), unschedulable(1, 3, InsufficientElements))
+    assertEquals(eval(g, now = t0 +| hours(2)), unschedulable(1, 3, RejectedElement))
 
   test("an OR group lets a replacement take a rejected element's place"):
     val g = (third: Node) => branch(1, List(assessed(1, t0, ObservationQaState.Fail), done(2, t0 +| hours(1)), third), min = Some(2))
@@ -752,13 +752,13 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val g = (qa: ObservationQaState) =>
       branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), qa), done(3, t1), done(4, t1 +| hours(1))), minN = Some(2))
     assertEquals(eval(g(ObservationQaState.Pass), now = t1 +| hours(2)), complete(4, 4))
-    assertEquals(eval(g(ObservationQaState.Usable), now = t1 +| hours(2)), unschedulable(3, 4, InsufficientElements, ObservationsPerNightMinimum))
+    assertEquals(eval(g(ObservationQaState.Usable), now = t1 +| hours(2)), unschedulable(3, 4, RejectedElement, ObservationsPerNightMinimum))
 
   test("a rejection can leave completions further apart than the maximum interval"):
     val g = (qa: ObservationQaState) =>
       branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), qa), done(3, t0 +| hours(3))), maxI = Some(hours(2)))
     assertEquals(eval(g(ObservationQaState.Pass), now = t0 +| hours(4)), complete(3, 3))
-    assertEquals(eval(g(ObservationQaState.Fail), now = t0 +| hours(4)), unschedulable(2, 3, InsufficientElements, MaximumInterval))
+    assertEquals(eval(g(ObservationQaState.Fail), now = t0 +| hours(4)), unschedulable(2, 3, RejectedElement, MaximumInterval))
 
   // A GNIRS calibration group: science observation `n` completed at `t`, a
   // telluric `n + 1` completed at `telluric`, if any, and a daytime pinhole
@@ -896,10 +896,10 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   // Waivers
 
-  def waiver(v: Violation.Waivable, revoked: Boolean = false): GroupConstraintWaiver =
+  def waiver(v: Violation.Waivable, revoked: Boolean = false, group: Long = 1): GroupConstraintWaiver =
     GroupConstraintWaiver(
       GroupConstraintWaiver.Id.fromLong(1L).get,
-      gid(1),
+      gid(group),
       v,
       Attribution(User.Id.fromLong(1L).get, t0, NonEmptyString.from("The PI accepts it.").toOption),
       Option.when(revoked)(Attribution(User.Id.fromLong(2L).get, t0, None))
@@ -976,6 +976,108 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   // would be without it, and doesn't report it.
   def noEffect(g: Node, now: Timestamp, w: GroupConstraintWaiver): Unit =
     assertEquals(full(g, now, List(w)), full(g, now))
+
+  // Rejected elements
+
+  def rejection(n: Long): Violation.Waivable =
+    Violation.Waivable.RejectedElement(oid(n).asRight)
+
+  test("waivers: each rejected element of an AND group is a violation of its own"):
+    val g = branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), ObservationQaState.Fail), assessed(3, t0 +| hours(2), ObservationQaState.Usable), leaf(4)))
+    assertEquals(full(g, t0 +| hours(3)).located, List(rejection(2), rejection(3)))
+
+  test("waivers: a waived rejection leaves the requirement, and the group completes with the rest"):
+    val g = branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), ObservationQaState.Fail), done(3, t0 +| hours(2))))
+    val w = waiver(rejection(2))
+    val p = full(g, t0 +| hours(3), List(w))
+    assertEquals(summary(p), complete(2, 2))
+    assertEquals(p.waived, List(w))
+
+  test("waivers: only the waived rejection leaves the requirement"):
+    val g = branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), ObservationQaState.Fail), assessed(3, t0 +| hours(2), ObservationQaState.Usable)))
+    val p = full(g, t0 +| hours(3), List(waiver(rejection(2))))
+    assertEquals(summary(p), unschedulable(1, 2, RejectedElement))
+    assertEquals(p.located, List(rejection(3)))
+
+  test("waivers: a replacement carries on from the last good completion once the rejection is waived"):
+    val g   = (third: Node) => branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), ObservationQaState.Fail), third), ordered = true, maxI = Some(hours(2)))
+    val w   = waiver(rejection(2))
+    val now = t0 +| hours(1) +| minutes(30)
+    val p   = full(g(leaf(3)), now, List(w))
+    assertEquals(summary(p), ongoing(1, 2, Some(TimestampInterval.between(t0, t0 +| hours(2)))))
+    assertEquals(summary(full(g(done(3, t0 +| hours(2))), t0 +| hours(3), List(w))), complete(2, 2))
+    // Without the waiver, the replacement is just one more element.
+    assertEquals(summary(full(g(done(3, t0 +| hours(2))), t0 +| hours(3))), unschedulable(2, 3, RejectedElement))
+
+  test("waivers: a waived rejection in an ordered group doesn't hold up the elements after it"):
+    val g = branch(1, List(assessed(1, t0, ObservationQaState.Fail), done(2, t0 +| hours(1))), ordered = true)
+    assertEquals(summary(full(g, t0 +| hours(2), List(waiver(rejection(1))))), complete(1, 1))
+
+  test("waivers: a group whose elements are all rejected stays unschedulable while any rejection is unwaived"):
+    val g = branch(1, List(assessed(1, t0, ObservationQaState.Fail), assessed(2, t0 +| hours(1), ObservationQaState.Usable)))
+    val w = waiver(rejection(1))
+    val p = full(g, t0 +| hours(2), List(w))
+    assertEquals(summary(p), unschedulable(0, 1, RejectedElement))
+    assertEquals(p.located, List(rejection(2)))
+    assertEquals(p.waived, List(w))
+
+  test("waivers: a group whose elements are all rejected and waived is empty, listing the waivers"):
+    val g  = branch(1, List(assessed(1, t0, ObservationQaState.Fail), assessed(2, t0 +| hours(1), ObservationQaState.Usable)))
+    val ws = List(waiver(rejection(1)), waiver(rejection(2)))
+    assertEquals(full(g, t0 +| hours(2), ws), GroupProgress.Empty(ws))
+
+  test("waivers: a replacement added to a group emptied by waivers is all that it requires"):
+    val g  = (third: Node) => branch(1, List(assessed(1, t0, ObservationQaState.Fail), assessed(2, t0 +| hours(1), ObservationQaState.Usable), third))
+    val ws = List(waiver(rejection(1)), waiver(rejection(2)))
+    assertEquals(summary(full(g(leaf(3)), t0 +| hours(2), ws)), ongoing(0, 1))
+    val p  = full(g(done(3, t0 +| hours(3))), t0 +| hours(4), ws)
+    assertEquals(summary(p), complete(1, 1))
+    assertEquals(p.waived, ws)
+
+  test("waivers: a subgroup emptied by waivers is left out of its parent, which it has still started"):
+    val sub = branch(2, List(assessed(2, t0, ObservationQaState.Fail)))
+    val w   = waiver(rejection(2), group = 2)
+    val now = t0 +| hours(1)
+    val all = evalFull(branch(1, List(done(1, t0), sub)), now, List(w))
+    assertEquals(all(gid(2)), GroupProgress.Empty(List(w)))
+    assertEquals(summary(all(gid(1))), complete(1, 1))
+    assertEquals(summary(evalFull(branch(1, List(leaf(1), sub)), now, List(w))(gid(1))), ongoing(0, 1))
+
+  test("waivers: a subgroup emptied by waivers leaves an OR parent short of its minimum"):
+    val sub = branch(2, List(assessed(2, t0, ObservationQaState.Fail)))
+    val w   = waiver(rejection(2), group = 2)
+    val all = evalFull(branch(1, List(done(1, t0), sub), min = Some(2)), t0 +| hours(1), List(w))
+    assertEquals(all(gid(2)), GroupProgress.Empty(List(w)))
+    assertEquals(summary(all(gid(1))), unschedulable(1, 2, InsufficientElements))
+
+  test("waivers: a subgroup whose elements are all rejected may instead be waived in its parent"):
+    val sub    = branch(2, List(assessed(2, t0, ObservationQaState.Fail)))
+    val parent = branch(1, List(done(1, t0), sub))
+    val now    = t0 +| hours(1)
+    val subRejection = Violation.Waivable.RejectedElement(gid(2).asLeft)
+    assertEquals(full(parent, now).located, List(subRejection))
+    val w = waiver(subRejection)
+    val all = evalFull(parent, now, List(w))
+    assertEquals(summary(all(gid(1))), complete(1, 1))
+    assertEquals(all(gid(1)).waived, List(w))
+    assertEquals(summary(all(gid(2))), unschedulable(0, 1, RejectedElement))
+
+  test("waivers: a waiver inside a subgroup lets its parent carry on"):
+    val sub    = branch(2, List(done(2, t0), assessed(3, t0 +| hours(1), ObservationQaState.Fail)))
+    val parent = branch(1, List(done(1, t0), sub))
+    val now    = t0 +| hours(2)
+    assertEquals(summary(evalFull(parent, now)(gid(1))), unschedulable(1, 2, SubgroupUnschedulable))
+    val all = evalFull(parent, now, List(waiver(rejection(3), group = 2)))
+    assertEquals(summary(all(gid(2))), complete(1, 1))
+    assertEquals(summary(all(gid(1))), complete(2, 2))
+
+  test("waivers: a rejection waiver no longer applies once the element passes QA"):
+    val g = branch(1, List(done(1, t0), assessed(2, t0 +| hours(1), ObservationQaState.Pass)))
+    noEffect(g, t0 +| hours(2), waiver(rejection(2)))
+
+  test("waivers: an OR group has no rejection to waive"):
+    val g = branch(1, List(assessed(1, t0, ObservationQaState.Fail), leaf(2)), min = Some(1))
+    noEffect(g, t0 +| hours(1), waiver(rejection(1)))
 
   test("waivers: a waiver of the minimum interval no longer applies once its violation is gone"):
     // The element that started too soon is suspended, which leaves it out.

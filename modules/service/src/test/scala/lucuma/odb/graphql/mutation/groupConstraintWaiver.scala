@@ -7,6 +7,7 @@ import cats.effect.IO
 import io.circe.Json
 import io.circe.literal.*
 import io.circe.syntax.*
+import lucuma.core.enums.ObservationQaState
 import lucuma.core.enums.Site
 import lucuma.core.model.Group
 import lucuma.core.model.LocalObservingNight
@@ -214,6 +215,88 @@ class groupConstraintWaiver extends GroupTestSupport:
         """
       )
       assertEquals(vs, Nil)
+
+  def rejectedAt(oid: Observation.Id): String =
+    s"""{ code: REJECTED_ELEMENT, element: { observationId: "$oid" } }"""
+
+  test("a rejected element is waived at the element, and the group completes without it"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2))
+      _  <- completeObservation(o1)
+      _  <- completeObservation(o2)
+      _  <- setQaOverride(o2, ObservationQaState.Fail)
+      v0 <- violationCodes(g)
+      w  <- waive(pi, g, rejectedAt(o2), Some("Not needed"))
+      vs <- violationCodes(g)
+      js <- queryProgress(pi, s"""query { group(groupId: "$g") { progress { calculationState value { status completed required } } } }""")
+    yield
+      assertEquals(v0, List("REJECTED_ELEMENT"))
+      assertEquals(
+        w.hcursor.downField("violation").focus.get,
+        json"""
+          {
+            "code": "REJECTED_ELEMENT",
+            "element": { "groupId": null, "observationId": $o2 },
+            "night": null,
+            "subgroupId": null
+          }
+        """
+      )
+      assertEquals(vs, Nil)
+      assertEquals(js.hcursor.downFields("group", "progress").focus.get, json"""{ "status": "COMPLETE", "completed": 1, "required": 1 }""")
+
+  test("waiving the rejection of a group's only element leaves it empty, listing the waiver"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      g  <- group(p, List(o1))
+      _  <- completeObservation(o1)
+      _  <- setQaOverride(o1, ObservationQaState.Usable)
+      v0 <- violationCodes(g)
+      w  <- waive(pi, g, rejectedAt(o1))
+      e  <- queryProgress(pi, s"""query { group(groupId: "$g") { progress { calculationState value { status required waived { id } } } } }""")
+      // A replacement is then all that the group requires.
+      o2 <- newObservation(p)
+      _  <- query(pi, s"""mutation { updateObservations(input: { SET: { groupId: "$g" }, WHERE: { id: { EQ: "$o2" } } }) { observations { id } } }""")
+      r  <- queryProgress(pi, s"""query { group(groupId: "$g") { progress { calculationState value { status required } } } }""")
+    yield
+      assertEquals(v0, List("REJECTED_ELEMENT"))
+      assertEquals(
+        e.hcursor.downFields("group", "progress").focus.get,
+        json"""{ "status": "EMPTY", "required": 0, "waived": [ { "id": ${w.hcursor.downField("id").focus.get} } ] }"""
+      )
+      assertEquals(r.hcursor.downFields("group", "progress").focus.get, json"""{ "status": "ONGOING", "required": 1 }""")
+
+  test("a subgroup whose elements are all rejected is waived at the subgroup in its parent, which completes without it"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1))
+      s  <- group(p, List(o2), parent = Some(g))
+      _  <- completeObservation(o1)
+      _  <- completeObservation(o2)
+      _  <- setQaOverride(o2, ObservationQaState.Fail)
+      v0 <- violationCodes(g)
+      w  <- waive(pi, g, s"""{ code: REJECTED_ELEMENT, element: { groupId: "$s" } }""")
+      js <- queryProgress(pi, s"""query { group(groupId: "$g") { progress { calculationState value { status completed required } } } }""")
+    yield
+      assertEquals(v0, List("REJECTED_ELEMENT"))
+      assertEquals(
+        w.hcursor.downField("violation").focus.get,
+        json"""
+          {
+            "code": "REJECTED_ELEMENT",
+            "element": { "groupId": $s, "observationId": null },
+            "night": null,
+            "subgroupId": null
+          }
+        """
+      )
+      assertEquals(js.hcursor.downFields("group", "progress").focus.get, json"""{ "status": "COMPLETE", "completed": 1, "required": 1 }""")
 
   test("a revoked waiver is kept but no longer applies, and the violation may be waived again"):
     for

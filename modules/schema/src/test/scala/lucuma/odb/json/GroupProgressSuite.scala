@@ -91,6 +91,8 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
       """
     val element = json"""{ "groupId": null, "observationId": "o-1" }"""
     assert(waiver("ORDER", element).as[GroupConstraintWaiver].isRight)
+    assert(waiver("REJECTED_ELEMENT", element).as[GroupConstraintWaiver].isRight)
+    assert(waiver("REJECTED_ELEMENT", Json.Null).as[GroupConstraintWaiver].isLeft)
     assert(waiver("INSUFFICIENT_ELEMENTS", Json.Null).as[GroupConstraintWaiver].isLeft)
 
   test("an ongoing group must say whether it has a window, whether that has a preferred interval, and where each interval ends"):
