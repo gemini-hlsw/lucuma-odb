@@ -98,9 +98,9 @@ class gmosLongSlitNodAndShuffle extends OdbSuite:
   private def seconds(s: Int): Json =
     json"""{ "seconds": ${BigDecimal(s).setScale(6)} }"""
 
-  // The long slit preset nods along the slit, 15" to each side of the target.
-  private val DefaultA: Json = position(-15, "ENABLED", "OBJECT".some)
-  private val DefaultB: Json = position(15, "ENABLED", "OBJECT".some)
+  // The long slit preset nods along the slit, 5" to each side of the target.
+  private val DefaultA: Json = position(-5, "ENABLED", "OBJECT".some)
+  private val DefaultB: Json = position(5, "ENABLED", "OBJECT".some)
 
   private val OnTarget: Json = position(0, "ENABLED", none)
   private val OnSky: Json    = position(30, "DISABLED", "SKY".some)

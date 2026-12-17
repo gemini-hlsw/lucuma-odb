@@ -249,15 +249,15 @@ class executionSciGmosNorthNodAndShuffle extends ExecutionTestSupportForGmos:
       assertEquals(science.size, 3)
       science.foreach(s => assertSeconds(s.exposure, "100"))
 
-  test("time and count with explicit cycles: the time is divided among them"):
+  test("time and count with explicit cycles: the time is divided among them, in even seconds"):
     for
       o <- createObservation("{ explicitShuffleCycles: 4 }", TimeAndCount)
       c <- executionConfig(o)
     yield
       val science = steps(c).filter(_.stepType === "SCIENCE")
       assertEquals(science.size, 3)
-      // 600 s / (2 positions x 4 cycles)
-      science.foreach(s => assertSeconds(s.exposure, "75"))
+      // 600 s / (2 positions x 4 cycles) = 75 s, which rounds to 76 s
+      science.foreach(s => assertSeconds(s.exposure, "76"))
 
   // Guide star selection takes its science offsets from the digest.
   private def digestTelescopeConfigs(oid: Observation.Id): IO[Set[(BigDecimal, String)]] =
