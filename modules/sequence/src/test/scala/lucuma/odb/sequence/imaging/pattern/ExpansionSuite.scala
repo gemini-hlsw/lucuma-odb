@@ -163,7 +163,9 @@ class ExpansionSuite extends FunSuite:
     val stops = run(pattern(random())(all(0)), List("g", "r", "i", "z").tupleRight(3), FilterOrder.Interleaved)
     assertEquals(counts(stops), (12, 0))
     assertEquals(stops.map(_.filter), List("g", "r", "i", "z", "g", "r", "i", "z", "g", "r", "i", "z"))
-    assertEquals(stops.map(_.telescopeConfig.offset).distinct.size, 12)
+    // every filter visits the same three positions
+    assertEquals(stops.map(_.telescopeConfig.offset).distinct.size, 3)
+    assertEquals(stops.grouped(4).map(_.map(_.telescopeConfig.offset).distinct.size).toList, List(1, 1, 1))
     assert(stops.forall(_.atom.isEmpty))
 
   test("interleaved single pass, sky brackets every group"):

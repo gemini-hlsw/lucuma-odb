@@ -66,7 +66,7 @@ object Expansion:
   // Draw indexes for each segment, counting up per generator.
   private def indexed(
     segments: List[(Segment, Int)],
-    start:    Map[Int, Int] = Map.empty
+    start:    Map[Int, Int]
   ): (Map[Int, Int], List[(Segment, List[Int])]) =
     segments.mapAccumulate(start):
       case (next, (s, n)) =>
@@ -116,47 +116,37 @@ object Expansion:
 
   // Groups that each visit every filter. Stops are spread over as many groups
   // as the filter with the fewest stops has. The sky before and after the
-  // object segment, a segment's count per filter, brackets every group.
+  // object segment brackets every group. Every filter draws as it would when
+  // grouped, so all of them visit the same positions.
   private def singlePassInterleaved[A](in: Input[A], pattern: Pattern.SinglePass): List[Draw[A]] =
-    val e          = in.exposuresPerOffset.value
-    val filters    = in.filters.toList
-    val stops      = filters.map((f, n) => f -> stopSizes(n.value, e, in.roundUp))
-    val groupCount = stops.map(_._2.size).min
+    val runs       = in.filters.toList.map((f, n) => cycles(in, f, n.value).flatten)
+    val objs       = runs.map(_.filter(_.segment.isObject))
+    val groupCount = objs.map(_.size).min
 
-    val plan: List[List[(A, Int)]] =
-      stops
-        .map: (f, sizes) =>
+    val plan: List[List[Draw[A]]] =
+      objs
+        .map: ds =>
           val counts = List.tabulate(groupCount): n =>
-            (sizes.size / groupCount) + (if sizes.size % groupCount > n then 1 else 0)
-          counts.scanLeft(0)(_ + _).zip(counts).map((start, c) => sizes.slice(start, start + c).tupleLeft(f))
+            (ds.size / groupCount) + (if ds.size % groupCount > n then 1 else 0)
+          counts.scanLeft(0)(_ + _).zip(counts).map((start, c) => ds.slice(start, start + c))
         .transpose
         .map(_.flatten)
 
-    val Pattern.SinglePass(_, before, all, after) = pattern
+    // Segment by segment, each one visiting every filter.
+    def sky(part: List[Draw[A]] => List[Draw[A]], segments: List[Segment]): List[Draw[A]] =
+      runs
+        .map: run =>
+          segments
+            .mapAccumulate(part(run))((rest, s) => rest.splitAt(s.count.fold(0)(_.value)).swap)
+            ._2
+        .transpose
+        .flatMap(_.flatten)
 
-    def perFilter(ss: List[Segment]): List[(Segment, Int)] =
-      ss.map(s => (s, s.count.fold(0)(_.value) * filters.size))
-
-    val (n0, beforeIdx) = indexed(perFilter(before))
-    val (n1, allIdx)    = indexed(List((all, plan.foldMap(_.size))), n0)
-    val (_, afterIdx)   = indexed(perFilter(after), n1)
-
-    def sky(idx: List[(Segment, List[Int])]): List[Draw[A]] =
-      idx.flatMap: (s, is) =>
-        val n = s.count.fold(0)(_.value)
-        filters.flatMap((f, _) => List.fill(n)(f)).zip(is).map((f, i) => Draw(f, s, i, 1, 0))
-
-    val b = sky(beforeIdx)
+    val b = sky(_.takeWhile(_.segment.isSky), pattern.before)
     // Mirrored whole (segments, filters and positions), as the old generation did.
-    val a = sky(afterIdx).reverse
+    val a = sky(_.dropWhile(_.segment.isSky).dropWhile(_.segment.isObject), pattern.after).reverse
 
-    plan.zipWithIndex
-      .mapAccumulate(allIdx.head._2):
-        case (is, (group, g)) =>
-          val objs = group.zip(is).map { case ((f, n), i) => Draw(f, all, i, n, g) }
-          (is.drop(group.size), b.map(_.copy(atom = g)) ++ objs ++ a.map(_.copy(atom = g)))
-      ._2
-      .flatten
+    plan.zipWithIndex.flatMap((group, g) => (b ++ group ++ a).map(_.copy(atom = g)))
 
   // The n-th position of each generator, given how many draws are made in all.
   private def positions(

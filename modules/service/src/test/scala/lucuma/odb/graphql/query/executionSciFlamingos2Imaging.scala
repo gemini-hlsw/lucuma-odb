@@ -401,15 +401,16 @@ class executionSciFlamingos2Imaging extends ExecutionTestSupportForFlamingos2:
     )
 
   test("interleaved, offsets, exposuresPerOffset"):
-    // Stops: J-low [2], J [2, 1].  A single group, with an offset position per stop.
+    // Stops: J-low [2], J [2, 1].  A single group, each filter starting at the
+    // first position.
     exposuresPerOffsetTest(
       s"interleaved: { skyCount: 0, exposuresPerOffset: 2, $objectOffsetsInput }",
       List(
         sciAtom(Flamingos2Filter.JLow, 10.secondTimeSpan, 1, 1),
         sciAtom(Flamingos2Filter.JLow, 10.secondTimeSpan, 1, 1),
-        sciAtom(Flamingos2Filter.J, 20.secondTimeSpan, 2, 2),
-        sciAtom(Flamingos2Filter.J, 20.secondTimeSpan, 2, 2),
-        sciAtom(Flamingos2Filter.J, 20.secondTimeSpan, 3, 3)
+        sciAtom(Flamingos2Filter.J, 20.secondTimeSpan, 1, 1),
+        sciAtom(Flamingos2Filter.J, 20.secondTimeSpan, 1, 1),
+        sciAtom(Flamingos2Filter.J, 20.secondTimeSpan, 2, 2)
       )
     )
 
