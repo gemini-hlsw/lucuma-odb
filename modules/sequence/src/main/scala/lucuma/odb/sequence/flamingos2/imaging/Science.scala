@@ -109,10 +109,14 @@ object Science:
               itcReadMode(zipper.focus._2).bimap(definitionError(observationId, _), rm => filter -> readout(config, filter, rm))
             .map(readouts => (nem, readouts.toNem))
 
-      resolved.traverse: (nem, readouts) =>
-        val filters = nem.keys.toNonEmptyList.sorted.map(f => f -> nem(f).get.focus._2.frameCount)
-        val atoms   = ImagingSequence.exposures(config.variant, filters)
-        ImagingSequence.makeGenerator(estimator, static, namespace, ProtoSequences.protoAtoms(config, nem, readouts, atoms)).pure[F]
+      resolved
+        .flatMap: (nem, readouts) =>
+          val filters = nem.keys.toNonEmptyList.sorted.map(f => f -> nem(f).get.focus._2.frameCount)
+          ImagingSequence.exposures(config.variant, filters).bimap(
+            definitionError(observationId, _),
+            atoms => ImagingSequence.makeGenerator(estimator, static, namespace, ProtoSequences.protoAtoms(config, nem, readouts, atoms))
+          )
+        .pure[F]
 
 
   /**

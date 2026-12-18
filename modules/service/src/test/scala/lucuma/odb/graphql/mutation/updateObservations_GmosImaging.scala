@@ -23,6 +23,56 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
 
   override lazy val validUsers: List[User] = List(pi, pi2, staff)
 
+  private val Segments: String =
+    "pattern { segments { generator purpose count } }"
+
+  private val Generators: String =
+    """
+      generators {
+        generatorType
+        spiral {
+          size { arcseconds }
+          center {
+            p { arcseconds }
+            q { arcseconds }
+          }
+        }
+        random {
+          size { arcseconds }
+          center {
+            p { arcseconds }
+            q { arcseconds }
+          }
+        }
+      }
+    """
+
+  private val ObjectSegment: Json =
+    json"""{ "generator": 0, "purpose": "OBJECT", "count": null }"""
+
+  private def skySegment(generator: Int, count: Int): Json =
+    json"""{ "generator": $generator, "purpose": "SKY", "count": $count }"""
+
+  private val DefaultSegments: Json =
+    json"""{ "segments": [ $ObjectSegment ] }"""
+
+  private def bracketed(count: Int): Json =
+    json"""{ "segments": [ ${skySegment(1, count)}, $ObjectSegment, ${skySegment(2, count)} ] }"""
+
+  private val NoGenerator: Json =
+    json"""{ "generatorType": "NONE", "spiral": null, "random": null }"""
+
+  private def generator(tpe: String, size: Int, p: Int, q: Int): Json =
+    val shape = json"""{ "size": { "arcseconds": $size }, "center": { "p": { "arcseconds": $p }, "q": { "arcseconds": $q } } }"""
+    Json.obj(
+      "generatorType" -> Json.fromString(tpe.toUpperCase),
+      "spiral"        -> (if tpe === "spiral" then shape else Json.Null),
+      "random"        -> (if tpe === "random" then shape else Json.Null)
+    )
+
+  private def withGenerators(segments: Json, generators: Json*): Json =
+    segments.deepMerge(Json.obj("generators" -> Json.arr(generators*)))
+
   test("observing mode: set GMOS North imaging in existing observation"):
     val update = """
       scienceRequirements: {
@@ -52,7 +102,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
       }
     """
 
-    val query = """
+    val query = s"""
       observations {
         instrument
         observingMode {
@@ -60,7 +110,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
             filters { filter }
             variant {
               interleaved {
-                skyCount
+                $Segments
               }
             }
             bin
@@ -87,7 +137,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   ],
                   "variant": {
                     "interleaved": {
-                      "skyCount": 0
+                      "pattern": $DefaultSegments
                     }
                   },
                   "bin": "TWO",
@@ -123,7 +173,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
           ]
           variant: {
             interleaved: {
-              skyCount: 3
+              pattern: { generators: [ {}, {}, {} ], segments: [ { generator: 1, purpose: SKY, count: 3 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 3 } ] }
             }
           }
           explicitBin: FOUR
@@ -134,7 +184,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
       }
     """
 
-    val query = """
+    val query = s"""
       observations {
         instrument
         observingMode {
@@ -142,7 +192,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
             filters { filter }
             variant {
               interleaved {
-                skyCount
+                $Segments
               }
             }
             bin
@@ -169,7 +219,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   ],
                   "variant": {
                     "interleaved": {
-                      "skyCount": 3
+                      "pattern": ${bracketed(3)}
                     }
                   },
                   "bin": "FOUR",
@@ -205,7 +255,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
           ]
           variant: {
             grouped: {
-              offsets: {
+              pattern: { generators: [ {
                 enumerated: {
                   values: [
                     {
@@ -224,8 +274,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                     }
                   ]
                 }
-              }
-              skyOffsets: {
+              }, {
                 random: {
                   size: { arcseconds: 14.0 }
                   center: {
@@ -233,7 +282,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                     q: { arcseconds: 16.0 }
                   }
                 }
-              }
+              } ], segments: [ { generator: 0, purpose: OBJECT } ] }
             }
           }
           explicitBin: ONE
@@ -252,7 +301,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
             filters { filter }
             variant {
               grouped {
-                offsets {
+                pattern { generators {
                   generatorType
                   enumerated {
                     values {
@@ -263,9 +312,6 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                       guiding
                     }
                   }
-                }
-                skyOffsets {
-                  generatorType
                   random {
                     size { arcseconds }
                     center {
@@ -273,7 +319,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                       q { arcseconds }
                     }
                   }
-                }
+                } }
               }
             }
             bin
@@ -300,7 +346,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   ],
                   "variant": {
                     "grouped": {
-                      "offsets": {
+                      "pattern": { "generators": [ {
                         "generatorType": "ENUMERATED",
                         "enumerated": {
                           "values": [
@@ -319,10 +365,11 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                               "guiding": "ENABLED"
                             }
                           ]
-                        }
-                      },
-                      "skyOffsets": {
+                        },
+                        "random": null
+                      }, {
                         "generatorType": "RANDOM",
+                        "enumerated": null,
                         "random": {
                           "size": { "arcseconds": 14 },
                           "center": {
@@ -330,7 +377,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                             "q": { "arcseconds": 16 }
                           }
                         }
-                      }
+                      } ] }
                     }
                   },
                   "bin": "ONE",
@@ -354,7 +401,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
           ]
           variant: {
             grouped: {
-              offsets: {
+              pattern: { generators: [ {
                 enumerated: {
                   values: [
                     {
@@ -366,8 +413,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                     }
                   ]
                 }
-              }
-              skyOffsets: null
+              }, {} ], segments: [ { generator: 0, purpose: OBJECT } ] }
             }
           }
           explicitBin: FOUR
@@ -393,7 +439,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   ],
                   "variant": {
                     "grouped": {
-                      "offsets": {
+                      "pattern": { "generators": [ {
                         "generatorType": "ENUMERATED",
                         "enumerated": {
                           "values": [
@@ -405,12 +451,13 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                               "guiding": "ENABLED"
                             }
                           ]
-                        }
-                      },
-                      "skyOffsets": {
-                        "generatorType": "NONE",
+                        },
                         "random": null
-                      }
+                      }, {
+                        "generatorType": "NONE",
+                        "enumerated": null,
+                        "random": null
+                      } ] }
                     }
                   },
                   "bin": "FOUR",
@@ -457,7 +504,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
       }
     """
 
-    val query0 = """
+    val query0 = s"""
       observations {
         instrument
         observingMode {
@@ -465,7 +512,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
             filters { filter }
             variant {
               interleaved {
-                skyCount
+                $Segments
               }
             }
           }
@@ -488,7 +535,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   ],
                   "variant": {
                     "interleaved": {
-                      "skyCount": 0
+                      "pattern": $DefaultSegments
                     }
                   }
                 }
@@ -518,7 +565,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
       }
     """
 
-    val query1 = """
+    val query1 = s"""
       observations {
         instrument
         observingMode {
@@ -526,7 +573,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
             filters { filter }
             variant {
               interleaved {
-                skyCount
+                $Segments
               }
             }
           }
@@ -560,7 +607,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
 
   test("observing mode: grouped -> interleaved -> grouped"):
 
-    val query = """
+    val query = s"""
       observations {
         instrument
         observingMode {
@@ -569,49 +616,15 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
             variant {
               grouped {
                 order
-                offsets {
-                  generatorType
-                  spiral {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
-                }
-                skyCount
-                skyOffsets {
-                  generatorType
-                  random {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
+                pattern {
+                  $Generators
+                  segments { generator purpose count }
                 }
               }
               interleaved {
-                offsets {
-                  generatorType
-                  spiral {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
-                }
-                skyCount
-                skyOffsets {
-                  generatorType
-                  random {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
+                pattern {
+                  $Generators
+                  segments { generator purpose count }
                 }
               }
               preImaging {
@@ -638,6 +651,14 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
       }
     """
 
+    val pattern: Json =
+      withGenerators(
+        bracketed(2),
+        generator("spiral", 10, 11, 12),
+        generator("random", 13, 14, 15),
+        generator("random", 13, 14, 15)
+      )
+
     val update0 = """
       scienceRequirements: {
         exposureTimeMode: {
@@ -656,7 +677,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
           variant: {
             grouped: {
               order: DECREASING
-              offsets: {
+              pattern: { generators: [ {
                 spiral: {
                   size: { arcseconds: 10 }
                   center: {
@@ -664,9 +685,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                     q: { arcseconds: 12 }
                   }
                 }
-              }
-              skyCount: 2
-              skyOffsets: {
+              }, {
                 random: {
                   size: { arcseconds: 13 }
                   center: {
@@ -674,7 +693,15 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                     q: { arcseconds: 15 }
                   }
                 }
-              }
+              }, {
+                random: {
+                  size: { arcseconds: 13 }
+                  center: {
+                    p: { arcseconds: 14 }
+                    q: { arcseconds: 15 }
+                  }
+                }
+              } ], segments: [ { generator: 1, purpose: SKY, count: 2 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 2 } ] }
             }
           }
         }
@@ -697,27 +724,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   "variant": {
                     "grouped": {
                       "order": "DECREASING",
-                      "offsets": {
-                        "generatorType": "SPIRAL",
-                        "spiral": {
-                          "size": { "arcseconds": 10 },
-                          "center": {
-                            "p": { "arcseconds": 11 },
-                            "q": { "arcseconds": 12 }
-                          }
-                        }
-                      },
-                      "skyCount": 2,
-                      "skyOffsets": {
-                        "generatorType": "RANDOM",
-                        "random": {
-                          "size": { "arcseconds": 13 },
-                          "center": {
-                            "p": { "arcseconds": 14 },
-                            "q": { "arcseconds": 15 }
-                          }
-                        }
-                      }
+                      "pattern": $pattern
                     },
                     "interleaved": null,
                     "preImaging": null
@@ -757,15 +764,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   "variant": {
                     "grouped": null,
                     "interleaved": {
-                      "offsets": {
-                        "generatorType": "NONE",
-                        "spiral": null
-                      },
-                      "skyCount": 0,
-                      "skyOffsets": {
-                        "generatorType": "NONE",
-                        "random": null
-                      }
+                      "pattern": $pattern
                     },
                     "preImaging": null
                   }
@@ -804,15 +803,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   "variant": {
                     "grouped": {
                       "order": "INCREASING",
-                      "offsets": {
-                        "generatorType": "NONE",
-                        "spiral": null
-                      },
-                      "skyCount": 0,
-                      "skyOffsets": {
-                        "generatorType": "NONE",
-                        "random": null
-                      }
+                      "pattern": $pattern
                     },
                     "interleaved": null,
                     "preImaging": null
@@ -829,8 +820,8 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
       pi,
       List(
         (update0, query, expected0), // initial grouped
-        (update1, query, expected1), // interleaved
-        (update2, query, expected2)  // return to grouped
+        (update1, query, expected1), // interleaved, pattern kept
+        (update2, query, expected2)  // return to grouped, pattern kept
       )
     )
 
@@ -907,7 +898,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
         (create,                                             query, expected(3.some, none)), // set on create
         (variant("interleaved: {}"),                         query, expected(none, 1.some)), // reset on switch
         (variant("interleaved: { exposuresPerOffset: 2 }"),  query, expected(none, 2.some)), // explicit set
-        (variant("interleaved: { skyCount: 1 }"),            query, expected(none, 2.some)), // kept on update
+        (variant("interleaved: { roundUp: true }"),          query, expected(none, 2.some)), // kept on update
         (variant("grouped: {}"),                             query, expected(1.some, none)), // reset on switch
         (variant("preImaging: { exposuresPerOffset: 4 }"),   query, expected(none, none, 4.some)), // explicit set on switch
         (variant("preImaging: { offset1: { p: { arcseconds: 1 } q: { arcseconds: 1 } } }"), query, expected(none, none, 4.some)), // kept on update
@@ -915,14 +906,14 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
       )
     )
 
-  test("observing mode: skyCount and exposuresPerOffset cannot be null"):
+  test("observing mode: pattern, roundUp and exposuresPerOffset cannot be null"):
 
-    val query = """
+    val query = s"""
       observations {
         observingMode {
           gmosNorthImaging {
             variant {
-              grouped { skyCount exposuresPerOffset }
+              grouped { $Segments roundUp exposuresPerOffset }
             }
           }
         }
@@ -954,7 +945,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
         gmosNorthImaging: {
           filters: [ { filter: G_PRIME } ]
           variant: {
-            grouped: { skyCount: 2, exposuresPerOffset: 3 }
+            grouped: { pattern: { generators: [ {}, {}, {} ], segments: [ { generator: 1, purpose: SKY, count: 2 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 2 } ] }, exposuresPerOffset: 3 }
           }
         }
       }
@@ -969,7 +960,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
               "observingMode": {
                 "gmosNorthImaging": {
                   "variant": {
-                    "grouped": { "skyCount": 2, "exposuresPerOffset": 3 }
+                    "grouped": { "pattern": ${bracketed(2)}, "roundUp": false, "exposuresPerOffset": 3 }
                   }
                 }
               }
@@ -984,7 +975,8 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
       List(
         (create,                                         query, unchanged),
         (variant("grouped: { exposuresPerOffset: null }"), query, invalid("exposuresPerOffset")),
-        (variant("grouped: { skyCount: null }"),           query, invalid("skyCount")),
+        (variant("grouped: { pattern: null }"),            query, invalid("pattern")),
+        (variant("grouped: { roundUp: null }"),            query, invalid("roundUp")),
         (variant("grouped: {}"),                           query, unchanged)
       )
     )
@@ -999,49 +991,15 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
             variant {
               grouped {
                 order
-                offsets {
-                  generatorType
-                  spiral {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
-                }
-                skyCount
-                skyOffsets {
-                  generatorType
-                  random {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
+                pattern {
+                  $Generators
+                  segments { generator purpose count }
                 }
               }
               interleaved {
-                offsets {
-                  generatorType
-                  spiral {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
-                }
-                skyCount
-                skyOffsets {
-                  generatorType
-                  random {
-                    size { arcseconds }
-                    center {
-                      p { arcseconds }
-                      q { arcseconds }
-                    }
-                  }
+                pattern {
+                  $Generators
+                  segments { generator purpose count }
                 }
               }
               preImaging {
@@ -1157,7 +1115,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
         gmosNorthImaging: {
           variant: {
             interleaved: {
-              offsets: {
+              pattern: { generators: [ {
                 spiral: {
                   size: { arcseconds: 20 }
                   center: {
@@ -1165,7 +1123,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                     q: { arcseconds: 22 }
                   }
                 }
-              }
+              } ], segments: [ { generator: 0, purpose: OBJECT } ] }
             }
           }
         }
@@ -1188,21 +1146,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   "variant": {
                     "grouped": null,
                     "interleaved": {
-                      "offsets": {
-                        "generatorType": "SPIRAL",
-                        "spiral": {
-                          "size": { "arcseconds":  20},
-                          "center": {
-                            "p": { "arcseconds":  21 },
-                            "q": { "arcseconds":  22 }
-                          }
-                        }
-                      },
-                      "skyCount": 0,
-                      "skyOffsets": {
-                        "generatorType": "NONE",
-                        "random": null
-                      }
+                      "pattern": ${withGenerators(DefaultSegments, generator("spiral", 20, 21, 22))}
                     },
                     "preImaging": null
                   }
@@ -1388,15 +1332,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   "variant": {
                     "grouped": null,
                     "interleaved": {
-                      "offsets": {
-                        "generatorType": "NONE",
-                        "spiral": null
-                      },
-                      "skyCount": 0,
-                      "skyOffsets": {
-                        "generatorType": "NONE",
-                        "random": null
-                      }
+                      "pattern": ${withGenerators(DefaultSegments, NoGenerator)}
                     },
                     "preImaging": null
                   }
@@ -1418,7 +1354,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
 
   test("observing mode: update variant without setting filters"):
 
-    val query = """
+    val query = s"""
       observations {
         instrument
         observingMode {
@@ -1427,7 +1363,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
             variant {
               grouped {
                 order
-                skyCount
+                $Segments
               }
             }
           }
@@ -1453,7 +1389,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
           variant: {
             grouped: {
               order: INCREASING
-              offsets: {
+              pattern: { generators: [ {
                 spiral: {
                   size: { arcseconds: 10 }
                   center: {
@@ -1461,9 +1397,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                     q: { arcseconds: 12 }
                   }
                 }
-              }
-              skyCount: 2
-              skyOffsets: {
+              }, {
                 random: {
                   size: { arcseconds: 13 }
                   center: {
@@ -1471,7 +1405,15 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                     q: { arcseconds: 15 }
                   }
                 }
-              }
+              }, {
+                random: {
+                  size: { arcseconds: 13 }
+                  center: {
+                    p: { arcseconds: 14 }
+                    q: { arcseconds: 15 }
+                  }
+                }
+              } ], segments: [ { generator: 1, purpose: SKY, count: 2 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 2 } ] }
             }
           }
         }
@@ -1494,7 +1436,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   "variant": {
                     "grouped": {
                       "order": "INCREASING",
-                      "skyCount": 2
+                      "pattern": ${bracketed(2)}
                     }
                   }
                 }
@@ -1510,7 +1452,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
         gmosNorthImaging: {
           variant: {
             grouped: {
-              skyCount: 3
+              pattern: { generators: [ {}, {}, {} ], segments: [ { generator: 1, purpose: SKY, count: 3 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 3 } ] }
             }
           }
         }
@@ -1533,7 +1475,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                   "variant": {
                     "grouped": {
                       "order": "INCREASING",
-                      "skyCount": 3
+                      "pattern": ${bracketed(3)}
                     }
                   }
                 }
@@ -1791,7 +1733,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
               ]
               variant: {
                 interleaved: {
-                  skyCount: 7
+                  pattern: { generators: [ {}, {}, {} ], segments: [ { generator: 1, purpose: SKY, count: 7 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 7 } ] }
                 }
               }
               explicitBin: TWO,
@@ -1863,7 +1805,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                       filters { filter }
                       variant {
                         interleaved {
-                          skyCount
+                          $Segments
                         }
                       }
                       initialFilters { filter }
@@ -1885,7 +1827,7 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
                       ],
                       "variant": {
                         "interleaved": {
-                          "skyCount": 7
+                          "pattern": ${bracketed(7)}
                         }
                       },
                       "initialFilters": [

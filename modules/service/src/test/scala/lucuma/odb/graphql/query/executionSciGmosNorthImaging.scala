@@ -237,7 +237,7 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
           s"""{
             gmosNorthImaging: {
               variant: {
-                grouped: { skyCount: 0 }
+                grouped: {}
               }
               filters: [
                 { filter: G_PRIME },
@@ -270,7 +270,7 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
           s"""{
             gmosNorthImaging: {
               variant: {
-                grouped: { skyCount: 0 }
+                grouped: {}
               }
               filters: [
                 { filter: G_PRIME },
@@ -310,7 +310,6 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
               variant: {
                 grouped: {
                   order: DECREASING
-                  skyCount: 0
                 }
               }
               filters: [
@@ -345,10 +344,9 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
             gmosNorthImaging: {
               variant: {
                 grouped: {
-                  offsets: {
+                  pattern: { generators: [ {
                     ${enumerated((0 until 12).toList.fproduct(identity) *)}
-                  }
-                  skyCount: 0
+                  } ], segments: [ { generator: 0, purpose: OBJECT } ] }
                 }
               }
               filters: [
@@ -390,10 +388,9 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
             gmosNorthImaging: {
               variant: {
                 grouped: {
-                  offsets: {
+                  pattern: { generators: [ {
                     ${enumerated((0 until 12).toList.fproduct(identity) *)}
-                  }
-                  skyCount: 0
+                  } ], segments: [ { generator: 0, purpose: OBJECT } ] }
                   exposuresPerOffset: 3
                 }
               }
@@ -436,10 +433,9 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
             gmosNorthImaging: {
               variant: {
                 grouped: {
-                  offsets: {
+                  pattern: { generators: [ {
                     ${enumerated((0 until 2).toList.fproduct(identity) *)}
-                  }
-                  skyCount: 0
+                  } ], segments: [ { generator: 0, purpose: OBJECT } ] }
                   exposuresPerOffset: 1000000000
                 }
               }
@@ -477,10 +473,11 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
             gmosNorthImaging: {
               variant: {
                 grouped: {
-                  skyCount: 2
-                  skyOffsets: {
+                  pattern: { generators: [ {}, {
                     ${enumerated((0 until 2).toList.fproduct(identity) *)}
-                  }
+                  }, {
+                    ${enumerated((0 until 2).toList.fproduct(identity) *)}
+                  } ], segments: [ { generator: 1, purpose: SKY, count: 2 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 2 } ] }
                 }
               }
               filters: [
@@ -518,6 +515,49 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
         expected = expectedResult(json).asRight
       )
 
+  test("grouped, repeating pattern: two object positions then one sky"):
+    val setup: IO[Observation.Id] =
+      for
+        p <- createProgram
+        t <- createTargetWithProfileAs(pi, p)
+        o <- createObservation(p, t, Site.GN):
+          s"""{
+            gmosNorthImaging: {
+              variant: {
+                grouped: {
+                  pattern: {
+                    generators: [ { ${enumerated((5, 5), (6, 6))} }, { ${enumerated((0, 0), (1, 1))} } ]
+                    segments: [
+                      { generator: 0, purpose: OBJECT, count: 2 },
+                      { generator: 1, purpose: SKY, count: 1 }
+                    ]
+                  }
+                }
+              }
+              filters: [ { filter: G_PRIME } ]
+            }
+          }"""
+      yield o
+
+    val f = GmosNorthFilter.GPrime
+    val t = Time120x06
+
+    // Six exposures: three cycles, one atom each.  The sky list carries on
+    // from one cycle to the next and wraps.
+    def cycle(sky: Int): Json =
+      gnAtom(
+        Step(f, t).withOffset(5, 5),
+        Step(f, t).withOffset(6, 6),
+        Step(f, t).withOffset(sky, sky).withClass(ObserveClass.Science)
+      )
+
+    setup.flatMap: oid =>
+      expect(
+        user     = pi,
+        query    = gmosNorthScienceQuery(oid, 100.some),
+        expected = expectedResult(List(cycle(0), cycle(1), cycle(0))).asRight
+      )
+
   test("interleaved, no offsets, no sky"):
     val setup: IO[Observation.Id] =
       for
@@ -527,7 +567,7 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
           s"""{
             gmosNorthImaging: {
               variant: {
-                interleaved: { skyCount: 0 }
+                interleaved: {}
               }
               filters: [
                 { filter: G_PRIME },
@@ -564,10 +604,9 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
         gmosNorthImaging: {
           variant: {
             interleaved: {
-              offsets: {
+              pattern: { generators: [ {
                 ${enumerated((0 until 48).toList.fproduct(identity) *)}
-              }
-              skyCount: 0
+              } ], segments: [ { generator: 0, purpose: OBJECT } ] }
             }
           }
           filters: [
@@ -610,10 +649,9 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
       gmosNorthImaging: {
         variant: {
           interleaved: {
-            offsets: {
+            pattern: { generators: [ {
               ${enumerated((0 until offsetCount).toList.fproduct(identity) *)}
-            }
-            skyCount: 0
+            } ], segments: [ { generator: 0, purpose: OBJECT } ] }
             exposuresPerOffset: $exposuresPerOffset
           }
         }
@@ -713,10 +751,11 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
         gmosNorthImaging: {
           variant: {
             interleaved: {
-              skyCount: 2
-              skyOffsets: {
+              pattern: { generators: [ {}, {
                 ${enumerated((100, 100), (200, 200))}
-              }
+              }, {
+                ${enumerated((100, 100), (200, 200))}
+              } ], segments: [ { generator: 1, purpose: SKY, count: 2 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 2 } ] }
             }
           }
           filters: [
@@ -865,10 +904,9 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
             gmosNorthImaging: {
               variant: {
                 grouped: {
-                  offsets: {
+                  pattern: { generators: [ {
                     ${enumerated((0 until 4).toList.fproduct(identity) *)}
-                  }
-                  skyCount: 0
+                  } ], segments: [ { generator: 0, purpose: OBJECT } ] }
                 }
               }
               filters: [
@@ -967,7 +1005,7 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
           s"""{
             gmosNorthImaging: {
               variant: {
-                grouped: { skyCount: 0 }
+                grouped: {}
               }
               filters: [
                 { filter: G_PRIME },
@@ -1004,7 +1042,7 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
           s"""{
             gmosNorthImaging: {
               variant: {
-                grouped: { skyCount: 0 }
+                grouped: {}
               }
               filters: [
                 { filter: G_PRIME },

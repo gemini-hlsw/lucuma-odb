@@ -18,6 +18,8 @@ import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.odb.sequence.data.ProtoAtom
 import lucuma.odb.sequence.data.ProtoStep
 import lucuma.odb.sequence.imaging.pattern.Expansion
+import lucuma.odb.sequence.imaging.pattern.Pattern
+import lucuma.odb.sequence.imaging.pattern.Segment
 import lucuma.odb.sequence.util.AtomBuilder
 
 import java.util.UUID
@@ -67,9 +69,32 @@ object ImagingSequence:
 
     ImagingGenerator(Map.empty)
 
+  /** The most stops a sequence may have. */
+  val StopLimit: Int = 10000
+
+  val TooManyStopsMessage: String =
+    s"The offset pattern takes more than $StopLimit positions."
+
+  // An upper bound of the stops the expansion makes, without making them.
+  private def stopBound[A](in: Expansion.Input[A]): Long =
+    val e = in.exposuresPerOffset.value.toLong
+    def counts(ss: List[Segment]): Long = ss.foldMap(_.count.foldMap(_.value.toLong))
+    in.filters.foldMap: (_, n) =>
+      val stops = (n.value - 1) / e + 1
+      in.pattern match
+        case Pattern.Repeating(_, ss)            =>
+          val objects = counts(ss.filter(_.isObject)) max 1L
+          ((stops - 1) / objects + 1) * counts(ss.toList)
+        case Pattern.SinglePass(_, before, _, after) =>
+          val sky = counts(before ++ after)
+          in.order match
+            case Expansion.FilterOrder.Grouped     => stops + sky
+            case Expansion.FilterOrder.Interleaved => stops * (1 + sky)
+
   /**
    * The exposures of a science sequence in order, each a filter and a
-   * position, grouped into atoms.
+   * position, grouped into atoms.  Fails, before any is made, when there
+   * would be too many.
    *
    * @param filters filters in the order they are visited, each with the object
    *                exposures it requires
@@ -77,14 +102,16 @@ object ImagingSequence:
   def exposures[A](
     variant: Variant,
     filters: NonEmptyList[(A, PosInt)]
-  ): List[NonEmptyList[(A, TelescopeConfig)]] =
-    Expansion
-      .expand(variant.expansionInput(filters))
-      .flatMap(s => List.fill(s.exposures)(s))
-      .foldRight(List.empty[NonEmptyList[Expansion.Stop[A]]]):
-        case (s, h :: t) if s.atom.isDefined && h.head.atom === s.atom => (s :: h) :: t
-        case (s, acc)                                                  => NonEmptyList.one(s) :: acc
-      .map(_.map(s => (s.filter, s.telescopeConfig)))
+  ): Either[String, List[NonEmptyList[(A, TelescopeConfig)]]] =
+    val in = variant.expansionInput(filters)
+    Either.raiseWhen(stopBound(in) > StopLimit)(TooManyStopsMessage).as:
+      Expansion
+        .expand(in)
+        .flatMap(s => List.fill(s.exposures)(s))
+        .foldRight(List.empty[NonEmptyList[Expansion.Stop[A]]]):
+          case (s, h :: t) if s.atom.isDefined && h.head.atom === s.atom => (s :: h) :: t
+          case (s, acc)                                                  => NonEmptyList.one(s) :: acc
+        .map(_.map(s => (s.filter, s.telescopeConfig)))
 
   def wavelengthOrder[L](variant: Variant)(f: L => Wavelength): Order[L] =
     import WavelengthOrder.*

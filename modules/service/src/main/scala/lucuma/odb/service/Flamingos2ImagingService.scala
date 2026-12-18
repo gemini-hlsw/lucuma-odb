@@ -6,7 +6,6 @@ package lucuma.odb.service
 import cats.data.NonEmptyList
 import cats.effect.Concurrent
 import cats.syntax.all.*
-import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import grackle.ResultT
@@ -14,26 +13,22 @@ import grackle.syntax.*
 import lucuma.core.enums.Flamingos2Decker
 import lucuma.core.enums.Flamingos2ReadoutMode
 import lucuma.core.enums.ImagingVariantType
-import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Offset
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.odb.data.ExposureTimeModeId
-import lucuma.odb.data.Nullable
 import lucuma.odb.data.ObservingModeRowVersion
 import lucuma.odb.graphql.input.Flamingos2ImagingFilterInput
 import lucuma.odb.graphql.input.Flamingos2ImagingInput
 import lucuma.odb.graphql.input.ImagingVariantInput
-import lucuma.odb.graphql.input.TelescopeConfigGeneratorInput
-import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.flamingos2.imaging.Config
 import lucuma.odb.sequence.flamingos2.imaging.Filter
 import lucuma.odb.sequence.imaging.Variant
 import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.Flamingos2Codecs.*
-import monocle.Optional
 import skunk.*
+import skunk.codec.boolean.bool
 import skunk.implicits.*
 
 import Services.Syntax.*
@@ -100,13 +95,10 @@ object Flamingos2ImagingService:
 
             for
               c <- precursorMap
-              o <- services.telescopeConfigGeneratorService.select(oids, OffsetPurpose.Object)
-              s <- services.telescopeConfigGeneratorService.select(oids, OffsetPurpose.Sky)
+              p <- services.telescopeConfigGeneratorService.selectPatterns(oids)
             yield c.view.map { case (oid, (fs, vf, rf)) =>
-              val og = o.getOrElse(oid, TelescopeConfigGenerator.NoGenerator)
-              val sg = s.getOrElse(oid, TelescopeConfigGenerator.NoGenerator)
               oid -> Config(
-                vf.toVariant(og, sg),
+                vf.toVariant(p.get(oid)),
                 fs,
                 rf.defaultDecker,
                 rf.explicitDecker,
@@ -147,14 +139,6 @@ object Flamingos2ImagingService:
         which:  List[Observation.Id]
       )(using Transaction[F]): F[Result[Unit]] =
 
-        def offsetInput(
-          in: Optional[ImagingVariantInput, Nullable[TelescopeConfigGeneratorInput]]
-        ): TelescopeConfigGeneratorInput =
-          in.getOption(input.variant).flatMap(_.toOption).getOrElse(TelescopeConfigGeneratorInput.NoGeneratorInput)
-
-        val offsets    = offsetInput(ImagingVariantInput.offsets)
-        val skyOffsets = offsetInput(ImagingVariantInput.skyOffsets)
-
         NonEmptyList
           .fromList(which)
           .fold(ResultT.unit[F]): oids =>
@@ -172,9 +156,7 @@ object Flamingos2ImagingService:
               cur <- ResultT.liftF(services.exposureTimeModeService.insertResolvedScienceOnly(stripAcquisition(r)))
               _   <- ResultT.liftF(insertFilters(cur, ObservingModeRowVersion.Current))
 
-              // Insert the offset generators
-              _   <- ResultT.liftF(services.telescopeConfigGeneratorService.insert(oids, offsets, OffsetPurpose.Object))
-              _   <- ResultT.liftF(services.telescopeConfigGeneratorService.insert(oids, skyOffsets, OffsetPurpose.Sky))
+              _   <- ResultT.liftF(services.telescopeConfigGeneratorService.createPattern(oids, input.variant))
             yield ()
           .value
 
@@ -214,31 +196,8 @@ object Flamingos2ImagingService:
                 _   <- ResultT.liftF(insertFilters(cur, ObservingModeRowVersion.Current))
               yield ()
 
-          def updateOffsetForRole(
-            input:   Nullable[TelescopeConfigGeneratorInput],
-            variant: ImagingVariantType,
-            role:    OffsetPurpose
-          ): F[Unit] =
-            input.toOptionOption.fold(
-              // the offset generator field was Absent, which means we should
-              // default it to no generator when switching variants.
-              services.telescopeConfigGeneratorService.resetWhenVariantNotMatching(
-                oids,
-                Flamingos2ImagingService.ModeTableName,
-                variant,
-                role
-              )
-            ): in =>
-              services.telescopeConfigGeneratorService.replace(oids, in, role)
-
           val offsetUpdates =
-            SET.variant.fold(().pure[F]): v =>
-              val (o, s) = v match
-                case ImagingVariantInput.Grouped(_, offsets, _, skyOffsets, _)  => (offsets, skyOffsets)
-                case ImagingVariantInput.Interleaved(offsets, _, skyOffsets, _) => (offsets, skyOffsets)
-                case _                                                       => (Nullable.Null, Nullable.Null)
-              updateOffsetForRole(o, v.variantType, OffsetPurpose.Object) *>
-              updateOffsetForRole(s, v.variantType, OffsetPurpose.Sky)
+            SET.variant.traverse_(services.telescopeConfigGeneratorService.updatePattern(oids, _))
 
           (for
             _ <- ResultT.liftF(offsetUpdates)
@@ -327,7 +286,7 @@ object Flamingos2ImagingService:
             ${flamingos_2_readout_mode.opt},
             $imaging_variant,
             $wavelength_order,
-            $int4_nonneg,
+            $bool,
             $int4_pos,
             $offset,
             $offset,
@@ -340,7 +299,7 @@ object Flamingos2ImagingService:
             input.explicitReadoutMode,
             input.variant.variantType,
             ImagingVariantInput.order.getOption(input.variant).flatten.getOrElse(WavelengthOrder.Increasing),
-            ImagingVariantInput.skyCount.getOption(input.variant).flatten.getOrElse(NonNegInt.MinValue),
+            ImagingVariantInput.roundUp.getOption(input.variant).flatten.getOrElse(false),
             ImagingVariantInput.exposuresPerOffset.getOption(input.variant).flatten.getOrElse(PosInt.MinValue),
             ImagingVariantInput.preImaging.getOption(input.variant).flatMap(_.offset1).getOrElse(Offset.Zero),
             ImagingVariantInput.preImaging.getOption(input.variant).flatMap(_.offset2).getOrElse(Offset.Zero),
