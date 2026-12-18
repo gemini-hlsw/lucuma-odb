@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import io.circe.Json
 import io.circe.literal.*
 import io.circe.syntax.*
+import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.GuideProbe
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.model.Observation
@@ -83,6 +84,19 @@ class updateObservations_explicitGuideProbe extends query.ExecutionTestSupportFo
       tid <- createNonsiderealTargetAs(pi, pid)
       oid <- createObservationAs(pi, pid, ObservingModeType.GmosNorthLongSlit.some, tid)
       _   <- updateObservation(pi, oid, setProbe(GuideProbe.GmosOIWFS.some), GuideProbeGraph, probes(GuideProbe.GmosOIWFS.some, GuideProbe.PWFS2.some, GuideProbe.GmosOIWFS.some).asRight)
+    yield ()
+
+  test("no default guide probe for a day calibration"):
+    for
+      pid <- createProgramAs(pi)
+      tid <- createTargetAs(pi, pid)
+      oid <- createObservationAs(pi, pid, ObservingModeType.GmosNorthLongSlit.some, tid)
+      _   <- setObservationCalibrationRole(List(oid), CalibrationRole.Twilight)
+      _   <- expect(
+               pi,
+               s"""query { observation(observationId: "$oid") { targetEnvironment { guideProbe defaultGuideProbe } } }""",
+               json"""{ "observation": { "targetEnvironment": { "guideProbe": null, "defaultGuideProbe": null } } }""".asRight
+             )
     yield ()
 
   test("no default guide probe without an observing mode"):

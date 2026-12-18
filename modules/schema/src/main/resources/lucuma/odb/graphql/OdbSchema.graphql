@@ -23924,8 +23924,9 @@ type TargetEnvironment {
 
   """
   The default guide probe for the observing mode and asterism track type. Null
-  when the observation has no observing mode or targets, or when the mode does
-  not support guiding.
+  when the observation has no observing mode or targets, when the mode does not
+  support guiding, or when the observation is a day calibration (twilights
+  included), which is not guided.
   """
   defaultGuideProbe: GuideProbe
 
