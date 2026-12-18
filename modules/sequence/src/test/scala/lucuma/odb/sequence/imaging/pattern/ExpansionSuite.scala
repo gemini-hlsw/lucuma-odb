@@ -237,6 +237,48 @@ class ExpansionSuite extends FunSuite:
     assertEquals(stops.map(_.telescopeConfig.guiding), List(StepGuideState.Disabled, StepGuideState.Enabled, StepGuideState.Enabled, StepGuideState.Enabled))
     assertEquals(stops.map(_.telescopeConfig.purpose), List(Sky, Sky, Object, Sky))
 
+  // The three tests below are Flamingos 2 observations made with the old OT.
+
+  private def pq(pArcsec: Int, qArcsec: Int): Offset =
+    Offset(Offset.P(arcsec(pArcsec)), Offset.Q(arcsec(qArcsec)))
+
+  private def list(guide: StepGuideState, os: Offset*): PatternGenerator =
+    Enumerated(NonEmptyList.fromListUnsafe(os.toList.map(TelescopeConfig(_, guide, Object))))
+
+  private val corners: List[Offset]    = List(pq(-15, -15), pq(15, 15), pq(-15, 15), pq(15, -15))
+  private val skyCorners: List[Offset] = List(pq(285, 285), pq(315, 315), pq(285, 315), pq(315, 285))
+
+  test("OT GS-2025B-Q-417-68: alternating object and sky in three filters"):
+    val pat   = pattern(list(StepGuideState.Enabled, corners*), list(StepGuideState.Disabled, skyCorners*))(
+      seg(0, Object, 1), seg(1, Sky, 1)
+    )
+    val stops = run(pat, List("J", "H", "K").tupleRight(4))
+    val cycle = corners.zip(skyCorners).flatMap: (o, s) =>
+      List(TelescopeConfig(o, StepGuideState.Enabled, Object), TelescopeConfig(s, StepGuideState.Disabled, Sky))
+    assertEquals(stops.map(_.filter), List("J", "H", "K").flatMap(List.fill(8)(_)))
+    assertEquals(stops.map(_.telescopeConfig), cycle ++ cycle ++ cycle)
+
+  test("OT GS-2026B-Q-136-56: two exposures at each object and sky position"):
+    // a sky position gets one exposure, so each one is listed twice
+    val pat   = pattern(
+      list(StepGuideState.Enabled, corners*),
+      list(StepGuideState.Disabled, skyCorners.flatMap(o => List(o, o))*)
+    )(seg(0, Object, 1), seg(1, Sky, 2))
+    val stops = run(pat, List("J" -> 8), e = 2)
+    assertEquals(counts(stops), (8, 8))
+    assertEquals(
+      stops.map(s => (s.telescopeConfig.offset, s.exposures)),
+      corners.zip(skyCorners).flatMap((o, s) => List((o, 2), (s, 1), (s, 1)))
+    )
+
+  test("OT GS-2026A-Q-126-8: random object, then random sky, in 11 cycles"):
+    val stops = run(pattern(random(), random(pq(360, 360)))(seg(0, Object, 4), seg(1, Sky, 5)), List("K" -> 132), e = 3)
+    assertEquals(counts(stops), (132, 55))
+    assertEquals(atoms(stops), 11)
+    assertEquals(stops.take(9).map(s => (s.telescopeConfig.purpose, s.exposures)), List.fill(4)((Object, 3)) ++ List.fill(5)((Sky, 1)))
+    assertEquals(stops.map(_.telescopeConfig.offset).distinct.size, 99)
+    assert(stops.forall(s => (s.telescopeConfig.guiding === StepGuideState.Enabled) === (s.telescopeConfig.purpose === Object)))
+
   test("same input, same output"):
     val pat = pattern(random(), spiral(at(300)))(seg(0, Object, 4), seg(1, Sky, 2))
     assertEquals(run(pat, List("J" -> 9, "K" -> 5)), run(pat, List("J" -> 9, "K" -> 5)))
