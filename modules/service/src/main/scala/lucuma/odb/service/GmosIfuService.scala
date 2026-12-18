@@ -9,6 +9,7 @@ import cats.effect.Concurrent
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
+import grackle.ResultT
 import lucuma.core.enums.GmosAmpGain
 import lucuma.core.enums.GmosAmpReadMode
 import lucuma.core.enums.GmosIfuAcquisitionRoi
@@ -33,6 +34,7 @@ import lucuma.odb.data.Nullable
 import lucuma.odb.format.telescopeConfigs.*
 import lucuma.odb.graphql.input.GmosIfuInput
 import lucuma.odb.graphql.input.GmosLongSlitInput
+import lucuma.odb.graphql.input.GmosNodAndShuffleConfigInput
 import lucuma.odb.sequence.OffsetPurposeDefaults
 import lucuma.odb.sequence.gmos.ifu.AcquisitionConfig
 import lucuma.odb.sequence.gmos.ifu.Config.GmosNorth
@@ -179,7 +181,8 @@ object GmosIfuService {
          ifu_analysis          *:
          south_acquisition     *:
          common                *:
-         telescope_configs
+         telescope_configs     *:
+         GmosNodAndShuffleConfigStatements.nod_and_shuffle_config
         ).to[GmosSouth]
 
       private def select[A](
@@ -199,6 +202,14 @@ object GmosIfuService {
 
       override def selectSouth(which: List[Observation.Id]): F[Map[Observation.Id, GmosSouth]] =
         select(which, Statements.selectGmosSouthIfu, south).map(_.toMap)
+
+      private def updateSouthNodAndShuffle(
+        input: Nullable[GmosNodAndShuffleConfigInput],
+        which: List[Observation.Id]
+      ): F[Unit] =
+        GmosNodAndShuffleConfigStatements
+          .update("t_gmos_south_ifu", input, which)
+          .traverse_(session.exec)
 
       private def acquisitionEtm(
         explicit: Option[ExposureTimeMode],
@@ -238,14 +249,19 @@ object GmosIfuService {
         req:   Option[ExposureTimeMode],
         which: List[Observation.Id]
       )(using Transaction[F]): F[Result[Unit]] =
-        insert(
-          "GMOS South IFU",
-          input,
-          acquisitionEtm(input.acquisition.flatMap(_.exposureTimeMode), input.common.centralWavelength),
-          req,
-          which,
-          Statements.insertGmosSouthIfu(_, input)
-        )
+        (for
+          _ <- ResultT(
+                 insert(
+                   "GMOS South IFU",
+                   input,
+                   acquisitionEtm(input.acquisition.flatMap(_.exposureTimeMode), input.common.centralWavelength),
+                   req,
+                   which,
+                   Statements.insertGmosSouthIfu(_, input)
+                 )
+               )
+          _ <- ResultT.liftF(updateSouthNodAndShuffle(Nullable.orAbsent(input.nodAndShuffle), which))
+        yield ()).value
 
       override def deleteNorth(which: List[Observation.Id])(using Transaction[F]): F[Unit] =
         Statements.deleteGmosNorthIfu(which).fold(Applicative[F].unit)(session.exec)
@@ -299,22 +315,32 @@ object GmosIfuService {
           SET.common.exposureTimeMode,
           which,
           Statements.updateGmosSouthIfu(SET, which)
-        )
+        ) <* updateSouthNodAndShuffle(SET.nodAndShuffle, which)
 
       override def cloneNorth(originalId: Observation.Id, newId: Observation.Id): F[Unit] =
         session.exec(Statements.cloneGmosNorthIfu(originalId, newId))
 
       override def cloneSouth(originalId: Observation.Id, newId: Observation.Id): F[Unit] =
-        session.exec(Statements.cloneGmosSouthIfu(originalId, newId))
+        session.exec(Statements.cloneGmosSouthIfu(originalId, newId)) *>
+          session.exec(GmosNodAndShuffleConfigStatements.clone(originalId, newId))
 
     }
 
   object Statements {
 
+    // Only the South IFU nods and shuffles, so only it reads the option.
     private def selectGmosIfu(
       table:          String,
+      nodAndShuffle:  Boolean,
       observationIds: NonEmptyList[Observation.Id]
     ): AppliedFragment =
+      val nodAndShuffleColumns: String =
+        if nodAndShuffle then s", ${GmosNodAndShuffleConfigStatements.selectColumns("ns")}" else ""
+
+      val nodAndShuffleJoin: String =
+        if nodAndShuffle then "LEFT JOIN t_gmos_nod_and_shuffle_config ns ON ns.c_observation_id = m.c_observation_id"
+        else ""
+
       sql"""
         SELECT
           m.c_observation_id,
@@ -347,8 +373,10 @@ object GmosIfuService {
           m.c_roi,
           m.c_wavelength_dithers,
           m.c_telescope_configs_effective
+          #$nodAndShuffleColumns
         FROM
           #$table m
+        #$nodAndShuffleJoin
         LEFT JOIN t_exposure_time_mode acq
            ON acq.c_observation_id = m.c_observation_id
           AND acq.c_role = 'acquisition'
@@ -363,10 +391,10 @@ object GmosIfuService {
           void")"
 
     def selectGmosNorthIfu(observationIds: NonEmptyList[Observation.Id]): AppliedFragment =
-      selectGmosIfu("v_gmos_north_ifu", observationIds)
+      selectGmosIfu("v_gmos_north_ifu", nodAndShuffle = false, observationIds)
 
     def selectGmosSouthIfu(observationIds: NonEmptyList[Observation.Id]): AppliedFragment =
-      selectGmosIfu("v_gmos_south_ifu", observationIds)
+      selectGmosIfu("v_gmos_south_ifu", nodAndShuffle = true, observationIds)
 
     val InsertGmosNorthIfu: Fragment[(
       Observation.Id,

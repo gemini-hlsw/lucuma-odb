@@ -44,7 +44,8 @@ object ObservingModeInput:
     /** Whether the mode is created with the GMOS nod & shuffle option on. */
     def nodAndShuffle: Boolean =
       gmosNorthLongSlit.exists(_.common.nodAndShuffle.isDefined) ||
-        gmosSouthLongSlit.exists(_.common.nodAndShuffle.isDefined)
+        gmosSouthLongSlit.exists(_.common.nodAndShuffle.isDefined) ||
+        gmosSouthIfu.exists(_.nodAndShuffle.isDefined)
 
     def observingModeType: Option[ObservingModeType] =
       gmosNorthLongSlit

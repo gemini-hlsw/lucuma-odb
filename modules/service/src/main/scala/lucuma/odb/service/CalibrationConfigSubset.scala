@@ -521,11 +521,12 @@ object CalibrationConfigSubset:
         case gsi: IfuConfig.GmosSouth =>
           GmosSIfuConfigs(
             GmosIfuInput.Create.South(
-              grating     = gsi.grating,
-              filter      = gsi.filter,
-              fpu         = gsi.fpu,
-              acquisition = none,
-              common      = ifuCommon(gsi)
+              grating       = gsi.grating,
+              filter        = gsi.filter,
+              fpu           = gsi.fpu,
+              acquisition   = none,
+              common        = ifuCommon(gsi),
+              nodAndShuffle = none
             )
           )
 
