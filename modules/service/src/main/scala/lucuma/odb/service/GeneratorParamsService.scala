@@ -969,8 +969,8 @@ object GeneratorParamsService {
   object ObsParams {
     def fromParamsRows(ps: NonEmptyList[ParamsRow]): Map[Observation.Id, ObsParams] =
       ps.groupBy(_.observationId).view.mapValues: oParams =>
-        // Matches GuideService.getGuideProbes: the explicit probe if set,
-        // otherwise the mode default for the asterism's track type.
+        // The explicit probe if set, otherwise the mode default for the asterism's
+        // track type. Unlike GuideService.getGuideProbes, day calibrations keep it.
         val hasTarget  = oParams.exists(_.targetId.isDefined)
         val trackType  = if oParams.exists(_.isNonsidereal) then TrackType.Nonsidereal else TrackType.Sidereal
         val guideProbe =

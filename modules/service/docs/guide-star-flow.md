@@ -27,6 +27,8 @@ The sequence generator is the other caller: behind Altair it resolves the star i
 
 From the generator parameters `SearchSettings` derives the site, the observing mode type, the wavelength AGS tests brightness at, and the `AgsParams` (instrument geometry plus probe) for the mode. The probe is the explicit one if set, otherwise core's `probes.defaultGuideProbe` for the mode, track type and Altair mode.
 
+`getGuideProbes` answers the probe fields without a search, so a client that only needs the probe should read `guideProbe` and not `guideEnvironment`. It reports no default for a day calibration, which is not guided; the generator's copy of the rule in `GeneratorParamsService` does not make that exception.
+
 ## Selecting a Guide Star
 
 ```mermaid
