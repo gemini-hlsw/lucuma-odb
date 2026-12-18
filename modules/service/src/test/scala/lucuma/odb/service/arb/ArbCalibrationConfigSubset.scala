@@ -72,7 +72,7 @@ object ArbCalibrationConfigSubset:
         f <- arbitrary[Option[GmosSouthFilter]]
         u <- arbitrary[GmosSouthIfuFpu]
         c <- ifuCommon
-      yield GmosSIfuConfigs(GmosIfuInput.Create.South(g, f, u, none, c))
+      yield GmosSIfuConfigs(GmosIfuInput.Create.South(g, f, u, none, c, none))
 
   given Arbitrary[Flamingos2Configs] =
     Arbitrary:

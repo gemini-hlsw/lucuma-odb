@@ -628,6 +628,7 @@ object GuideService {
       params.observingMode match
         case gmos.longslit.Config.GmosNorth(nodAndShuffle = option) => option.isDefined
         case gmos.longslit.Config.GmosSouth(nodAndShuffle = option) => option.isDefined
+        case gmos.ifu.Config.GmosSouth(nodAndShuffle = option)      => option.isDefined
         case _                                                      => false
 
     def agsParamsFor(

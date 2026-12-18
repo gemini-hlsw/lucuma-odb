@@ -21,7 +21,6 @@ import lucuma.core.math.Angle
 import lucuma.core.math.WavelengthDelta
 import lucuma.core.math.WavelengthDither
 import lucuma.core.math.units.Pixels
-import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.GmosFpuMask
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
@@ -53,15 +52,8 @@ sealed trait Config[G: Enumerated, L: Enumerated, U: Enumerated] extends spectro
 
   def nodAndShuffleContext: NodAndShuffleContext
 
-  // A time and count exposure mode sets the time of a whole step.
   override def resolvedNodAndShuffle: Option[Either[String, GmosNodAndShuffleConfig.Resolved]] =
-    nodAndShuffle.map:
-      _.resolve(
-        nodAndShuffleContext.preset,
-        nodAndShuffleContext.detectorShuffleOffset,
-        nodAndShuffleContext.mask,
-        ExposureTimeMode.timeAndCount.getOption(exposureTimeMode).map(_.time)
-      )
+    resolveNodAndShuffle(nodAndShuffleContext)
 
   def hashBytes: Array[Byte] =
     val bao: ByteArrayOutputStream = new ByteArrayOutputStream(256)
@@ -86,24 +78,7 @@ sealed trait Config[G: Enumerated, L: Enumerated, U: Enumerated] extends spectro
     out.write(HashBytes.purposeHashBytes(telescopeConfigs.toList))
     out.write(acquisition.hashBytes)
 
-    // Only when on, so that a config without it keeps its hash.
-    // Each value is preceded by whether it is set, so that an unset value
-    // and a set one never write the same bytes.
-    def writeOption[A](value: Option[A])(write: A => Unit): Unit =
-      out.writeBoolean(value.isDefined)
-      value.foreach(write)
-
-    nodAndShuffle.foreach: ns =>
-      List(ns.explicitTelescopeConfigA, ns.explicitTelescopeConfigB).foreach: position =>
-        writeOption(position): tc =>
-          out.writeLong(tc.offset.p.toAngle.toMicroarcseconds)
-          out.writeLong(tc.offset.q.toAngle.toMicroarcseconds)
-          out.writeChars(tc.guiding.tag)
-          writeOption(tc.explicitPurpose)(purpose => out.writeChars(purpose.tag))
-      writeOption(ns.explicitUseElectronicOffsetting)(e => out.writeBoolean(e.value))
-      writeOption(ns.explicitShuffleOffset)(o => out.writeInt(o.value))
-      writeOption(ns.explicitTimePerPosition)(t => out.writeLong(t.toMicroseconds))
-      writeOption(ns.explicitShuffleCycles)(c => out.writeInt(c.value))
+    out.write(nodAndShuffleHashBytes)
 
     out.close()
     bao.toByteArray

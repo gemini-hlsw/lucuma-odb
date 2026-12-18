@@ -279,7 +279,7 @@ class createObservation_GmosIfu extends OdbSuite:
         }
       """.asRight)
 
-  test("the nod & shuffle IFU units are not accepted yet"):
+  test("the nod & shuffle IFU units are accepted"):
     val mode: String =
       """
         gmosSouthIfu: {
@@ -289,7 +289,9 @@ class createObservation_GmosIfu extends OdbSuite:
         }
       """
     for
-      pid    <- createProgramAs(pi)
-      tid    <- createTargetAs(pi, pid)
-      result <- create(pid, tid, mode).attempt
-    yield assert(result.left.exists(_.getMessage.contains("IFU-NS-2 is not supported yet")), result.toString)
+      pid <- createProgramAs(pi)
+      tid <- createTargetAs(pi, pid)
+      oid <- create(pid, tid, mode)
+      fpu <- query(pi, s"""query { observation(observationId: ${oid.asJson}) { observingMode { gmosSouthIfu { fpu } } } }""")
+               .map(_.hcursor.downFields("observation", "observingMode", "gmosSouthIfu", "fpu").require[String])
+    yield assertEquals(fpu, "NS_TWO_SLITS")

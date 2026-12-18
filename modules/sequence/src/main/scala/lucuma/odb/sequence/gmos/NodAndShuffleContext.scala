@@ -39,9 +39,18 @@ object NodAndShuffleContext:
       none
     )
 
+  // The IFU preset has a shuffle distance of its own, so the detector's is not used.
+  val GmosSouthIfu: NodAndShuffleContext =
+    NodAndShuffleContext(
+      GmosNodAndShufflePreset.ForIfu.head,
+      InitialConfigs.GmosSouthStatic.detector.shuffleOffset.value,
+      none
+    )
+
   /** Empty for a mode that does not offer the option. */
   def forMode(mode: ObservingModeType): Option[NodAndShuffleContext] =
     mode match
       case ObservingModeType.GmosNorthLongSlit => GmosNorthLongSlit.some
       case ObservingModeType.GmosSouthLongSlit => GmosSouthLongSlit.some
+      case ObservingModeType.GmosSouthIfu      => GmosSouthIfu.some
       case _                                   => none

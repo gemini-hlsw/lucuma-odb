@@ -20,6 +20,10 @@ import lucuma.core.model.sequence.gmos.GmosCcdMode
 import lucuma.core.model.sequence.gmos.GmosFpuMask
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.core.model.sequence.gmos.longslit.*
+import lucuma.odb.sequence.gmos.NodAndShuffleContext
+
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 
 /**
  * The science-mode parameters used by the GMOS long slit and MOS, from which a 
@@ -120,6 +124,45 @@ trait Config[G, L, U] extends Product with Serializable:
   /** What `nodAndShuffle` comes to, with its defaults, for this configuration. */
   def resolvedNodAndShuffle: Option[Either[String, GmosNodAndShuffleConfig.Resolved]] =
     None
+
+  // A time and count exposure mode sets the time of a whole step.
+  protected def resolveNodAndShuffle(context: NodAndShuffleContext): Option[Either[String, GmosNodAndShuffleConfig.Resolved]] =
+    nodAndShuffle.map:
+      _.resolve(
+        context.preset,
+        context.detectorShuffleOffset,
+        context.mask,
+        ExposureTimeMode.timeAndCount.getOption(exposureTimeMode).map(_.time)
+      )
+
+  /**
+   * What the nod & shuffle option adds to the hash of a configuration.  Empty
+   * when the option is off, so that a config without it keeps its hash.
+   */
+  protected def nodAndShuffleHashBytes: Array[Byte] =
+    val bao: ByteArrayOutputStream = new ByteArrayOutputStream(64)
+    val out: DataOutputStream      = new DataOutputStream(bao)
+
+    // Each value is preceded by whether it is set, so that an unset value
+    // and a set one never write the same bytes.
+    def writeOption[A](value: Option[A])(write: A => Unit): Unit =
+      out.writeBoolean(value.isDefined)
+      value.foreach(write)
+
+    nodAndShuffle.foreach: ns =>
+      List(ns.explicitTelescopeConfigA, ns.explicitTelescopeConfigB).foreach: position =>
+        writeOption(position): tc =>
+          out.writeLong(tc.offset.p.toAngle.toMicroarcseconds)
+          out.writeLong(tc.offset.q.toAngle.toMicroarcseconds)
+          out.writeChars(tc.guiding.tag)
+          writeOption(tc.explicitPurpose)(purpose => out.writeChars(purpose.tag))
+      writeOption(ns.explicitUseElectronicOffsetting)(e => out.writeBoolean(e.value))
+      writeOption(ns.explicitShuffleOffset)(o => out.writeInt(o.value))
+      writeOption(ns.explicitTimePerPosition)(t => out.writeLong(t.toMicroseconds))
+      writeOption(ns.explicitShuffleCycles)(c => out.writeInt(c.value))
+
+    out.close()
+    bao.toByteArray
 
   def ccdMode: GmosCcdMode =
     GmosCcdMode(
