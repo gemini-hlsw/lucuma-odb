@@ -101,8 +101,10 @@ A pattern can only be built with `Pattern.from`, which takes the flat lists and 
 - **A pattern with an "all" segment is a single pass.** That segment supplies every object position; the sky segments around it happen once.
 - **`exposuresPerOffset`** is how many object exposures are taken at one position before moving on. A sky position always gets one.
 - **`roundUp`** finishes every cycle and every position, even past the required exposures. Without it the object exposures stop as soon as the filter has what it requires; the sky segments of the cycle in progress are still taken.
-- **`FilterOrder.Grouped`** finishes one filter before the next. **`Interleaved`** changes filter after each cycle. A single-pass pattern, when interleaved, is split into groups that each visit every filter, with the sky before and after each group.
+- **`FilterOrder.Grouped`** finishes one filter before the next. **`Interleaved`** changes filter after each cycle. A single-pass pattern, when interleaved, is split into groups that each visit every filter, with the sky before and after each group. The sky after is taken in mirrored order.
 - **Computed positions are generated once per generator**, for the total number of draws, from the generator's seed. The same input always gives the same positions.
+  - **In a repeating pattern each cycle takes the next positions of that one batch.** A spiral runs from the center outwards and a uniform generator fills its area row by row, so a single cycle covers only part of the area and only the whole sequence covers all of it. Random positions are shuffled and a fixed grid repeats, so those are spread the same way in every cycle.
+  - **Every filter starts again at the first position**, in either filter order, so all the filters visit the same positions. The batch is sized for the filter that draws the most. A filter that requires fewer exposures uses only the first part of the batch, and its positions move when another filter's required exposures change.
 
 ### `Expansion.Stop`
 
@@ -205,7 +207,7 @@ r:s1 r:s2 r:o1 r:o2 r:o3 r:o4 r:o5 r:o6 r:o7 r:o8 r:o9 r:o10 r:o11 r:o12 r:s1 r:
 
 ![Twelve object positions of a spiral and two sky positions, in visiting order](imaging-offsets/sky-bracket.svg)
 
-The segment with no count makes this a single pass. The second sky generator is a copy of the first with the same seed, so the sky after repeats the positions of the sky before.
+The segment with no count makes this a single pass. The second sky generator is a copy of the first with the same seed, so the sky after repeats the positions of the sky before. This holds when both sky segments have the same count, since a spiral or random generator lays out its positions for the number requested, and when the filters are grouped. Interleaved takes the sky after in mirrored order.
 
 ### Random offsets with a sky bracket
 
@@ -247,7 +249,7 @@ Without the fixed count the generator would make 12 different positions, one for
 
 ### Two filters
 
-"Object then sky" with J requiring 12 exposures and K requiring 7. J needs three cycles and K two: 25 object and 25 sky exposures in all. Each filter draws its own run of positions, so both visit the same ones.
+"Object then sky" with J requiring 12 exposures and K requiring 7. J needs three cycles and K two: 25 object and 25 sky exposures in all. Each filter starts again at the first position, so both visit the same ones.
 
 ![Five object and five sky positions, in visiting order](imaging-offsets/object-then-sky.svg)
 

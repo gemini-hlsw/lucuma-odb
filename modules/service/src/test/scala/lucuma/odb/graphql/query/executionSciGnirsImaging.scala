@@ -480,16 +480,16 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
     )
 
   test("interleaved, offsets, exposuresPerOffset"):
-    // Stops: J [2], Order4 [2, 1].  A single group, with an offset position per
-    // stop.
+    // Stops: J [2], Order4 [2, 1].  A single group, each filter starting at the
+    // first position.
     exposuresPerOffsetTest(
       s"interleaved: { skyCount: 0, exposuresPerOffset: 2, $objectOffsetsInput }",
       List(
         sciAtom(GnirsFilter.J,      10.secondTimeSpan, 1, 1),
         sciAtom(GnirsFilter.J,      10.secondTimeSpan, 1, 1),
-        sciAtom(GnirsFilter.Order4, 25.secondTimeSpan, 2, 2),
-        sciAtom(GnirsFilter.Order4, 25.secondTimeSpan, 2, 2),
-        sciAtomOf(List(sciStep(GnirsFilter.Order4, 25.secondTimeSpan, 3, 3)) ++ flatSteps(GnirsFilter.J, 3, 3) ++ flatSteps(GnirsFilter.Order4, 3, 3))
+        sciAtom(GnirsFilter.Order4, 25.secondTimeSpan, 1, 1),
+        sciAtom(GnirsFilter.Order4, 25.secondTimeSpan, 1, 1),
+        sciAtomOf(List(sciStep(GnirsFilter.Order4, 25.secondTimeSpan, 2, 2)) ++ flatSteps(GnirsFilter.J, 2, 2) ++ flatSteps(GnirsFilter.Order4, 2, 2))
       )
     )
 

@@ -585,19 +585,14 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
         o <- createObservation(p, t, Site.GN)(mode)
       yield o
 
-    def oneGroup(i: Int): List[Json] = List(
-      gnAtom(Step(GmosNorthFilter.GPrime, Time120x06).withOffset(i+0, i+0)),
-      gnAtom(Step(GmosNorthFilter.IPrime, Time060x12).withOffset(i+1, i+1)),
-      gnAtom(Step(GmosNorthFilter.IPrime, Time060x12).withOffset(i+2, i+2)),
-      gnAtom(Step(GmosNorthFilter.Y,      Time030x30).withOffset(i+3, i+3)),
-      gnAtom(Step(GmosNorthFilter.Y,      Time030x30).withOffset(i+4, i+4)),
-      gnAtom(Step(GmosNorthFilter.Y,      Time030x30).withOffset(i+5, i+5)),
-      gnAtom(Step(GmosNorthFilter.Y,      Time030x30).withOffset(i+6, i+6)),
-      gnAtom(Step(GmosNorthFilter.Y,      Time030x30).withOffset(i+7, i+7))
-    )
+    // Every filter starts at the first offset: group i takes G's position i,
+    // I's next two and Y's next five.
+    def oneGroup(i: Int): List[Json] =
+      List(gnAtom(Step(GmosNorthFilter.GPrime, Time120x06).withOffset(i, i)))                             ++
+      (0 to 1).toList.map(j => gnAtom(Step(GmosNorthFilter.IPrime, Time060x12).withOffset(2*i+j, 2*i+j))) ++
+      (0 to 4).toList.map(j => gnAtom(Step(GmosNorthFilter.Y,      Time030x30).withOffset(5*i+j, 5*i+j)))
 
-    val json: List[Json] = (0 until 6).toList.flatMap: i =>
-      oneGroup(i * 8)
+    val json: List[Json] = (0 until 6).toList.flatMap(oneGroup)
 
     setup.flatMap: oid =>
       expect(
@@ -634,7 +629,8 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
     // With 2 exposures per offset, G (6), I (12) and Y (30) need 3, 6 and 15
     // offset positions.  The shortest filter sets the group count (3), so each
     // group holds 1 G stop, 2 I stops and 5 Y stops -- the same shape as the
-    // one-exposure-per-offset case, with every position doubled up.
+    // one-exposure-per-offset case, with every position doubled up.  Every
+    // filter starts at the first offset.
     val setup: IO[Observation.Id] =
       for
         p <- createProgram
@@ -643,12 +639,11 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
       yield o
 
     def oneGroup(i: Int): List[Json] =
-      stop(GmosNorthFilter.GPrime, Time120x06, 2, i)                                    ++
-      (1 to 2).toList.flatMap(j => stop(GmosNorthFilter.IPrime, Time060x12, 2, i + j))  ++
-      (3 to 7).toList.flatMap(j => stop(GmosNorthFilter.Y,      Time030x30, 2, i + j))
+      stop(GmosNorthFilter.GPrime, Time120x06, 2, i)                                       ++
+      (0 to 1).toList.flatMap(j => stop(GmosNorthFilter.IPrime, Time060x12, 2, 2*i + j))  ++
+      (0 to 4).toList.flatMap(j => stop(GmosNorthFilter.Y,      Time030x30, 2, 5*i + j))
 
-    val json: List[Json] = (0 until 3).toList.flatMap: i =>
-      oneGroup(i * 8)
+    val json: List[Json] = (0 until 3).toList.flatMap(oneGroup)
 
     setup.flatMap: oid =>
       expect(
@@ -671,17 +666,17 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
 
     val group0: List[Json] =
       stop(GmosNorthFilter.GPrime, Time120x06, 4, 0) ++
+      stop(GmosNorthFilter.IPrime, Time060x12, 4, 0) ++
       stop(GmosNorthFilter.IPrime, Time060x12, 4, 1) ++
-      stop(GmosNorthFilter.IPrime, Time060x12, 4, 2) ++
-      (3 to 6).toList.flatMap(j => stop(GmosNorthFilter.Y, Time030x30, 4, j))
+      (0 to 3).toList.flatMap(j => stop(GmosNorthFilter.Y, Time030x30, 4, j))
 
     val group1: List[Json] =
-      stop(GmosNorthFilter.GPrime, Time120x06, 2,  7) ++
-      stop(GmosNorthFilter.IPrime, Time060x12, 4,  8) ++
-      stop(GmosNorthFilter.Y,      Time030x30, 4,  9) ++
-      stop(GmosNorthFilter.Y,      Time030x30, 4, 10) ++
-      stop(GmosNorthFilter.Y,      Time030x30, 4, 11) ++
-      stop(GmosNorthFilter.Y,      Time030x30, 2, 12)
+      stop(GmosNorthFilter.GPrime, Time120x06, 2, 1) ++
+      stop(GmosNorthFilter.IPrime, Time060x12, 4, 2) ++
+      stop(GmosNorthFilter.Y,      Time030x30, 4, 4) ++
+      stop(GmosNorthFilter.Y,      Time030x30, 4, 5) ++
+      stop(GmosNorthFilter.Y,      Time030x30, 4, 6) ++
+      stop(GmosNorthFilter.Y,      Time030x30, 2, 7)
 
     setup.flatMap: oid =>
       expect(
@@ -692,7 +687,7 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
 
   test("interleaved, offsets, exposuresPerOffset far exceeding the exposure count"):
     // Every filter fits in a single stop, so there is one group with each
-    // filter's exposures at its own offset position.
+    // filter's exposures at the first offset position.
     val setup: IO[Observation.Id] =
       for
         p <- createProgram
@@ -702,8 +697,8 @@ class executionSciGmosNorthImaging extends ExecutionTestSupportForGmos:
 
     val json: List[Json] =
       stop(GmosNorthFilter.GPrime, Time120x06,  6, 0) ++
-      stop(GmosNorthFilter.IPrime, Time060x12, 12, 1) ++
-      stop(GmosNorthFilter.Y,      Time030x30, 30, 2)
+      stop(GmosNorthFilter.IPrime, Time060x12, 12, 0) ++
+      stop(GmosNorthFilter.Y,      Time030x30, 30, 0)
 
     setup.flatMap: oid =>
       expect(
