@@ -24,7 +24,7 @@ import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
 import lucuma.core.model.sequence.TelescopeConfig
-import lucuma.odb.sequence.imaging.pattern.PatternGenerator
+import lucuma.core.model.sequence.imaging.PatternGenerator
 import lucuma.odb.sequence.syntax.hash.*
 import lucuma.odb.sequence.util.HashBytes
 import monocle.Iso

@@ -4,7 +4,7 @@
 
 An imaging observation takes its exposures at a series of telescope positions: on the object, and sometimes on blank sky. Where those positions are, and in which order they are visited, is described by a **pattern**. The **expansion** turns a pattern, plus the exposures each filter needs, into the ordered list of stops of the science sequence.
 
-The code lives in `lucuma.odb.sequence.imaging.pattern` (module `sequence`). It depends only on lucuma-core and cats, so it can move to lucuma-core if a client needs to expand a pattern itself.
+The code lives in lucuma-core, package `lucuma.core.model.sequence.imaging`, so that clients can expand a pattern themselves.
 
 ## Vocabulary
 
