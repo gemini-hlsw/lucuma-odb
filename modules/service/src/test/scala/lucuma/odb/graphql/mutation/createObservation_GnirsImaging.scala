@@ -302,6 +302,80 @@ class createObservation_GnirsImaging extends OdbSuite:
           }
         """.asRight)
 
+  test("create GNIRS imaging with an explicit PAH acquisition filter"):
+    createWithAcquisition("{ explicitFilter: PAH }", "explicitFilter").flatMap: q =>
+      expect(pi, q,
+        json"""
+          {
+            "createObservation": {
+              "observation": {
+                "observingMode": {
+                  "gnirsImaging": {
+                    "acquisition": { "explicitFilter": "PAH" }
+                  }
+                }
+              }
+            }
+          }
+        """.asRight)
+
+  test("create GNIRS imaging with the H2 and PAH filters"):
+    createProgramAs(pi).flatMap: pid =>
+      createTargetAs(pi, pid).flatMap: tid =>
+        expect(pi, s"""
+          mutation {
+            createObservation(input: {
+              programId: ${pid.asJson}
+              SET: {
+                targetEnvironment: {
+                  asterism: [${tid.asJson}]
+                }
+                scienceRequirements: {
+                  exposureTimeMode: {
+                    signalToNoise: {
+                      value: 100.0
+                      at: { nanometers: 2120.0 }
+                    }
+                  }
+                }
+                observingMode: {
+                  gnirsImaging: {
+                    camera: LONG_RED
+                    filters: [ { filter: PAH }, { filter: H2 } ]
+                  }
+                }
+              }
+            }) {
+              observation {
+                observingMode {
+                  gnirsImaging {
+                    filters { filter }
+                    camera
+                    wellDepth
+                    acquisition { explicitFilter }
+                  }
+                }
+              }
+            }
+          }
+        """,
+        json"""
+          {
+            "createObservation": {
+              "observation": {
+                "observingMode": {
+                  "gnirsImaging": {
+                    "filters": [ { "filter": "H2" }, { "filter": "PAH" } ],
+                    "camera": "LONG_RED",
+                    "wellDepth": "DEEP",
+                    "acquisition": { "explicitFilter": null }
+                  }
+                }
+              }
+            }
+          }
+        """.asRight)
+
   test("create GNIRS imaging with an explicit acquisition exposure time mode and coadds"):
     createWithAcquisition(
       """{

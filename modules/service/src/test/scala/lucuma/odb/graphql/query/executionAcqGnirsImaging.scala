@@ -282,16 +282,14 @@ class executionAcqGnirsImaging extends ExecutionTestSupportForGnirs:
     imagingObs("LONG_RED", "PAH").flatMap: oid =>
       expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
 
-  test("PAH science on the short camera has no acquisition"):
-    // The keyhole table rejects PAH on the short camera, and the automatic acquisition
-    // filter is the first science filter.  Pending science: whether this case should
-    // instead fall back to another filter (see sc-11430).
+  test("PAH science on the short camera acquires in PAH, at the 0.2s minimum exposure"):
+    // The short camera images the PAH keyhole at the minimum exposure, which takes the
+    // Very Bright read mode.  Field image: (10,0), PAH, 0.2s, 1 coadd. On-target: (0,0),
+    // PAH, 2s (ITC), 3 coadds.
+    val field                     = acqStep(200.msTimeSpan, 1, GnirsFilter.PAH, "SHORT_RED", 10, 0, StepGuideState.Disabled, GnirsReadMode.VeryBright)
+    val (onTargetBreak, onTarget) = onTargetSteps(2.secTimeSpan, 3, GnirsFilter.PAH, "SHORT_RED", GnirsReadMode.Faint)
     imagingObs("SHORT_RED", "PAH").flatMap: oid =>
-      expect(
-        pi,
-        gnirsAcqImagingQuery(oid),
-        List(s"Could not generate a sequence for $oid: PAH acquisition filter cannot be used with short camera").asLeft
-      )
+      expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
 
   test("Acquisition coadds come from the acquisition config in time-and-count mode"):
     // In time-and-count mode the ITC echoes the requested exposure and the explicit
