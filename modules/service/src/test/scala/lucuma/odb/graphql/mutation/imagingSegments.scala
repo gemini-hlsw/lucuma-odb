@@ -239,6 +239,31 @@ class imagingSegments extends OdbSuite:
           assertNotEquals(a, 7L)
         case other         => fail(s"unexpected seeds: $other")
 
+  test("a listed position has the purpose of the segment that takes it"):
+    for
+      oid <- create("""{ grouped: { pattern: {
+               generators: [
+                 { },
+                 { enumerated: { values: [ { offset: { p: { arcseconds: 30 }, q: { arcseconds: 0 } }, guiding: ENABLED } ] } }
+               ]
+               segments: [ { generator: 0, purpose: OBJECT, count: 1 }, { generator: 1, purpose: OBJECT, count: 1 } ]
+             } } }""")
+      js  <- query(pi, s"""
+               query {
+                 observation(observationId: "$oid") {
+                   observingMode { gmosSouthImaging { variant { grouped { pattern { generators {
+                     enumerated { values { purpose } }
+                   } } } } } }
+                 }
+               }
+             """)
+    yield
+      val generators = js.hcursor.downFields("observation", "observingMode", "gmosSouthImaging", "variant", "grouped", "pattern", "generators").require[List[Json]]
+      assertEquals(
+        generators.flatMap(_.hcursor.downFields("enumerated", "values").as[List[Json]].toOption.orEmpty).map(_.hcursor.downField("purpose").require[String]),
+        List("OBJECT")
+      )
+
   private def rejected(name: String, segments: String, message: String, at: String = ""): Unit =
     test(s"invalid: $name"):
       for

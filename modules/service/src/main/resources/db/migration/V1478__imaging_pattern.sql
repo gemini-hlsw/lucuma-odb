@@ -24,9 +24,17 @@ BEGIN
   DELETE FROM t_imaging_segment  WHERE c_observation_id = oid;
   DELETE FROM t_offset_generator WHERE c_observation_id = oid AND c_generator_index = 2;
 
+  -- Pre-imaging has no pattern.
   IF variant IS NULL OR variant = 'pre_imaging' THEN
+    DELETE FROM t_offset_generator WHERE c_observation_id = oid;
     RETURN;
   END IF;
+
+  -- A generator that was never stored has no offsets.  Without its row the
+  -- join below would drop its segments.
+  INSERT INTO t_offset_generator (c_observation_id, c_generator_index, c_type)
+  SELECT oid, i, 'none' FROM generate_series(0, 1) AS i
+  ON CONFLICT DO NOTHING;
 
   IF sky_count > 0 THEN
     INSERT INTO t_offset_generator (
@@ -194,11 +202,19 @@ CREATE VIEW v_offset_generator AS
   CASE WHEN o.c_type = 'fixed_grid' THEN o.c_generator_index END AS c_fixed_grid_generator_index
   FROM t_offset_generator o;
 
--- The purpose of a listed position is that of the segment that takes it.  The
--- role says only whether the list is the first one.  The key joins a list to
--- its generator on one column.
+-- The purpose of a listed position is that of the first segment that takes
+-- it.  A list no segment uses, as in Scorpio imaging, is the object list when
+-- it is the first one.  The key joins a list to its generator on one column.
 CREATE VIEW v_enumerated_offset AS
   SELECT t.*,
          t.c_observation_id || ':' || t.c_generator_index AS c_generator_key,
-         CASE WHEN t.c_generator_index = 0 THEN 'object' ELSE 'sky' END::e_offset_purpose AS c_role
+         COALESCE(
+           (SELECT s.c_purpose
+              FROM t_imaging_segment s
+             WHERE s.c_observation_id  = t.c_observation_id
+               AND s.c_generator_index = t.c_generator_index
+             ORDER BY s.c_segment_index
+             LIMIT 1),
+           CASE WHEN t.c_generator_index = 0 THEN 'object' ELSE 'sky' END::e_offset_purpose
+         ) AS c_role
     FROM t_enumerated_offset t;

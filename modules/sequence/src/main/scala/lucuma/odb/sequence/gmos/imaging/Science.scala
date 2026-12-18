@@ -25,6 +25,7 @@ import lucuma.core.enums.GmosXBinning
 import lucuma.core.enums.GmosYBinning
 import lucuma.core.enums.ObserveClass
 import lucuma.core.math.Wavelength
+import lucuma.core.model.Observation
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.DynamicConfig.GmosNorth
 import lucuma.core.model.sequence.gmos.DynamicConfig.GmosSouth
@@ -39,6 +40,7 @@ import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.data.ProtoAtom
 import lucuma.odb.sequence.data.ProtoStep
 import lucuma.odb.sequence.imaging.ImagingSequence
+import lucuma.odb.sequence.util.definitionError
 
 import java.util.UUID
 
@@ -87,36 +89,43 @@ object Science:
   object ScienceGenerator:
 
     def instantiate[F[_]: Sync, S, D, G, L, U](
-      state:     ProtoSequences[D, G, L, U],
-      estimator: StepTimeEstimateCalculator[S, D],
-      static:    S,
-      namespace: UUID,
-      config:    Config[L],
-      time:      Either[OdbError, NonEmptyMap[L, Zipper[Result]]]
+      observationId: Observation.Id,
+      state:         ProtoSequences[D, G, L, U],
+      estimator:     StepTimeEstimateCalculator[S, D],
+      static:        S,
+      namespace:     UUID,
+      config:        Config[L],
+      time:          Either[OdbError, NonEmptyMap[L, Zipper[Result]]]
     )(using Order[L]): F[Either[OdbError, SequenceGenerator[D]]] =
 
-      time.traverse: nem =>
-        val filters = nem.keys.toNonEmptyList.sorted.map(f => f -> nem(f).get.focus._2.frameCount)
-        val atoms   = ImagingSequence.exposures(config.variant, filters)
-        ImagingSequence.makeGenerator(estimator, static, namespace, state.protoAtoms(config, nem, atoms)).pure[F]
+      time
+        .flatMap: nem =>
+          val filters = nem.keys.toNonEmptyList.sorted.map(f => f -> nem(f).get.focus._2.frameCount)
+          ImagingSequence.exposures(config.variant, filters).bimap(
+            definitionError(observationId, _),
+            atoms => ImagingSequence.makeGenerator(estimator, static, namespace, state.protoAtoms(config, nem, atoms))
+          )
+        .pure[F]
 
 
   def gmosNorth[F[_]: Sync](
-    estimator: StepTimeEstimateCalculator[StaticConfig.GmosNorth, GmosNorth],
-    static:    StaticConfig.GmosNorth,
-    namespace: UUID,
-    config:    Config.GmosNorth,
-    time:      Either[OdbError, GmosNorthImaging]
+    observationId: Observation.Id,
+    estimator:     StepTimeEstimateCalculator[StaticConfig.GmosNorth, GmosNorth],
+    static:        StaticConfig.GmosNorth,
+    namespace:     UUID,
+    config:        Config.GmosNorth,
+    time:          Either[OdbError, GmosNorthImaging]
   ): F[Either[OdbError, SequenceGenerator[GmosNorth]]] =
     given Order[GmosNorthFilter] = ImagingSequence.wavelengthOrder(config.variant)(_.wavelength)
-    ScienceGenerator.instantiate(ProtoSequences.North, estimator, static, namespace, config, time.map(_.science))
+    ScienceGenerator.instantiate(observationId, ProtoSequences.North, estimator, static, namespace, config, time.map(_.science))
 
   def gmosSouth[F[_]: Sync](
-    estimator: StepTimeEstimateCalculator[StaticConfig.GmosSouth, GmosSouth],
-    static:    StaticConfig.GmosSouth,
-    namespace: UUID,
-    config:    Config.GmosSouth,
-    time:      Either[OdbError, GmosSouthImaging]
+    observationId: Observation.Id,
+    estimator:     StepTimeEstimateCalculator[StaticConfig.GmosSouth, GmosSouth],
+    static:        StaticConfig.GmosSouth,
+    namespace:     UUID,
+    config:        Config.GmosSouth,
+    time:          Either[OdbError, GmosSouthImaging]
   ): F[Either[OdbError, SequenceGenerator[GmosSouth]]] =
     given Order[GmosSouthFilter] = ImagingSequence.wavelengthOrder(config.variant)(_.wavelength)
-    ScienceGenerator.instantiate(ProtoSequences.South, estimator, static, namespace, config, time.map(_.science))
+    ScienceGenerator.instantiate(observationId, ProtoSequences.South, estimator, static, namespace, config, time.map(_.science))

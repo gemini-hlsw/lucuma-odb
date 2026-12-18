@@ -5109,6 +5109,7 @@ type EnumeratedTelescopeConfigGenerator {
   # Explicit offset (and guiding values).  If the list is empty then this
   # is essentially the same as `NONE`.  If the ITC prescribes _n_ steps for
   # an observation, but only _m_ < _n_ are provided, the sequence repeats.
+  # The `purpose` of a value is that of the first segment that takes it.
   values: [TelescopeConfig!]!
 }
 

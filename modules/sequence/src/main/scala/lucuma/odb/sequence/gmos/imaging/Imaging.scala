@@ -10,6 +10,7 @@ import cats.effect.Sync
 import fs2.Pure
 import lucuma.core.enums.ImagingVariantType.PreImaging
 import lucuma.core.enums.MosPreImaging
+import lucuma.core.model.Observation
 import lucuma.core.model.sequence.gmos.DynamicConfig
 import lucuma.core.model.sequence.gmos.StaticConfig
 import lucuma.odb.data.ItcScience.GmosNorthImaging
@@ -30,10 +31,11 @@ object Imaging:
       .value
 
   def gmosNorth[F[_]: Sync](
-    estimator:  StepTimeEstimateCalculator[StaticConfig.GmosNorth, DynamicConfig.GmosNorth],
-    namespace:  UUID,
-    config:     Config.GmosNorth,
-    scienceItc: Either[OdbError, GmosNorthImaging]
+    observationId: Observation.Id,
+    estimator:     StepTimeEstimateCalculator[StaticConfig.GmosNorth, DynamicConfig.GmosNorth],
+    namespace:     UUID,
+    config:        Config.GmosNorth,
+    scienceItc:    Either[OdbError, GmosNorthImaging]
   ): F[Either[OdbError, StreamingExecutionConfig[Pure, StaticConfig.GmosNorth, DynamicConfig.GmosNorth]]] =
     val static = config.variant.variantType match
       case PreImaging => InitialConfigs.GmosNorthStatic.copy(mosPreImaging = MosPreImaging.IsMosPreImaging)
@@ -41,14 +43,15 @@ object Imaging:
 
     instantiate(
       static,
-      Science.gmosNorth(estimator, static, namespace, config, scienceItc)
+      Science.gmosNorth(observationId, estimator, static, namespace, config, scienceItc)
     )
 
   def gmosSouth[F[_]: Sync](
-    estimator:  StepTimeEstimateCalculator[StaticConfig.GmosSouth, DynamicConfig.GmosSouth],
-    namespace:  UUID,
-    config:     Config.GmosSouth,
-    scienceItc: Either[OdbError, GmosSouthImaging]
+    observationId: Observation.Id,
+    estimator:     StepTimeEstimateCalculator[StaticConfig.GmosSouth, DynamicConfig.GmosSouth],
+    namespace:     UUID,
+    config:        Config.GmosSouth,
+    scienceItc:    Either[OdbError, GmosSouthImaging]
   ): F[Either[OdbError, StreamingExecutionConfig[Pure, StaticConfig.GmosSouth, DynamicConfig.GmosSouth]]] =
     val static = config.variant.variantType match
       case PreImaging => InitialConfigs.GmosSouthStatic.copy(mosPreImaging = MosPreImaging.IsMosPreImaging)
@@ -56,5 +59,5 @@ object Imaging:
 
     instantiate(
       static,
-      Science.gmosSouth(estimator, static, namespace, config, scienceItc)
+      Science.gmosSouth(observationId, estimator, static, namespace, config, scienceItc)
     )
