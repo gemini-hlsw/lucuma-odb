@@ -1494,4 +1494,31 @@ class observation_workflow
           )
         ).asRight
       )
+
+  test("explicit guide probe left invalid by turning nod & shuffle on is a configuration error"):
+    val setup: IO[Observation.Id] =
+      for
+        pid <- createProgramAs(pi)
+        tid <- createTargetWithProfileAs(pi, pid)
+        oid <- createGmosNorthLongSlitObservationAs(pi, pid, List(tid))
+        _   <- updateObservation(pi, oid, "targetEnvironment: { explicitGuideProbe: PWFS1 }", "observations { id }", json"""{ "updateObservations": { "observations": [ { "id": $oid } ] } }""".asRight)
+        _   <- updateObservation(pi, oid, "observingMode: { gmosNorthLongSlit: { nodAndShuffle: {} } }", "observations { id }", json"""{ "updateObservations": { "observations": [ { "id": $oid } ] } }""".asRight)
+        _   <- runObscalcUpdateAs(serviceUser, pid, oid)
+      yield oid
+
+    setup.flatMap: oid =>
+      expect(
+        pi,
+        workflowQuery(oid),
+        expected = workflowQueryResult(
+          CalculatedValue(
+            CalculationState.Ready,
+            ObservationWorkflow(
+              ObservationWorkflowState.Undefined,
+              List(ObservationWorkflowState.Inactive),
+              List(ObservationValidation.configuration(GuideProbeRules.notAllowedMessage(ObservingModeType.GmosNorthLongSlit, GuideProbe.PWFS1, nodAndShuffle = true)))
+            )
+          )
+        ).asRight
+      )
 }

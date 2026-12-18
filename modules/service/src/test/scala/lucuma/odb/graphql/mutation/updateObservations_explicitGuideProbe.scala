@@ -220,6 +220,47 @@ class updateObservations_explicitGuideProbe extends query.ExecutionTestSupportFo
              )
     yield ()
 
+  val NodAndShuffleOn: String =
+    "observingMode: { gmosNorthLongSlit: { nodAndShuffle: {} } }"
+
+  test("nod & shuffle keeps the OIWFS default for a sidereal target"):
+    for
+      pid <- createProgramAs(pi)
+      tid <- createTargetAs(pi, pid)
+      oid <- createObservationAs(pi, pid, ObservingModeType.GmosNorthLongSlit.some, tid)
+      _   <- updateObservation(pi, oid, NodAndShuffleOn, GuideProbeGraph, probes(GuideProbe.GmosOIWFS.some, GuideProbe.GmosOIWFS.some, none).asRight)
+    yield ()
+
+  test("nod & shuffle has no default guide probe for a nonsidereal target"):
+    for
+      pid <- createProgramAs(pi)
+      tid <- createNonsiderealTargetAs(pi, pid)
+      oid <- createObservationAs(pi, pid, ObservingModeType.GmosNorthLongSlit.some, tid)
+      _   <- updateObservation(pi, oid, NodAndShuffleOn, GuideProbeGraph, probes(none, none, none).asRight)
+    yield ()
+
+  test("reject a PWFS with nod & shuffle"):
+    for
+      pid <- createProgramAs(pi)
+      oid <- createObservationAs(pi, pid, ObservingModeType.GmosNorthLongSlit.some)
+      _   <- updateObservation(pi, oid, NodAndShuffleOn, GuideProbeGraph, probes(none, none, none).asRight)
+      _   <- List[GuideProbe](GuideProbe.PWFS1, GuideProbe.PWFS2).traverse_ { probe =>
+               updateObservation(
+                 pi, oid, setProbe(probe.some), GuideProbeGraph,
+                 s"Observation $oid: ${GuideProbeRules.notAllowedMessage(ObservingModeType.GmosNorthLongSlit, probe, nodAndShuffle = true)}".asLeft
+               )
+             }
+    yield ()
+
+  test("nod & shuffle accepts the OIWFS and going unguided"):
+    for
+      pid <- createProgramAs(pi)
+      oid <- createObservationAs(pi, pid, ObservingModeType.GmosNorthLongSlit.some)
+      _   <- updateObservation(pi, oid, NodAndShuffleOn, GuideProbeGraph, probes(none, none, none).asRight)
+      _   <- updateObservation(pi, oid, setProbe(GuideProbe.GmosOIWFS.some), GuideProbeGraph, probes(GuideProbe.GmosOIWFS.some, none, GuideProbe.GmosOIWFS.some).asRight)
+      _   <- updateObservation(pi, oid, setProbe(GuideProbe.Unguided.some), GuideProbeGraph, probes(GuideProbe.Unguided.some, none, GuideProbe.Unguided.some).asRight)
+    yield ()
+
   // Same rule as blind offsets: PIs only before execution, staff while ongoing.
   def ongoingObservation: IO[Observation.Id] =
     for
