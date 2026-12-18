@@ -6,6 +6,7 @@ package arb
 
 
 import cats.data.NonEmptyList
+import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.FixedGridShape
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
@@ -41,7 +42,8 @@ trait ArbTelescopeConfigGeneratorInput:
         z <- arbitrary[Angle]
         c <- arbitrary[Option[Offset]]
         s <- arbitrary[Option[Long]]
-      yield TelescopeConfigGeneratorInput.RandomInput(z, c, s)
+        n <- Gen.option(Gen.choose(1, 10).map(PosInt.unsafeFrom))
+      yield TelescopeConfigGeneratorInput.RandomInput(z, c, s, n)
 
   given Arbitrary[TelescopeConfigGeneratorInput.SpiralInput] =
     Arbitrary:

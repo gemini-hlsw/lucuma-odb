@@ -7,6 +7,7 @@ package input
 import cats.data.NonEmptyList
 import cats.syntax.option.*
 import cats.syntax.parallel.*
+import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import grackle.syntax.*
 import lucuma.core.enums.FixedGridShape
@@ -25,6 +26,7 @@ sealed trait TelescopeConfigGeneratorInput:
   def _cornerA:       Offset         = Offset.Zero
   def _cornerB:       Offset         = Offset.Zero
   def _seed:          Option[Long]   = None
+  def _count:         Option[PosInt] = None
   def _shape:         FixedGridShape = FixedGridShape.ThreeByThree
   def _stepP:         Angle          = Angle.Angle0
   def _stepQ:         Angle          = Angle.Angle0
@@ -62,7 +64,8 @@ object TelescopeConfigGeneratorInput:
   case class RandomInput(
     size:   Angle,
     center: Option[Offset],
-    seed:   Option[Long]
+    seed:   Option[Long],
+    count:  Option[PosInt]
   ) extends TelescopeConfigGeneratorInput:
     override def generatorType: TelescopeConfigGeneratorType =
       TelescopeConfigGeneratorType.Random
@@ -70,15 +73,16 @@ object TelescopeConfigGeneratorInput:
     override def _size: Angle        = size
     override def _center: Offset     = center.getOrElse(Offset.Zero)
     override def _seed: Option[Long] = seed
+    override def _count: Option[PosInt] = count
 
   private val RandomBinding: Matcher[TelescopeConfigGeneratorInput] =
     ObjectFieldsBinding.rmap:
       case List(
         AngleInput.Binding("size", rSize),
         OffsetInput.Binding.Option("center", rCenter),
-        LongBinding.Option("seed", rSeed)
-      ) => (rSize, rCenter, rSeed).parMapN: (size, center, seed) =>
-        RandomInput(size, center, seed)
+        LongBinding.Option("seed", rSeed),
+        PosIntBinding.Option("count", rCount)
+      ) => (rSize, rCenter, rSeed, rCount).parMapN(RandomInput.apply)
 
   case class SpiralInput(
     size:   Angle,
