@@ -46,6 +46,7 @@ import lucuma.odb.sequence.gmos.longslit.Config as LongSlitConfig
  */
 trait GmosIfuMapping[F[_]]
   extends GmosIfuView[F]
+     with GmosNodAndShuffleConfigTable[F]
      with SlitTelescopeConfigsMapping[F]
      with ExposureTimeModeMapping[F]
      with OptionalFieldMapping[F]
@@ -330,6 +331,8 @@ trait GmosIfuMapping[F[_]]
       common.telescopeConfigs,
       common.explicitTelescopeConfigs,
       common.defaultTelescopeConfigs,
+
+      SqlObject("nodAndShuffle", Join(GmosSouthIfuView.Common.ObservationId, GmosNodAndShuffleConfigTable.ObservationId)),
 
       // Read-only snapshot of what the mode was created with.
       SqlField("initialGrating", GmosSouthIfuView.InitialGrating),

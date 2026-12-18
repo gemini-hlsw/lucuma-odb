@@ -22,7 +22,9 @@ import lucuma.core.math.WavelengthDither
 import lucuma.core.model.GmosIfuAnalysis
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.GmosFpuMask
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.core.util.Enumerated
+import lucuma.odb.sequence.gmos.NodAndShuffleContext
 import lucuma.odb.sequence.gmos.longslit.Config as LongSlitConfig
 import lucuma.odb.sequence.gmos.spectroscopy
 import lucuma.odb.sequence.gmos.spectroscopy.Config.Common
@@ -49,7 +51,7 @@ sealed trait Config[G: Enumerated, L: Enumerated, U: Enumerated] extends spectro
 
   /**
    * The builtin FPU for the chosen IFU aperture: both pseudo-slits, or either one
-   * alone.  Never a nod & shuffle unit, which the mode does not offer.
+   * alone, in their plain or their nod & shuffle version.
    */
   def builtinFpu: U
 
@@ -95,6 +97,7 @@ sealed trait Config[G: Enumerated, L: Enumerated, U: Enumerated] extends spectro
       out.writeChars(tc.guiding.tag)
     out.write(HashBytes.purposeHashBytes(telescopeConfigs.toList))
     out.write(acquisition.hashBytes)
+    out.write(nodAndShuffleHashBytes)
 
     out.close()
     bao.toByteArray
@@ -147,8 +150,12 @@ object Config:
     explicitIfuAnalysis: Option[GmosIfuAnalysis],
     acquisition:         AcquisitionConfig.GmosSouth,
     common:              Common,
-    telescopeConfigs:    NonEmptyList[TelescopeConfig]
+    telescopeConfigs:    NonEmptyList[TelescopeConfig],
+    override val nodAndShuffle: Option[GmosNodAndShuffleConfig]
   ) extends Config[GmosSouthGrating, GmosSouthFilter, GmosSouthFpu]:
+
+    override def resolvedNodAndShuffle: Option[Either[String, GmosNodAndShuffleConfig.Resolved]] =
+      resolveNodAndShuffle(NodAndShuffleContext.GmosSouthIfu)
 
     override def coverage: WavelengthDelta =
       grating.simultaneousCoverage
@@ -176,7 +183,8 @@ object Config:
           a.explicitIfuAnalysis,
           a.acquisition,
           a.common,
-          a.telescopeConfigs
+          a.telescopeConfigs,
+          a.nodAndShuffle
         )
 
   val DefaultTelescopeConfigs: NonEmptyList[TelescopeConfig] =

@@ -725,7 +725,8 @@ object GeneratorParamsService {
               GmosFpu.South.builtin(gsi.builtinFpu),
               gsi.ccdMode.some,
               gsi.roi.some,
-              ifuAnalysis = gsi.ifuAnalysis.some
+              ifuAnalysis = gsi.ifuAnalysis.some,
+              nodAndShuffle = nodAndShuffleItcParameters(gsi, obsParams.calibrationRole)
             )
             spectroscopyGeneratorParams(
               obsMode = gsi,

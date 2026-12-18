@@ -136,11 +136,12 @@ object GmosIfuInput extends AcquisitionFilterCheck:
             Edit.North(grating, filter, fpu, acquisition, common).toCreate
 
     final case class South(
-      grating:     GmosSouthGrating,
-      filter:      Option[GmosSouthFilter],
-      fpu:         GmosSouthIfuFpu,
-      acquisition: Option[SouthAcquisition],
-      common:      Common
+      grating:       GmosSouthGrating,
+      filter:        Option[GmosSouthFilter],
+      fpu:           GmosSouthIfuFpu,
+      acquisition:   Option[SouthAcquisition],
+      common:        Common,
+      nodAndShuffle: Option[GmosNodAndShuffleConfigInput]
     ) extends Create[GmosSouthGrating, GmosSouthFilter, GmosSouthIfuFpu] derives Eq:
       def observingModeType: ObservingModeType =
         ObservingModeType.GmosSouthIfu
@@ -152,8 +153,8 @@ object GmosIfuInput extends AcquisitionFilterCheck:
 
       val Binding: Matcher[South] =
         SouthData.rmap:
-          case (grating, filter, fpu, acquisition, common) =>
-            Edit.South(grating, filter, fpu, acquisition, common).toCreate
+          case (grating, filter, fpu, acquisition, common, nodAndShuffle) =>
+            Edit.South(grating, filter, fpu, acquisition, common, nodAndShuffle).toCreate
 
   object Edit:
 
@@ -245,11 +246,12 @@ object GmosIfuInput extends AcquisitionFilterCheck:
             Result(North(grating, filter, fpu, acquisition, common))
 
     final case class South(
-      grating:     Option[GmosSouthGrating],
-      filter:      Nullable[GmosSouthFilter],
-      fpu:         Option[GmosSouthIfuFpu],
-      acquisition: Option[SouthAcquisition],
-      common:      Edit.Common
+      grating:       Option[GmosSouthGrating],
+      filter:        Nullable[GmosSouthFilter],
+      fpu:           Option[GmosSouthIfuFpu],
+      acquisition:   Option[SouthAcquisition],
+      common:        Edit.Common,
+      nodAndShuffle: Nullable[GmosNodAndShuffleConfigInput]
     ) derives Eq:
 
       def updatesAcquisition: Boolean =
@@ -272,17 +274,17 @@ object GmosIfuInput extends AcquisitionFilterCheck:
           required(Site.GS, fpu, "fpu"),
           common.toCreate(Site.GS)
         ).parMapN:
-          Create.South(_, filter.toOption, _, acquisition, _)
+          Create.South(_, filter.toOption, _, acquisition, _, nodAndShuffle.toOption)
 
     object South:
 
       private val AllUndefined: South =
-        South(None, Nullable.Absent, None, None, Common.AllUndefined)
+        South(None, Nullable.Absent, None, None, Common.AllUndefined, Nullable.Absent)
 
       val Binding: Matcher[South] =
         SouthData.rmap:
-          case (grating, filter, fpu, acquisition, common) =>
-            Result(South(grating, filter, fpu, acquisition, common))
+          case (grating, filter, fpu, acquisition, common, nodAndShuffle) =>
+            Result(South(grating, filter, fpu, acquisition, common, nodAndShuffle))
 
   private val NorthData: Matcher[(
     Option[GmosNorthGrating],
@@ -331,7 +333,8 @@ object GmosIfuInput extends AcquisitionFilterCheck:
     Nullable[GmosSouthFilter],
     Option[GmosSouthIfuFpu],
     Option[SouthAcquisition],
-    Edit.Common
+    Edit.Common,
+    Nullable[GmosNodAndShuffleConfigInput]
   )] =
     ObjectFieldsBinding.rmap:
       case List(
@@ -348,6 +351,7 @@ object GmosIfuInput extends AcquisitionFilterCheck:
         GmosRoiBinding.Nullable("explicitRoi", rExplicitRoi),
         WavelengthDitherInput.Binding.List.Nullable("explicitWavelengthDithers", rWavelengthDithers),
         TelescopeConfigInput.Binding.List.Nullable("explicitTelescopeConfigs", rTelescopeConfigs),
+        GmosNodAndShuffleConfigInput.Binding.Nullable("nodAndShuffle", rNodAndShuffle),
         SouthAcquisition.Binding.Option("acquisition", rAcquisition)
       ) => (
         rGrating,
@@ -365,5 +369,6 @@ object GmosIfuInput extends AcquisitionFilterCheck:
           rExplicitRoi,
           rWavelengthDithers,
           rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate))
-        ).parMapN(Edit.Common.apply)
+        ).parMapN(Edit.Common.apply),
+        rNodAndShuffle
       ).parTupled

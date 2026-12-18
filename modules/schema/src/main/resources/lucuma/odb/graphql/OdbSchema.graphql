@@ -3459,6 +3459,12 @@ input GmosSouthIfuInput {
   explicitTelescopeConfigs: [TelescopeConfigInput!]
 
   """
+  The nod & shuffle option.  It is turned off by assigning a null value, or
+  ignored by skipping it altogether.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfigInput
+
+  """
   Parameters that override acquisition defaults.
   """
   acquisition: GmosSouthIfuAcquisitionInput
@@ -15810,6 +15816,11 @@ type GmosSouthIfu {
   field for the wavelength that will be used in the observation.
   """
   initialCentralWavelength: Wavelength!
+
+  """
+  The nod & shuffle option, null when the mode does not nod and shuffle.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfig
 
   """
   Parameters that override acquisition defaults.

@@ -252,6 +252,17 @@ class updateObservations_explicitGuideProbe extends query.ExecutionTestSupportFo
              }
     yield ()
 
+  test("reject a PWFS with nod & shuffle on the GMOS South IFU"):
+    for
+      pid <- createProgramAs(pi)
+      oid <- createObservationAs(pi, pid, ObservingModeType.GmosSouthIfu.some)
+      _   <- updateObservation(pi, oid, "observingMode: { gmosSouthIfu: { nodAndShuffle: {} } }", GuideProbeGraph, probes(none, none, none).asRight)
+      _   <- updateObservation(
+               pi, oid, setProbe(GuideProbe.PWFS2.some), GuideProbeGraph,
+               s"Observation $oid: ${GuideProbeRules.notAllowedMessage(ObservingModeType.GmosSouthIfu, GuideProbe.PWFS2, nodAndShuffle = true)}".asLeft
+             )
+    yield ()
+
   test("nod & shuffle accepts the OIWFS and going unguided"):
     for
       pid <- createProgramAs(pi)

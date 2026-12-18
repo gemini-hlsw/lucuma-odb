@@ -501,7 +501,7 @@ object PerProgramPerConfigCalibrationsService:
           case ObservingModeType.GmosNorthIfu      =>
             NoModeEdit.copy(gmosNorthIfu = GmosIfuInput.Edit.North(none, Nullable.Absent, none, none, ifuCommon).some).some
           case ObservingModeType.GmosSouthIfu      =>
-            NoModeEdit.copy(gmosSouthIfu = GmosIfuInput.Edit.South(none, Nullable.Absent, none, none, ifuCommon).some).some
+            NoModeEdit.copy(gmosSouthIfu = GmosIfuInput.Edit.South(none, Nullable.Absent, none, none, ifuCommon, Nullable.Absent).some).some
           case _                                   =>
             none
 
