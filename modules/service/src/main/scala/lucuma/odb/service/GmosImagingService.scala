@@ -7,12 +7,10 @@ import cats.data.NonEmptyList
 import cats.effect.Concurrent
 import cats.parse.*
 import cats.syntax.all.*
-import eu.timepit.refined.types.numeric.NonNegInt
 import grackle.Result
 import grackle.ResultT
 import grackle.syntax.*
 import lucuma.core.enums.ImagingVariantType
-import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.Site
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Offset
@@ -20,20 +18,17 @@ import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.odb.data.ExposureTimeModeId
 import lucuma.odb.data.ExposureTimeModeRole
-import lucuma.odb.data.Nullable
 import lucuma.odb.data.ObservingModeRowVersion
 import lucuma.odb.graphql.input.GmosImagingFilterInput
 import lucuma.odb.graphql.input.GmosImagingInput
 import lucuma.odb.graphql.input.ImagingVariantInput
-import lucuma.odb.graphql.input.TelescopeConfigGeneratorInput
-import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.gmos.imaging.Config
 import lucuma.odb.sequence.gmos.imaging.Filter
 import lucuma.odb.sequence.imaging.Variant
 import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.GmosCodecs.*
-import monocle.Optional
 import skunk.*
+import skunk.codec.boolean.bool
 import skunk.data.Arr
 import skunk.data.Type
 import skunk.implicits.*
@@ -147,12 +142,9 @@ object GmosImagingService:
 
             for
               c <- precursorMap
-              o <- services.telescopeConfigGeneratorService.select(oids, OffsetPurpose.Object)
-              s <- services.telescopeConfigGeneratorService.select(oids, OffsetPurpose.Sky)
+              p <- services.telescopeConfigGeneratorService.selectPatterns(oids)
             yield c.view.map { case (oid, (fs, variantFields, common)) =>
-              val og = o.getOrElse(oid, TelescopeConfigGenerator.NoGenerator)
-              val sg = s.getOrElse(oid, TelescopeConfigGenerator.NoGenerator)
-              oid -> (fs, variantFields.toVariant(og, sg), common)
+              oid -> (fs, variantFields.toVariant(p.get(oid)), common)
             }.toMap
 
       override def insertNorth(
@@ -178,14 +170,6 @@ object GmosImagingService:
       )(using Transaction[F]): F[Result[Unit]] =
         val modeName = s"GMOS ${siteName(site).capitalize} Imaging"
 
-        def offsetInput(
-          in: Optional[ImagingVariantInput, Nullable[TelescopeConfigGeneratorInput]]
-        ): TelescopeConfigGeneratorInput =
-          in.getOption(input.variant).flatMap(_.toOption).getOrElse(TelescopeConfigGeneratorInput.NoGeneratorInput)
-
-        val offsets    = offsetInput(ImagingVariantInput.offsets)
-        val skyOffsets = offsetInput(ImagingVariantInput.skyOffsets)
-
         NonEmptyList
           .fromList(which)
           .fold(ResultT.unit[F]): oids =>
@@ -204,12 +188,7 @@ object GmosImagingService:
               cur <- ResultT.liftF(services.exposureTimeModeService.insertResolvedScienceOnly(stripAcquisition(r)))
               _   <- ResultT.liftF(insertFilters(cur, site, filterCodec, ObservingModeRowVersion.Current))
 
-              // Insert the offset generators
-              _  <- ResultT.liftF:
-                      services.telescopeConfigGeneratorService.insert(oids, offsets, OffsetPurpose.Object)
-
-              _  <- ResultT.liftF:
-                      services.telescopeConfigGeneratorService.insert(oids, skyOffsets, OffsetPurpose.Sky)
+              _   <- ResultT.liftF(services.telescopeConfigGeneratorService.createPattern(oids, input.variant))
 
             yield ()
           .value
@@ -302,34 +281,8 @@ object GmosImagingService:
                 _   <- ResultT.liftF(insertFilters(cur, site, filterCodec, ObservingModeRowVersion.Current))
               yield ()
 
-          def updateOffsetForRole(
-            input:   Nullable[TelescopeConfigGeneratorInput],
-            variant: ImagingVariantType,
-            role:    OffsetPurpose
-          ): F[Unit] =
-            input.toOptionOption.fold(
-              // the offset generator field was Absent, which means we should
-              // default it to no generator when switching variants.
-              services
-                .telescopeConfigGeneratorService
-                .resetWhenVariantNotMatching(
-                  oids,
-                  GmosImagingService.modeTableName(site),
-                  variant,
-                  role
-                )
-            ): in =>
-              services.telescopeConfigGeneratorService.replace(oids, in, role)
-
           val offsetUpdates =
-            edit.variant.fold(().pure[F]): v =>
-              val (o, s) = v match
-                case ImagingVariantInput.Grouped(_, offsets, _, skyOffsets, _)  => (offsets, skyOffsets)
-                case ImagingVariantInput.Interleaved(offsets, _, skyOffsets, _) => (offsets, skyOffsets)
-                case _                                                           => (Nullable.Null, Nullable.Null)
-
-              updateOffsetForRole(o, v.variantType, OffsetPurpose.Object) *>
-              updateOffsetForRole(s, v.variantType, OffsetPurpose.Sky)
+            edit.variant.traverse_(services.telescopeConfigGeneratorService.updatePattern(oids, _))
 
           (for
             _ <- ResultT.liftF(offsetUpdates)
@@ -409,7 +362,7 @@ object GmosImagingService:
     val variant_fields: Decoder[Variant.Fields] =
       (imaging_variant *:
        wavelength_order     *:
-       int4_nonneg          *:
+       bool                 *:
        int4_pos             *:
        offset               *:
        offset               *:
@@ -486,7 +439,7 @@ object GmosImagingService:
             ${gmos_roi.opt},
             $imaging_variant,
             $wavelength_order,
-            $int4_nonneg,
+            $bool,
             $int4_pos,
             $offset,
             $offset,
@@ -500,7 +453,7 @@ object GmosImagingService:
             input.common.explicitRoi,
             input.variant.variantType,
             ImagingVariantInput.order.getOption(input.variant).flatten.getOrElse(Variant.Grouped.Default.order),
-            ImagingVariantInput.skyCount.getOption(input.variant).flatten.getOrElse(NonNegInt.MinValue),
+            ImagingVariantInput.roundUp.getOption(input.variant).flatten.getOrElse(false),
             ImagingVariantInput.exposuresPerOffset.getOption(input.variant).flatten.getOrElse(Variant.Grouped.Default.exposuresPerOffset),
             ImagingVariantInput.preImaging.getOption(input.variant).flatMap(_.offset1).getOrElse(Offset.Zero),
             ImagingVariantInput.preImaging.getOption(input.variant).flatMap(_.offset2).getOrElse(Offset.Zero),

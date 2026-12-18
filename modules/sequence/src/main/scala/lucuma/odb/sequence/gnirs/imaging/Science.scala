@@ -179,13 +179,15 @@ object Science:
               itcReadMode(zipper.focus._2).bimap(sequenceError(observationId, _), rm => filter -> readMode(config, filter, rm))
             .map(readModes => (nem, readModes.toNem))
 
-      resolved.traverse: (nem, readModes) =>
-        val filters = nem.keys.toNonEmptyList.sorted.map(f => f -> nem(f).get.focus._2.frameCount)
-        val atoms   = ImagingSequence.exposures(config.variant, filters)
-        expandFlats(expander, static, config, nem, readModes).map: (missing, flats) =>
-          ImagingSequence
-            .makeGenerator(estimator, static, namespace, ProtoSequences.protoAtoms(config, nem, readModes, flats, atoms))
-            .reporting(missing)
+      resolved
+        .flatMap: (nem, readModes) =>
+          val filters = nem.keys.toNonEmptyList.sorted.map(f => f -> nem(f).get.focus._2.frameCount)
+          ImagingSequence.exposures(config.variant, filters).bimap(sequenceError(observationId, _), (nem, readModes, _))
+        .traverse: (nem, readModes, atoms) =>
+          expandFlats(expander, static, config, nem, readModes).map: (missing, flats) =>
+            ImagingSequence
+              .makeGenerator(estimator, static, namespace, ProtoSequences.protoAtoms(config, nem, readModes, flats, atoms))
+              .reporting(missing)
 
 
   def gnirs[F[_]: Sync](

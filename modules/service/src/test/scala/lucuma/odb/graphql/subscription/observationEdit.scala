@@ -1011,6 +1011,102 @@ class observationEdit extends OdbSuite with SubscriptionUtils {
       )
     } yield ()
 
+  val imagingSegmentSubscription: String =
+    s"""
+      subscription {
+        observationEdit {
+          editType
+          value {
+            observingMode {
+              gmosNorthImaging {
+                variant {
+                  interleaved {
+                    pattern {
+                      segments { count }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    """
+
+  def imagingSkyCountObservationEdit(count: Int): Json =
+    json"""
+      {
+        "observationEdit": {
+          "editType": "UPDATED",
+          "value": {
+            "observingMode": {
+              "gmosNorthImaging": {
+                "variant": {
+                  "interleaved": {
+                    "pattern": {
+                      "segments": [
+                        { "count": $count },
+                        { "count": null }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    """
+
+  def updateImagingSkyCount(user: User, oid: Observation.Id, count: Int): IO[Unit] =
+    query(
+      user = user,
+      query = s"""
+        mutation {
+          updateObservations(input: {
+            SET: {
+              observingMode: {
+                gmosNorthImaging: {
+                  variant: {
+                    interleaved: {
+                      pattern: {
+                        generators: [ {}, {} ],
+                        segments: [
+                          { generator: 1, purpose: SKY, count: $count },
+                          { generator: 0, purpose: OBJECT }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            WHERE: { id: { EQ: "$oid" } }
+          }) {
+            observations {
+              id
+            }
+          }
+        }
+      """
+    ).void
+
+  test("triggers for changing only an imaging segment count"):
+    import Group1.pi
+
+    for {
+      pid <- createProgram(pi, "foo")
+      tid <- createTargetAs(pi, pid, "Target")
+      oid <- createGmosNorthImagingObservationAs(pi, pid, tid)
+      _   <- updateImagingSkyCount(pi, oid, 1)
+      _   <- subscriptionExpect(
+        user      = pi,
+        query     = imagingSegmentSubscription,
+        mutations = Right(updateImagingSkyCount(pi, oid, 2)),
+        expected  = List(imagingSkyCountObservationEdit(2))
+      )
+    } yield ()
+
   test("triggers for hard delete sends valid notification payload"):
     import Group1.{ pi, service }
     def deleteCalibrationObservation(oid: Observation.Id) =

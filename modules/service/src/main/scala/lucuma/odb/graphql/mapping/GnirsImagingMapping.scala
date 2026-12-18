@@ -29,7 +29,7 @@ import lucuma.odb.json.offset.query.given
 trait GnirsImagingMapping[F[_]]
   extends GnirsImagingView[F]
      with ExposureTimeModeMapping[F]
-     with TelescopeConfigGeneratorView[F]
+     with TelescopeConfigGeneratorMapping[F]
      with OptionalFieldMapping[F]
      with Predicates[F] { this: SkunkMapping[F] =>
 
@@ -47,19 +47,17 @@ trait GnirsImagingMapping[F[_]]
     ObjectMapping(GnirsImagingType / "variant" / "grouped")(
       SqlField("observationId",      GnirsImagingView.Grouped.ObservationId, key = true, hidden = true),
       SqlField("order",              GnirsImagingView.Grouped.WavelengthOrder),
-      SqlField("skyCount",           GnirsImagingView.Sky.Count),
+      SqlField("roundUp",            GnirsImagingView.RoundUp),
       SqlField("exposuresPerOffset", GnirsImagingView.ExposuresPerOffset),
-      SqlObject("offsets",           Join(GnirsImagingView.ObservationId, TelescopeConfigGeneratorView.ObjectObservationId)),
-      SqlObject("skyOffsets",        Join(GnirsImagingView.ObservationId, TelescopeConfigGeneratorView.SkyObservationId)),
+      SqlObject("pattern")
     )
 
   lazy val GnirsInterleavedImagingMapping: ObjectMapping =
     ObjectMapping(GnirsImagingType / "variant" / "interleaved")(
       SqlField("observationId",      GnirsImagingView.Interleaved.ObservationId, key = true, hidden = true),
-      SqlField("skyCount",           GnirsImagingView.Sky.Count),
+      SqlField("roundUp",            GnirsImagingView.RoundUp),
       SqlField("exposuresPerOffset", GnirsImagingView.ExposuresPerOffset),
-      SqlObject("offsets",           Join(GnirsImagingView.ObservationId, TelescopeConfigGeneratorView.ObjectObservationId)),
-      SqlObject("skyOffsets",        Join(GnirsImagingView.ObservationId, TelescopeConfigGeneratorView.SkyObservationId)),
+      SqlObject("pattern")
     )
 
   lazy val GnirsPreImagingMapping: ObjectMapping =
@@ -173,6 +171,8 @@ trait GnirsImagingMapping[F[_]]
       GnirsPreImagingMapping,
       GnirsImagingVariantMapping,
       GnirsImagingAcquisitionMapping,
-      GnirsImagingMapping
+      GnirsImagingMapping,
+      imagingPatternMapping(GnirsImagingType / "variant" / "grouped" / "pattern", GnirsImagingView.Grouped.ObservationId, GnirsImagingView.ObservationId),
+      imagingPatternMapping(GnirsImagingType / "variant" / "interleaved" / "pattern", GnirsImagingView.Interleaved.ObservationId, GnirsImagingView.ObservationId)
     )
 }

@@ -126,14 +126,14 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                   flamingos2Imaging: {
                     variant: {
                       grouped: {
-                        offsets: {
+                        pattern: { generators: [ {
                           enumerated: {
                             values: [
                               { offset: { p: { microarcseconds:  10000000 }, q: { microarcseconds:         0 } } },
                               { offset: { p: { microarcseconds:         0 }, q: { microarcseconds: -10000000 } } }
                             ]
                           }
-                        }
+                        } ], segments: [ { generator: 0, purpose: OBJECT } ] }
                       }
                     }
                     filters: [
@@ -150,20 +150,19 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                       variantType
                       grouped {
                         order
-                        skyCount
-                        offsets {
-                          generatorType
-                          enumerated {
-                            values {
-                              offset {
-                                p { microarcseconds }
-                                q { microarcseconds }
+                        pattern {
+                          generators {
+                            generatorType
+                            enumerated {
+                              values {
+                                offset {
+                                  p { microarcseconds }
+                                  q { microarcseconds }
+                                }
                               }
                             }
                           }
-                        }
-                        skyOffsets {
-                          generatorType
+                          segments { generator purpose count guiding }
                         }
                       }
                     }
@@ -183,18 +182,19 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                       "variantType": "GROUPED",
                       "grouped": {
                         "order": "INCREASING",
-                        "skyCount": 0,
-                        "offsets": {
-                          "generatorType": "ENUMERATED",
-                          "enumerated": {
-                            "values": [
-                              { "offset": { "p": { "microarcseconds": 10000000 }, "q": { "microarcseconds": 0 } } },
-                              { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": -10000000 } } }
-                            ]
-                          }
-                        },
-                        "skyOffsets": {
-                          "generatorType": "NONE"
+                        "pattern": {
+                          "generators": [
+                            {
+                              "generatorType": "ENUMERATED",
+                              "enumerated": {
+                                "values": [
+                                  { "offset": { "p": { "microarcseconds": 10000000 }, "q": { "microarcseconds": 0 } } },
+                                  { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": -10000000 } } }
+                                ]
+                              }
+                            }
+                          ],
+                          "segments": [ { "generator": 0, "purpose": "OBJECT", "count": null, "guiding": null } ]
                         }
                       }
                     }
@@ -205,7 +205,7 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
           }
         """.asRight)
 
-  test("enumerated offsets take their purpose from their list"):
+  test("enumerated offsets take their purpose from their segment"):
     createProgramAs(pi).flatMap: pid =>
       createTargetAs(pi, pid).flatMap: tid =>
         expect(pi, s"""
@@ -228,17 +228,19 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                   flamingos2Imaging: {
                     variant: {
                       grouped: {
-                        offsets: {
+                        pattern: { generators: [ {
                           enumerated: {
                             values: [ { offset: { p: { microarcseconds: 10000000 }, q: { microarcseconds: 0 } } } ]
                           }
-                        }
-                        skyCount: 1
-                        skyOffsets: {
+                        }, {
                           enumerated: {
                             values: [ { offset: { p: { microarcseconds: 0 }, q: { microarcseconds: 300000000 } }, guiding: DISABLED } ]
                           }
-                        }
+                        }, {
+                          enumerated: {
+                            values: [ { offset: { p: { microarcseconds: 0 }, q: { microarcseconds: 300000000 } }, guiding: DISABLED } ]
+                          }
+                        } ], segments: [ { generator: 1, purpose: SKY, count: 1 }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 1 } ] }
                       }
                     }
                     filters: [
@@ -253,8 +255,10 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                   flamingos2Imaging {
                     variant {
                       grouped {
-                        offsets { enumerated { values { purpose } } }
-                        skyOffsets { enumerated { values { purpose } } }
+                        pattern {
+                          generators { enumerated { values { purpose } } }
+                          segments { generator purpose }
+                        }
                       }
                     }
                   }
@@ -271,8 +275,18 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                   "flamingos2Imaging": {
                     "variant": {
                       "grouped": {
-                        "offsets":    { "enumerated": { "values": [ { "purpose": "OBJECT" } ] } },
-                        "skyOffsets": { "enumerated": { "values": [ { "purpose": "SKY" } ] } }
+                        "pattern": {
+                          "generators": [
+                            { "enumerated": { "values": [ { "purpose": "OBJECT" } ] } },
+                            { "enumerated": { "values": [ { "purpose": "SKY" } ] } },
+                            { "enumerated": { "values": [ { "purpose": "SKY" } ] } }
+                          ],
+                          "segments": [
+                            { "generator": 1, "purpose": "SKY" },
+                            { "generator": 0, "purpose": "OBJECT" },
+                            { "generator": 2, "purpose": "SKY" }
+                          ]
+                        }
                       }
                     }
                   }
@@ -283,7 +297,7 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
         """.asRight)
 
   test("an enumerated offset may not carry an explicit purpose"):
-    // Its purpose is that of its list (object or sky offsets).
+    // Its purpose is that of the segment that takes it.
     createProgramAs(pi).flatMap: pid =>
       createTargetAs(pi, pid).flatMap: tid =>
         expectOdbError(
@@ -308,14 +322,14 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                     flamingos2Imaging: {
                       variant: {
                         grouped: {
-                          offsets: {
+                          pattern: { generators: [ {
                             enumerated: {
                               values: [
                                 { offset: { p: { microarcseconds: 10000000 }, q: { microarcseconds: 0 } } },
                                 { offset: { p: { microarcseconds: 0 }, q: { microarcseconds: 0 } }, explicitPurpose: SKY }
                               ]
                             }
-                          }
+                          } ], segments: [ { generator: 0, purpose: OBJECT } ] }
                         }
                       }
                       filters: [
@@ -370,15 +384,14 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                       variantType
                       grouped {
                         order
-                        skyCount
-                        offsets {
-                          generatorType
-                          spiral {
-                            size { arcseconds }
+                        pattern {
+                          generators {
+                            generatorType
+                            spiral {
+                              size { arcseconds }
+                            }
                           }
-                        }
-                        skyOffsets {
-                          generatorType
+                          segments { generator purpose count guiding }
                         }
                       }
                     }
@@ -398,15 +411,16 @@ class createObservation_Flamingos2Imaging extends OdbSuite:
                       "variantType": "GROUPED",
                       "grouped": {
                         "order": "INCREASING",
-                        "skyCount": 0,
-                        "offsets": {
-                          "generatorType": "SPIRAL",
-                          "spiral": {
-                            "size": { "arcseconds": 30 }
-                          }
-                        },
-                        "skyOffsets": {
-                          "generatorType": "NONE"
+                        "pattern": {
+                          "generators": [
+                            {
+                              "generatorType": "SPIRAL",
+                              "spiral": {
+                                "size": { "arcseconds": 30 }
+                              }
+                            }
+                          ],
+                          "segments": [ { "generator": 0, "purpose": "OBJECT", "count": null, "guiding": "ENABLED" } ]
                         }
                       }
                     }

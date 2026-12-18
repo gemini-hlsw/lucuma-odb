@@ -650,7 +650,7 @@ object GeneratorStreaming:
         (for
           cfg <- extractMode(ObservingMode.GmosNorthImagingName, context)(_.asGmosNorthImaging)
           itc  = requireImagingItc(ObservingMode.GmosNorthImagingName, context.oid, context.itcRes, ItcScience.gmosNorthImaging.getOption)
-          gen <- EitherT(Imaging.gmosNorth(calculator.gmosNorthStep, context.namespace, cfg, itc))
+          gen <- EitherT(Imaging.gmosNorth(context.oid, calculator.gmosNorthStep, context.namespace, cfg, itc))
           res <- collapseIfNecessary(context, gen)
         yield res).value
 
@@ -757,7 +757,7 @@ object GeneratorStreaming:
         (for
           cfg <- extractMode(ObservingMode.GmosSouthImagingName, context)(_.asGmosSouthImaging)
           itc  = requireImagingItc(ObservingMode.GmosSouthImagingName, context.oid, context.itcRes, ItcScience.gmosSouthImaging.getOption)
-          gen <- EitherT(Imaging.gmosSouth(calculator.gmosSouthStep, context.namespace, cfg, itc))
+          gen <- EitherT(Imaging.gmosSouth(context.oid, calculator.gmosSouthStep, context.namespace, cfg, itc))
           res <- collapseIfNecessary(context, gen)
         yield res).value
 

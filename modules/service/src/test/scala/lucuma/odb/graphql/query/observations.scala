@@ -533,7 +533,7 @@ class observations extends OdbSuite with ObservingModeSetupOperations {
                           gmosNorthImaging {
                             variant {
                               interleaved {
-                                skyCount
+                                roundUp
                               }
                             }
                             filters { filter }
@@ -562,7 +562,7 @@ class observations extends OdbSuite with ObservingModeSetupOperations {
                               "gmosNorthImaging": {
                                 "variant": {
                                   "interleaved": {
-                                    "skyCount": 1
+                                    "roundUp": true
                                   }
                                 },
                                 "filters": [
@@ -606,7 +606,7 @@ class observations extends OdbSuite with ObservingModeSetupOperations {
                           gmosSouthImaging {
                             variant {
                               interleaved {
-                                skyCount
+                                roundUp
                               }
                             }
                             filters { filter }
@@ -632,7 +632,7 @@ class observations extends OdbSuite with ObservingModeSetupOperations {
                               "gmosSouthImaging": {
                                 "variant": {
                                   "interleaved": {
-                                    "skyCount": 1
+                                    "roundUp": true
                                   }
                                 },
                                 "filters": [
@@ -700,7 +700,7 @@ class observations extends OdbSuite with ObservingModeSetupOperations {
                         gmosNorthImaging {
                           variant {
                             interleaved {
-                              skyCount
+                              roundUp
                             }
                           }
                           filters { filter }
@@ -713,7 +713,7 @@ class observations extends OdbSuite with ObservingModeSetupOperations {
                         gmosSouthImaging {
                           variant {
                             interleaved {
-                              skyCount
+                              roundUp
                             }
                           }
                           filters { filter }
@@ -741,7 +741,7 @@ class observations extends OdbSuite with ObservingModeSetupOperations {
                             "gmosNorthImaging": {
                               "variant": {
                                 "interleaved": {
-                                  "skyCount": 1
+                                  "roundUp": true
                                 }
                               },
                               "filters": [
@@ -769,7 +769,7 @@ class observations extends OdbSuite with ObservingModeSetupOperations {
                             "gmosSouthImaging": {
                               "variant": {
                                 "interleaved": {
-                                  "skyCount": 1
+                                  "roundUp": true
                                 }
                               },
                               "filters": [

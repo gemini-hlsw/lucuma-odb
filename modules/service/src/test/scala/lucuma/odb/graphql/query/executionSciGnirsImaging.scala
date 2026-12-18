@@ -157,7 +157,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
-          variant: { grouped: { skyCount: 0 } }
+          variant: { grouped: {} }
           filters: [ { filter: J }, { filter: ORDER4 } ]
         }
       """
@@ -188,7 +188,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
-          variant: { grouped: { skyCount: 0 } }
+          variant: { grouped: {} }
           filters: [
             {
               filter: J
@@ -231,7 +231,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
-          variant: { grouped: { skyCount: 0 } }
+          variant: { grouped: {} }
           filters: [
             {
               filter: J
@@ -272,7 +272,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
-          variant: { grouped: { skyCount: 0 } }
+          variant: { grouped: {} }
           filters: [
             {
               filter: J
@@ -313,7 +313,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
-          variant: { grouped: { order: DECREASING, skyCount: 0 } }
+          variant: { grouped: { order: DECREASING } }
           filters: [ { filter: J }, { filter: ORDER4 } ]
         }
       """
@@ -339,13 +339,27 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
   // observeClass SCIENCE (not NIGHT_CAL) even though guiding is disabled.
   private val skyOffsetsInput: String =
     s"""
-      skyOffsets: {
+      pattern: {
+        generators: [ {}, {
         enumerated: {
           values: [
             { offset: { p: { arcseconds: 10 }, q: { arcseconds: 10 } }, guiding: DISABLED },
             { offset: { p: { arcseconds: 20 }, q: { arcseconds: 20 } }, guiding: DISABLED }
           ]
         }
+      }, {
+        enumerated: {
+          values: [
+            { offset: { p: { arcseconds: 10 }, q: { arcseconds: 10 } }, guiding: DISABLED },
+            { offset: { p: { arcseconds: 20 }, q: { arcseconds: 20 } }, guiding: DISABLED }
+          ]
+        }
+      } ]
+        segments: [
+          { generator: 1, purpose: SKY, count: 2 },
+          { generator: 0, purpose: OBJECT },
+          { generator: 2, purpose: SKY, count: 2 }
+        ]
       }
     """
 
@@ -360,7 +374,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
-          variant: { grouped: { skyCount: 2, $skyOffsetsInput } }
+          variant: { grouped: { $skyOffsetsInput } }
           filters: [ { filter: J }, { filter: ORDER4 } ]
         }
       """
@@ -391,7 +405,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
-          variant: { interleaved: { skyCount: 2, $skyOffsetsInput } }
+          variant: { interleaved: { $skyOffsetsInput } }
           filters: [ { filter: J }, { filter: ORDER4 } ]
         }
       """
@@ -428,7 +442,8 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
   // Three guided object positions, at (1, 1), (2, 2) and (3, 3).
   private val objectOffsetsInput: String =
     s"""
-      offsets: {
+      pattern: {
+        generators: [ {
         enumerated: {
           values: [
             { offset: { p: { arcseconds: 1 }, q: { arcseconds: 1 } }, guiding: ENABLED },
@@ -436,6 +451,8 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
             { offset: { p: { arcseconds: 3 }, q: { arcseconds: 3 } }, guiding: ENABLED }
           ]
         }
+      } ]
+        segments: [ { generator: 0, purpose: OBJECT } ]
       }
     """
 
@@ -460,7 +477,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
     // Two exposures per position: J (2) fills position 1, Order4 (3) fills
     // position 1 and takes one more at position 2.
     exposuresPerOffsetTest(
-      s"grouped: { skyCount: 0, exposuresPerOffset: 2, $objectOffsetsInput }",
+      s"grouped: { exposuresPerOffset: 2, $objectOffsetsInput }",
       List(
         filterAtom(
           List(
@@ -484,7 +501,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
     // Stops: J [2], Order4 [2, 1].  A single group, each filter starting at the
     // first position.
     exposuresPerOffsetTest(
-      s"interleaved: { skyCount: 0, exposuresPerOffset: 2, $objectOffsetsInput }",
+      s"interleaved: { exposuresPerOffset: 2, $objectOffsetsInput }",
       List(
         sciAtom(GnirsFilter.J,      10.secondTimeSpan, 1, 1),
         sciAtom(GnirsFilter.J,      10.secondTimeSpan, 1, 1),
@@ -531,7 +548,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
-          variant: { grouped: { skyCount: 0 } }
+          variant: { grouped: {} }
           filters: [
             { filter: J },
             {
@@ -634,7 +651,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       s"""
         gnirsImaging: {
           camera: SHORT_BLUE
-          variant: { grouped: { skyCount: 0 } }
+          variant: { grouped: {} }
           filters: [ { filter: J }, { filter: ORDER4 } ]
         }
       """

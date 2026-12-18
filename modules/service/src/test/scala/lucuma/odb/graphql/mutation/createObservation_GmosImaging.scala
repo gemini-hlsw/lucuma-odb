@@ -57,12 +57,9 @@ class createObservation_GmosImaging extends OdbSuite:
                   gmosNorthImaging {
                     variant {
                       interleaved {
-                        offsets {
-                          generatorType
-                        }
-                        skyCount
-                        skyOffsets {
-                          generatorType
+                        pattern {
+                          generators { generatorType }
+                          segments { generator purpose count guiding }
                         }
                       }
                     }
@@ -84,12 +81,9 @@ class createObservation_GmosImaging extends OdbSuite:
                   "gmosNorthImaging": {
                     "variant": {
                       "interleaved": {
-                        "offsets": {
-                          "generatorType": "NONE"
-                        },
-                        "skyCount": 1,
-                        "skyOffsets": {
-                          "generatorType": "NONE"
+                        "pattern": {
+                          "generators": [ { "generatorType": "NONE" } ],
+                          "segments": [ { "generator": 0, "purpose": "OBJECT", "count": null, "guiding": "ENABLED" } ]
                         }
                       }
                     },
@@ -139,9 +133,7 @@ class createObservation_GmosImaging extends OdbSuite:
                 observingMode {
                   gmosNorthImaging {
                     variant {
-                      interleaved {
-                        skyCount
-                      }
+                      variantType
                     }
                     filters { filter }
                     bin
@@ -158,9 +150,7 @@ class createObservation_GmosImaging extends OdbSuite:
                 "observingMode": {
                   "gmosNorthImaging": {
                     "variant": {
-                      "interleaved": {
-                        "skyCount": 1
-                      }
+                      "variantType": "INTERLEAVED"
                     },
                     "filters": [
                       { "filter": "G_PRIME" },
@@ -186,9 +176,7 @@ class createObservation_GmosImaging extends OdbSuite:
                 observingMode {
                   gmosSouthImaging {
                     variant {
-                      interleaved {
-                        skyCount
-                      }
+                      variantType
                     }
                     filters {
                       filter
@@ -207,9 +195,7 @@ class createObservation_GmosImaging extends OdbSuite:
                 "observingMode": {
                   "gmosSouthImaging": {
                     "variant": {
-                      "interleaved": {
-                        "skyCount": 1
-                      }
+                      "variantType": "INTERLEAVED"
                     },
                     "filters": [
                       {
@@ -612,26 +598,31 @@ class createObservation_GmosImaging extends OdbSuite:
                   gmosSouthImaging: {
                     variant: {
                       $variantName: {
-                        offsets: {
-                          uniform: {
-                            cornerA: {
-                              p: { arcseconds: 10.0 }
-                              q: { arcseconds: 11.0 }
+                        pattern: {
+                          generators: [
+                            {
+                              uniform: {
+                                cornerA: {
+                                  p: { arcseconds: 10.0 }
+                                  q: { arcseconds: 11.0 }
+                                }
+                                cornerB: {
+                                  p: { arcseconds: 12.0 }
+                                  q: { arcseconds: 13.0 }
+                                }
+                              }
+                            },
+                            {
+                              random: {
+                                size: { arcseconds: 14.0 }
+                                center: {
+                                  p: { arcseconds: 15.0 }
+                                  q: { arcseconds: 16.0 }
+                                }
+                              }
                             }
-                            cornerB: {
-                              p: { arcseconds: 12.0 }
-                              q: { arcseconds: 13.0 }
-                            }
-                          }
-                        }
-                        skyOffsets: {
-                          random: {
-                            size: { arcseconds: 14.0 }
-                            center: {
-                              p: { arcseconds: 15.0 }
-                              q: { arcseconds: 16.0 }
-                            }
-                          }
+                          ]
+                          segments: [ { generator: 0, purpose: OBJECT } ]
                         }
                       }
                     }
@@ -648,42 +639,41 @@ class createObservation_GmosImaging extends OdbSuite:
                   gmosSouthImaging {
                     variant {
                       $variantName {
-                        offsets {
-                          generatorType
-                          enumerated {
-                            values {
-                              offset {
+                        pattern {
+                          generators {
+                            generatorType
+                            enumerated {
+                              values {
+                                offset {
+                                  p { arcseconds }
+                                  q { arcseconds }
+                                }
+                                guiding
+                              }
+                            }
+                            uniform {
+                              cornerA {
                                 p { arcseconds }
                                 q { arcseconds }
                               }
-                              guiding
+                              cornerB {
+                                p { arcseconds }
+                                q { arcseconds }
+                              }
                             }
-                          }
-                          uniform {
-                            cornerA {
-                              p { arcseconds }
-                              q { arcseconds }
+                            random {
+                              size { arcseconds }
+                              center {
+                                p { arcseconds }
+                                q { arcseconds }
+                              }
                             }
-                            cornerB {
-                              p { arcseconds }
-                              q { arcseconds }
-                            }
-                          }
-                        }
-                        skyOffsets {
-                          generatorType
-                          random {
-                            size { arcseconds }
-                            center {
-                              p { arcseconds }
-                              q { arcseconds }
-                            }
-                          }
-                          spiral {
-                            size { arcseconds }
-                            center {
-                              p { arcseconds }
-                              q { arcseconds }
+                            spiral {
+                              size { arcseconds }
+                              center {
+                                p { arcseconds }
+                                q { arcseconds }
+                              }
                             }
                           }
                         }
@@ -702,30 +692,38 @@ class createObservation_GmosImaging extends OdbSuite:
                   "gmosSouthImaging": {
                     "variant": {
                       $variantName: {
-                        "offsets": {
-                          "generatorType": "UNIFORM",
-                          "enumerated": null,
-                          "uniform": {
-                            "cornerA": {
-                              "p": { "arcseconds": 10 },
-                              "q": { "arcseconds": 11 }
+                        "pattern": {
+                          "generators": [
+                            {
+                              "generatorType": "UNIFORM",
+                              "enumerated": null,
+                              "uniform": {
+                                "cornerA": {
+                                  "p": { "arcseconds": 10 },
+                                  "q": { "arcseconds": 11 }
+                                },
+                                "cornerB": {
+                                  "p": { "arcseconds": 12 },
+                                  "q": { "arcseconds": 13 }
+                                }
+                              },
+                              "random": null,
+                              "spiral": null
                             },
-                            "cornerB": {
-                              "p": { "arcseconds": 12 },
-                              "q": { "arcseconds": 13 }
+                            {
+                              "generatorType": "RANDOM",
+                              "enumerated": null,
+                              "uniform": null,
+                              "random": {
+                                "size": { "arcseconds":  14 },
+                                "center": {
+                                  "p": { "arcseconds": 15 },
+                                  "q": { "arcseconds": 16 }
+                                }
+                              },
+                              "spiral": null
                             }
-                          }
-                        },
-                        "skyOffsets": {
-                          "generatorType": "RANDOM",
-                          "random": {
-                            "size": { "arcseconds":  14 },
-                            "center": {
-                              "p": { "arcseconds": 15 },
-                              "q": { "arcseconds": 16 }
-                            }
-                          },
-                          "spiral": null
+                          ]
                         }
                       }
                     }
@@ -773,38 +771,43 @@ class createObservation_GmosImaging extends OdbSuite:
                     gmosSouthImaging: {
                       variant: {
                         $variantName: {
-                          offsets: {
-                            enumerated: {
-                              values: [
-                                {
-                                  offset: {
-                                    p: { arcseconds: 10.0 }
-                                    q: { arcseconds: 11.0 }
-                                  }
-                                  guiding: ENABLED
-                                },
-                                {
-                                  offset: {
-                                    p: { arcseconds: 12.0 }
-                                    q: { arcseconds: 13.0 }
-                                  }
-                                  guiding: ENABLED
+                          pattern: {
+                            generators: [
+                              {
+                                enumerated: {
+                                  values: [
+                                    {
+                                      offset: {
+                                        p: { arcseconds: 10.0 }
+                                        q: { arcseconds: 11.0 }
+                                      }
+                                      guiding: ENABLED
+                                    },
+                                    {
+                                      offset: {
+                                        p: { arcseconds: 12.0 }
+                                        q: { arcseconds: 13.0 }
+                                      }
+                                      guiding: ENABLED
+                                    }
+                                  ]
                                 }
-                              ]
-                            }
-                          }
-                          skyOffsets: {
-                            enumerated: {
-                              values: [
-                                {
-                                  offset: {
-                                    p: { arcseconds: 14.0 }
-                                    q: { arcseconds: 15.0 }
-                                  }
-                                  guiding: DISABLED
+                              },
+                              {
+                                enumerated: {
+                                  values: [
+                                    {
+                                      offset: {
+                                        p: { arcseconds: 14.0 }
+                                        q: { arcseconds: 15.0 }
+                                      }
+                                      guiding: DISABLED
+                                    }
+                                  ]
                                 }
-                              ]
-                            }
+                              }
+                            ]
+                            segments: [ { generator: 0, purpose: OBJECT } ]
                           }
                         }
                       }
@@ -822,27 +825,17 @@ class createObservation_GmosImaging extends OdbSuite:
                   gmosSouthImaging {
                     variant {
                       $variantName {
-                        offsets {
-                          generatorType
-                          enumerated {
-                            values {
-                              offset {
-                                p { arcseconds }
-                                q { arcseconds }
+                        pattern {
+                          generators {
+                            generatorType
+                            enumerated {
+                              values {
+                                offset {
+                                  p { arcseconds }
+                                  q { arcseconds }
+                                }
+                                guiding
                               }
-                              guiding
-                            }
-                          }
-                        }
-                        skyOffsets {
-                          generatorType
-                          enumerated {
-                            values {
-                              offset {
-                                p { arcseconds }
-                                q { arcseconds }
-                              }
-                              guiding
                             }
                           }
                         }
@@ -862,40 +855,44 @@ class createObservation_GmosImaging extends OdbSuite:
                     "gmosSouthImaging": {
                       "variant": {
                         $variantName: {
-                          "offsets": {
-                            "generatorType": "ENUMERATED",
-                            "enumerated": {
-                              "values": [
-                                {
-                                  "offset": {
-                                    "p": { "arcseconds": 10 },
-                                    "q": { "arcseconds": 11 }
-                                  },
-                                  "guiding": "ENABLED"
-                                },
-                                {
-                                  "offset": {
-                                    "p": { "arcseconds": 12 },
-                                    "q": { "arcseconds": 13 }
-                                  },
-                                  "guiding": "ENABLED"
+                          "pattern": {
+                            "generators": [
+                              {
+                                "generatorType": "ENUMERATED",
+                                "enumerated": {
+                                  "values": [
+                                    {
+                                      "offset": {
+                                        "p": { "arcseconds": 10 },
+                                        "q": { "arcseconds": 11 }
+                                      },
+                                      "guiding": "ENABLED"
+                                    },
+                                    {
+                                      "offset": {
+                                        "p": { "arcseconds": 12 },
+                                        "q": { "arcseconds": 13 }
+                                      },
+                                      "guiding": "ENABLED"
+                                    }
+                                  ]
                                 }
-                              ]
-                            }
-                          },
-                          "skyOffsets": {
-                            "generatorType": "ENUMERATED",
-                            "enumerated": {
-                              "values": [
-                                {
-                                  "offset": {
-                                    "p": { "arcseconds": 14 },
-                                    "q": { "arcseconds": 15 }
-                                  },
-                                  "guiding": "DISABLED"
+                              },
+                              {
+                                "generatorType": "ENUMERATED",
+                                "enumerated": {
+                                  "values": [
+                                    {
+                                      "offset": {
+                                        "p": { "arcseconds": 14 },
+                                        "q": { "arcseconds": 15 }
+                                      },
+                                      "guiding": "DISABLED"
+                                    }
+                                  ]
                                 }
-                              ]
-                            }
+                              }
+                            ]
                           }
                         }
                       }
@@ -943,9 +940,9 @@ class createObservation_GmosImaging extends OdbSuite:
             gmosSouthImaging: {
               variant: {
                 grouped: {
-                  offsets: {
+                  pattern: { generators: [ {
                     spiral: $spiral
-                  }
+                  } ], segments: [ { generator: 0, purpose: OBJECT } ] }
                 }
               }
               filters: [
@@ -969,13 +966,15 @@ class createObservation_GmosImaging extends OdbSuite:
                   gmosSouthImaging {
                     variant {
                       grouped {
-                        offsets {
-                          generatorType
-                          spiral {
-                            size { arcseconds }
-                            center {
-                              p { arcseconds }
-                              q { arcseconds }
+                        pattern {
+                          generators {
+                            generatorType
+                            spiral {
+                              size { arcseconds }
+                              center {
+                                p { arcseconds }
+                                q { arcseconds }
+                              }
                             }
                           }
                         }
@@ -994,15 +993,19 @@ class createObservation_GmosImaging extends OdbSuite:
                   "gmosSouthImaging": {
                     "variant": {
                       "grouped": {
-                        "offsets": {
-                          "generatorType": "SPIRAL",
-                          "spiral": {
-                            "size": { "arcseconds":  14 },
-                            "center": {
-                              "p": { "arcseconds": 0 },
-                              "q": { "arcseconds": 0 }
+                        "pattern": {
+                          "generators": [
+                            {
+                              "generatorType": "SPIRAL",
+                              "spiral": {
+                                "size": { "arcseconds":  14 },
+                                "center": {
+                                  "p": { "arcseconds": 0 },
+                                  "q": { "arcseconds": 0 }
+                                }
+                              }
                             }
-                          }
+                          ]
                         }
                       }
                     }
@@ -1025,10 +1028,12 @@ class createObservation_GmosImaging extends OdbSuite:
                   gmosSouthImaging {
                     variant {
                       grouped {
-                        offsets {
-                          generatorType
-                          spiral {
-                            seed
+                        pattern {
+                          generators {
+                            generatorType
+                            spiral {
+                              seed
+                            }
                           }
                         }
                       }
@@ -1046,11 +1051,15 @@ class createObservation_GmosImaging extends OdbSuite:
                   "gmosSouthImaging": {
                     "variant": {
                       "grouped": {
-                        "offsets": {
-                          "generatorType": "SPIRAL",
-                          "spiral": {
-                            "seed": 42
-                          }
+                        "pattern": {
+                          "generators": [
+                            {
+                              "generatorType": "SPIRAL",
+                              "spiral": {
+                                "seed": 42
+                              }
+                            }
+                          ]
                         }
                       }
                     }
@@ -1074,10 +1083,12 @@ class createObservation_GmosImaging extends OdbSuite:
                     gmosSouthImaging {
                       variant {
                         grouped {
-                          offsets {
-                            generatorType
-                            spiral {
-                              seed
+                          pattern {
+                            generators {
+                              generatorType
+                              spiral {
+                                seed
+                              }
                             }
                           }
                         }
@@ -1090,7 +1101,9 @@ class createObservation_GmosImaging extends OdbSuite:
           ).map: json =>
             json
               .hcursor
-              .downFields("createObservation", "observation", "observingMode", "gmosSouthImaging", "variant", "grouped", "offsets", "spiral", "seed")
+              .downFields("createObservation", "observation", "observingMode", "gmosSouthImaging", "variant", "grouped", "pattern", "generators")
+              .downArray
+              .downFields("spiral", "seed")
               .require[Long]
 
     val seedsDiffer = for
@@ -1131,8 +1144,7 @@ class createObservation_GmosImaging extends OdbSuite:
             gmosSouthImaging: {
               variant: {
                 grouped: {
-                  offsets: { fixedGrid: $offsets }
-                  skyOffsets: { fixedGrid: $skyOffsets }
+                  pattern: { generators: [ { fixedGrid: $offsets }, { fixedGrid: $skyOffsets } ], segments: [ { generator: 0, purpose: OBJECT } ] }
                 }
               }
               filters: [
@@ -1151,27 +1163,17 @@ class createObservation_GmosImaging extends OdbSuite:
         gmosSouthImaging {
           variant {
             grouped {
-              offsets {
-                generatorType
-                fixedGrid {
-                  shape
-                  stepP { arcseconds }
-                  stepQ { arcseconds }
-                  center {
-                    p { arcseconds }
-                    q { arcseconds }
-                  }
-                }
-              }
-              skyOffsets {
-                generatorType
-                fixedGrid {
-                  shape
-                  stepP { arcseconds }
-                  stepQ { arcseconds }
-                  center {
-                    p { arcseconds }
-                    q { arcseconds }
+              pattern {
+                generators {
+                  generatorType
+                  fixedGrid {
+                    shape
+                    stepP { arcseconds }
+                    stepQ { arcseconds }
+                    center {
+                      p { arcseconds }
+                      q { arcseconds }
+                    }
                   }
                 }
               }
@@ -1188,13 +1190,11 @@ class createObservation_GmosImaging extends OdbSuite:
           "gmosSouthImaging": {
             "variant": {
               "grouped": {
-                "offsets": {
-                  "generatorType": "FIXED_GRID",
-                  "fixedGrid": $offsets
-                },
-                "skyOffsets": {
-                  "generatorType": "FIXED_GRID",
-                  "fixedGrid": $skyOffsets
+                "pattern": {
+                  "generators": [
+                    { "generatorType": "FIXED_GRID", "fixedGrid": $offsets },
+                    { "generatorType": "FIXED_GRID", "fixedGrid": $skyOffsets }
+                  ]
                 }
               }
             }
@@ -1393,12 +1393,14 @@ class createObservation_GmosImaging extends OdbSuite:
       query(pi, s"""
         query {
           observation(observationId: "$oid") {
-            observingMode { gmosSouthImaging { variant { grouped { offsets { spiral { seed } } } } } }
+            observingMode { gmosSouthImaging { variant { grouped { pattern { generators { spiral { seed } } } } } } }
           }
         }
       """).map:
         _.hcursor
-         .downFields("observation", "observingMode", "gmosSouthImaging", "variant", "grouped", "offsets", "spiral", "seed")
+         .downFields("observation", "observingMode", "gmosSouthImaging", "variant", "grouped", "pattern", "generators")
+         .downArray
+         .downFields("spiral", "seed")
          .require[Long]
 
     for
@@ -1418,7 +1420,7 @@ class createObservation_GmosImaging extends OdbSuite:
                    SET: {
                      observingMode: {
                        gmosSouthImaging: {
-                         variant: { grouped: { offsets: { spiral: { size: { arcseconds: 20.0 } } } } }
+                         variant: { grouped: { pattern: { generators: [ { spiral: { size: { arcseconds: 20.0 } } } ], segments: [ { generator: 0, purpose: OBJECT } ] } } }
                        }
                      }
                    }

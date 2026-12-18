@@ -13,18 +13,38 @@ import grackle.QueryCompiler.Elab
 import grackle.TypeRef
 
 import table.EnumeratedOffsetView
+import table.ImagingSegmentTable
 import table.TelescopeConfigGeneratorView
 
-trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView[F] with EnumeratedOffsetView[F]:
+trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView[F] with EnumeratedOffsetView[F] with ImagingSegmentTable[F]:
 
-  def enumeratedTelescopeConfigGeneratorMapping(path: Path,
-    parentIdColumn: ColumnRef,
-    childIdColumn: ColumnRef
+  /** The pattern lives on the row of the variant that holds it. */
+  def imagingPatternMapping(
+    path:          Path,
+    keyColumn:     ColumnRef,
+    observationId: ColumnRef
   ): ObjectMapping =
     ObjectMapping(path)(
+      SqlField("observationId", keyColumn, key = true, hidden = true),
+      SqlObject("generators",   Join(observationId, TelescopeConfigGeneratorView.ObservationId)),
+      SqlObject("segments",     Join(observationId, ImagingSegmentTable.ObservationId))
+    )
+
+  lazy val ImagingSegmentMapping: ObjectMapping =
+    ObjectMapping(ImagingSegmentType)(
+      SqlField("observationId", ImagingSegmentTable.ObservationId, key = true, hidden = true),
+      SqlField("index",         ImagingSegmentTable.Index, key = true, hidden = true),
+      SqlField("generator",     ImagingSegmentTable.GeneratorIndex),
+      SqlField("purpose",       ImagingSegmentTable.Purpose),
+      SqlField("count",         ImagingSegmentTable.Count),
+      SqlField("guiding",       ImagingSegmentTable.GuideState)
+    )
+
+  lazy val EnumeratedTelescopeConfigGeneratorMapping: ObjectMapping =
+    ObjectMapping(EnumeratedTelescopeConfigGeneratorType)(
       SqlField("observationId", TelescopeConfigGeneratorView.Enumerated.ObservationId, key = true, hidden = true),
-      SqlField("role",          TelescopeConfigGeneratorView.Enumerated.Role, key = true, hidden = true),
-      SqlObject("values",       Join(parentIdColumn, childIdColumn))
+      SqlField("index",         TelescopeConfigGeneratorView.Enumerated.GeneratorIndex, key = true, hidden = true),
+      SqlObject("values",       Join(TelescopeConfigGeneratorView.Enumerated.GeneratorKey, EnumeratedOffsetView.GeneratorKey))
     )
 
   lazy val EnumeratedOffsetElaborator: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
@@ -35,19 +55,34 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
           child
         )
 
+    case (ImagingPatternType, "generators", Nil) =>
+      Elab.transformChild: child =>
+        OrderBy(
+          OrderSelections(List(OrderSelection[Int](TelescopeConfigGeneratorType / "index"))),
+          child
+        )
+
+    case (ImagingPatternType, "segments", Nil) =>
+      Elab.transformChild: child =>
+        OrderBy(
+          OrderSelections(List(OrderSelection[Int](ImagingSegmentType / "index"))),
+          child
+        )
+
   lazy val RandomTelescopeConfigGeneratorMapping: ObjectMapping =
     ObjectMapping(RandomTelescopeConfigGeneratorType)(
       SqlField("observationId", TelescopeConfigGeneratorView.Random.ObservationId, key = true, hidden = true),
-      SqlField("role",          TelescopeConfigGeneratorView.Random.Role, key = true, hidden = true),
+      SqlField("index",         TelescopeConfigGeneratorView.Random.GeneratorIndex, key = true, hidden = true),
       SqlObject("size"),
       SqlObject("center"),
-      SqlField("seed",          TelescopeConfigGeneratorView.Random.Seed)
+      SqlField("seed",          TelescopeConfigGeneratorView.Random.Seed),
+      SqlField("count",         TelescopeConfigGeneratorView.Random.Count)
     )
 
   lazy val SpiralTelescopeConfigGeneratorMapping: ObjectMapping =
     ObjectMapping(SpiralTelescopeConfigGeneratorType)(
       SqlField("observationId", TelescopeConfigGeneratorView.Spiral.ObservationId, key = true, hidden = true),
-      SqlField("role",          TelescopeConfigGeneratorView.Spiral.Role, key = true, hidden = true),
+      SqlField("index",         TelescopeConfigGeneratorView.Spiral.GeneratorIndex, key = true, hidden = true),
       SqlObject("size"),
       SqlObject("center"),
       SqlField("seed",          TelescopeConfigGeneratorView.Spiral.Seed)
@@ -56,7 +91,7 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
   lazy val UniformTelescopeConfigGeneratorMapping: ObjectMapping =
     ObjectMapping(UniformTelescopeConfigGeneratorType)(
       SqlField("observationId", TelescopeConfigGeneratorView.Uniform.ObservationId, key = true, hidden = true),
-      SqlField("role",          TelescopeConfigGeneratorView.Uniform.Role, key = true, hidden = true),
+      SqlField("index",         TelescopeConfigGeneratorView.Uniform.GeneratorIndex, key = true, hidden = true),
       SqlObject("cornerA"),
       SqlObject("cornerB")
     )
@@ -64,7 +99,7 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
   lazy val FixedGridTelescopeConfigGeneratorMapping: ObjectMapping =
     ObjectMapping(FixedGridTelescopeConfigGeneratorType)(
       SqlField("observationId", TelescopeConfigGeneratorView.FixedGrid.ObservationId, key = true, hidden = true),
-      SqlField("role",          TelescopeConfigGeneratorView.FixedGrid.Role, key = true, hidden = true),
+      SqlField("index",         TelescopeConfigGeneratorView.FixedGrid.GeneratorIndex, key = true, hidden = true),
       SqlField("shape",         TelescopeConfigGeneratorView.FixedGrid.Shape),
       SqlObject("stepP"),
       SqlObject("stepQ"),
@@ -74,7 +109,7 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
   lazy val TelescopeConfigGeneratorMapping: ObjectMapping =
     ObjectMapping(TelescopeConfigGeneratorType)(
       SqlField("observationId", TelescopeConfigGeneratorView.ObservationId, key = true, hidden = true),
-      SqlField("role",          TelescopeConfigGeneratorView.Role, key = true, hidden = true),
+      SqlField("index",         TelescopeConfigGeneratorView.GeneratorIndex, key = true, hidden = true),
 
       SqlField("generatorType", TelescopeConfigGeneratorView.TelescopeConfigGeneratorType),
 
@@ -92,24 +127,8 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
 
   lazy val TelescopeConfigGeneratorMappings: List[TypeMapping] =
     List(
-      enumeratedTelescopeConfigGeneratorMapping(GmosNorthImagingType / "variant" / "grouped" / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GmosNorthImagingType / "variant" / "grouped" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GmosSouthImagingType / "variant" / "grouped" / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GmosSouthImagingType / "variant" / "grouped" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GmosNorthImagingType / "variant" / "interleaved" / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GmosNorthImagingType / "variant" / "interleaved" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GmosSouthImagingType / "variant" / "interleaved" / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GmosSouthImagingType / "variant" / "interleaved" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(Flamingos2ImagingType / "variant" / "grouped" / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(Flamingos2ImagingType / "variant" / "grouped" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(Flamingos2ImagingType / "variant" / "interleaved" / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(Flamingos2ImagingType / "variant" / "interleaved" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GnirsImagingType / "variant" / "grouped" / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GnirsImagingType / "variant" / "grouped" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GnirsImagingType / "variant" / "interleaved" / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(GnirsImagingType / "variant" / "interleaved" / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(ScorpioImagingType / "offsets"    / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.ObjectObservationId),
-      enumeratedTelescopeConfigGeneratorMapping(ScorpioImagingType / "skyOffsets" / "enumerated", TelescopeConfigGeneratorView.Enumerated.ObservationId, EnumeratedOffsetView.SkyObservationId),
+      EnumeratedTelescopeConfigGeneratorMapping,
+      ImagingSegmentMapping,
       TelescopeConfigGeneratorMapping,
       RandomTelescopeConfigGeneratorMapping,
       SpiralTelescopeConfigGeneratorMapping,

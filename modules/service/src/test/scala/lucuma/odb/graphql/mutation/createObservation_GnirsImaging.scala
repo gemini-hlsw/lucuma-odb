@@ -518,16 +518,15 @@ class createObservation_GnirsImaging extends OdbSuite:
                       variantType
                       grouped {
                         order
-                        skyCount
-                        offsets {
-                          generatorType
-                          uniform {
-                            cornerA { p { arcseconds } q { arcseconds } }
-                            cornerB { p { arcseconds } q { arcseconds } }
+                        pattern {
+                          generators {
+                            generatorType
+                            uniform {
+                              cornerA { p { arcseconds } q { arcseconds } }
+                              cornerB { p { arcseconds } q { arcseconds } }
+                            }
                           }
-                        }
-                        skyOffsets {
-                          generatorType
+                          segments { generator purpose count }
                         }
                       }
                     }
@@ -548,16 +547,17 @@ class createObservation_GnirsImaging extends OdbSuite:
                       "variantType": "GROUPED",
                       "grouped": {
                         "order": "INCREASING",
-                        "skyCount": 0,
-                        "offsets": {
-                          "generatorType": "UNIFORM",
-                          "uniform": {
-                            "cornerA": { "p": { "arcseconds": 4 }, "q": { "arcseconds": 6 } },
-                            "cornerB": { "p": { "arcseconds": -1 }, "q": { "arcseconds": -6 } }
-                          }
-                        },
-                        "skyOffsets": {
-                          "generatorType": "NONE"
+                        "pattern": {
+                          "generators": [
+                            {
+                              "generatorType": "UNIFORM",
+                              "uniform": {
+                                "cornerA": { "p": { "arcseconds": 4 }, "q": { "arcseconds": 6 } },
+                                "cornerB": { "p": { "arcseconds": -1 }, "q": { "arcseconds": -6 } }
+                              }
+                            }
+                          ],
+                          "segments": [ { "generator": 0, "purpose": "OBJECT", "count": null } ]
                         }
                       }
                     }
