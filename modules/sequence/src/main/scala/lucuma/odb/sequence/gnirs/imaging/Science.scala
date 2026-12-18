@@ -7,15 +7,11 @@ package imaging
 
 import cats.Monad
 import cats.Order
-import cats.Order.catsKernelOrderingForOrder
 import cats.data.NonEmptyList
 import cats.data.NonEmptyMap
 import cats.data.State
 import cats.effect.Sync
 import cats.syntax.all.*
-import eu.timepit.refined.types.numeric.NonNegInt
-import eu.timepit.refined.types.numeric.PosInt
-import fs2.Chunk
 import fs2.Pure
 import fs2.Stream
 import lucuma.core.data.Zipper
@@ -23,11 +19,9 @@ import lucuma.core.enums.GnirsFilter
 import lucuma.core.enums.GnirsFpuOther.Acquisition
 import lucuma.core.enums.GnirsReadMode
 import lucuma.core.enums.ObserveClass
-import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.StepGuideState
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
-import lucuma.core.model.sequence.StepConfig
 import lucuma.core.model.sequence.StepViolation
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gnirs.GnirsDynamicConfig
@@ -41,10 +35,7 @@ import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.SmartGcalExpander.Calibration
 import lucuma.odb.sequence.data.ProtoAtom
 import lucuma.odb.sequence.data.ProtoStep
-import lucuma.odb.sequence.data.TelescopeConfigGenerator
-import lucuma.odb.sequence.imaging.ExposuresPerOffset
 import lucuma.odb.sequence.imaging.ImagingSequence
-import lucuma.odb.sequence.imaging.Variant
 
 import java.util.UUID
 
@@ -63,9 +54,6 @@ object Science:
         _ <- GnirsDynamicConfig.fpu    := GnirsFpu.Other(Acquisition)
         _ <- GnirsDynamicConfig.camera := config.camera
       yield ()
-
-    def runSetup(config: Config): GnirsDynamicConfig =
-      setup(config).runS(initialDynamicConfig).value
 
     // The read mode comes from `ScienceGenerator.readMode`.
     def setFilter(filter: GnirsFilter, time: IntegrationTime, readMode: GnirsReadMode): State[GnirsDynamicConfig, Unit] =
@@ -94,114 +82,48 @@ object Science:
       val telescopeConfig: TelescopeConfig = last.copy(guiding = StepGuideState.Disabled)
       flats.get(filter).foldMap(_.toList.map(ProtoStep.telescopeConfig.replace(telescopeConfig)))
 
-    def grouped(
-      config:             Config,
-      time:               NonEmptyMap[GnirsFilter, Zipper[Result]],
-      readModes:          NonEmptyMap[GnirsFilter, GnirsReadMode],
-      flats:              Flats,
-      offsets:            List[TelescopeConfig],
-      skyOffsets:         List[TelescopeConfig],
-      exposuresPerOffset: PosInt
+    def protoAtoms(
+      config:    Config,
+      time:      NonEmptyMap[GnirsFilter, Zipper[Result]],
+      readModes: NonEmptyMap[GnirsFilter, GnirsReadMode],
+      flats:     Flats,
+      atoms:     List[NonEmptyList[(GnirsFilter, TelescopeConfig)]]
     )(using Order[GnirsFilter]): Stream[Pure, ProtoAtom[ProtoStep[GnirsDynamicConfig]]] =
+      type Steps = NonEmptyList[ProtoStep[GnirsDynamicConfig]]
 
-      def oneFilter(filter: GnirsFilter): State[GnirsDynamicConfig, Stream[Pure, ProtoAtom[ProtoStep[GnirsDynamicConfig]]]] =
-        val integrationTime = time(filter).get.focus._2
-        for
-          _     <- setFilter(filter, integrationTime, readModes(filter).get)
-          sky   <- skyOffsets
-                     .traverse: offset =>
-                       scienceStep(offset, ObserveClass.Science)
-          obj   <- ExposuresPerOffset.repeat(offsets, exposuresPerOffset, integrationTime.frameCount)
-                     .traverse: offset =>
-                       scienceStep(offset, ObserveClass.Science)
-        yield
-          val science: List[ProtoStep[GnirsDynamicConfig]] = sky ++ obj ++ sky
-          val cals: List[ProtoStep[GnirsDynamicConfig]]    =
-            science.lastOption.foldMap(last => flatSteps(flats, filter, last.telescopeConfig))
-          // Without sky positions or flats each exposure is an atom. Otherwise
-          // the filter is a single atom.
-          if sky.isEmpty && cals.isEmpty then Stream.emits(obj.map(ProtoAtom.one(none, _)))
-          else Stream.emit(ProtoAtom(none, NonEmptyList.fromListUnsafe(science ++ cals)))
+      val steps: State[GnirsDynamicConfig, List[(GnirsFilter, Steps)]] =
+        atoms.traverse: atom =>
+          atom
+            .traverse: (filter, telescopeConfig) =>
+              setFilter(filter, time(filter).get.focus._2, readModes(filter).get) *>
+                scienceStep(telescopeConfig, ObserveClass.Science)
+            .tupleLeft(atom.head._1)
 
-      Stream
-        .emits(time.keys.toNonEmptyList.toList.sorted)
-        .mapAccumulate(runSetup(config)): (cur, filter) =>
-          oneFilter(filter).run(cur).value
-        .map(_._2)
-        .flatten
+      // Appends flats to the last of the atoms, at its last position.
+      def closing(science: List[Steps], filters: List[GnirsFilter]): List[Steps] =
+        science.lastOption.fold(science): last =>
+          science.init :+ last.appendList(filters.flatMap(flatSteps(flats, _, last.last.telescopeConfig)))
 
-    def interleaved(
-      config:             Config,
-      time:               NonEmptyMap[GnirsFilter, Zipper[Result]],
-      readModes:          NonEmptyMap[GnirsFilter, GnirsReadMode],
-      flats:              Flats,
-      offsets:            List[TelescopeConfig],
-      skyOffsets:         List[TelescopeConfig],
-      exposuresPerOffset: PosInt
-    )(using Order[GnirsFilter]): Stream[Pure, ProtoAtom[ProtoStep[GnirsDynamicConfig]]] =
+      val science = (setup(config) *> steps).runA(initialDynamicConfig).value
 
-      val filterTimes: Map[GnirsFilter, IntegrationTime] =
-        time.toNel.toList.map((filter, zipper) => filter -> zipper.focus._2).toMap
+      val closed: List[Steps] =
+        if config.variant.interleaved.isDefined then
+          // A filter's exposures are spread over the sequence, so the flats of
+          // every filter, in order, close it.
+          closing(science.map(_._2), time.keys.toNonEmptyList.sorted.toList)
+        else
+          // Each filter's flats close its science. A filter that has flats and
+          // no sky positions is a single atom.
+          science
+            .foldRight(List.empty[(GnirsFilter, List[Steps])]):
+              case ((f, a), (g, as) :: t) if f === g => (g, a :: as) :: t
+              case ((f, a), acc)                     => (f, List(a)) :: acc
+            .flatMap: (filter, as) =>
+              val alone = as.forall(_.size === 1) && flats.contains(filter)
+              closing(if alone then NonEmptyList.fromList(as.flatMap(_.toList)).toList else as, List(filter))
 
-      val filters = filterTimes.keys.toList.sorted
+      Stream.emits(closed.map(ProtoAtom(none, _)))
 
-      val skyList: List[(GnirsFilter, TelescopeConfig)] =
-        val n = skyOffsets.size / filters.size
-        filters.flatMap(f => List.fill(n)(f)).zip(skyOffsets)
-
-      def skySteps(skyList: List[(GnirsFilter, TelescopeConfig)]): State[GnirsDynamicConfig, List[ProtoStep[GnirsDynamicConfig]]] =
-        skyList.traverse: (filter, offset) =>
-          for
-            _ <- setFilter(filter, filterTimes(filter), readModes(filter).get)
-            s <- scienceStep(offset, ObserveClass.Science)
-          yield s
-
-      val plan: List[List[(GnirsFilter, Int)]] =
-        ExposuresPerOffset.interleave(filters.fproduct(filterTimes(_).frameCount), exposuresPerOffset)
-
-      // the dynamic config and size of each stop in a group
-      def oneGroup(group: List[(GnirsFilter, Int)]): State[GnirsDynamicConfig, List[(GnirsDynamicConfig, Int)]] =
-        group.traverse: (filter, size) =>
-          for
-            _ <- setFilter(filter, filterTimes(filter), readModes(filter).get)
-            d <- State.get
-          yield (d, size)
-
-      val groups: State[GnirsDynamicConfig, Stream[Pure, Chunk[ProtoStep[GnirsDynamicConfig]]]] =
-        plan
-          .traverse(oneGroup)
-          .map: lst =>
-            Stream
-              .emits(lst.zipWithIndex.flatMap((g, i) => g.tupleRight(i)))
-              .zip(Stream.emits(offsets)) // one offset per stop
-              .flatMap:
-                case (((d, size), i), tc) =>
-                  Stream.emits(List.fill(size)(ProtoStep(d, StepConfig.Science, tc, ObserveClass.Science) -> i))
-              .groupAdjacentBy(_._2)
-              .map(_._2.map(_._1))
-
-      // A filter's exposures are spread over every stop, so the flats can only
-      // close the whole sequence: those of every filter, in order, join the
-      // last science atom at the position of its last step.
-      def cals(last: ProtoStep[GnirsDynamicConfig]): List[ProtoStep[GnirsDynamicConfig]] =
-        filters.flatMap(filter => flatSteps(flats, filter, last.telescopeConfig))
-
-      val prog = for
-        _ <- setup(config)
-        b <- skySteps(skyList)
-        g <- groups
-        a <- skySteps(skyList.reverse)
-      yield
-        val science: Stream[Pure, ProtoAtom[ProtoStep[GnirsDynamicConfig]]] = g.flatMap: chunk =>
-          if skyList.isEmpty then
-            Stream.emits(chunk.toList.map(ProtoAtom.one(none, _)))
-          else
-            Stream.emit(ProtoAtom(none, NonEmptyList.fromListUnsafe(b ++ chunk.toList ++ a)))
-        science.zipWithNext.map:
-          case (atom, None) => ProtoAtom(atom.description, atom.steps ++ cals(atom.steps.last))
-          case (atom, _)    => atom
-
-      prog.runA(initialDynamicConfig).value
 
   object ScienceGenerator:
 
@@ -258,52 +180,13 @@ object Science:
             .map(readModes => (nem, readModes.toNem))
 
       resolved.traverse: (nem, readModes) =>
+        val filters = nem.keys.toNonEmptyList.sorted.map(f => f -> nem(f).get.focus._2.frameCount)
+        val atoms   = ImagingSequence.exposures(config.variant, filters)
+        expandFlats(expander, static, config, nem, readModes).map: (missing, flats) =>
+          ImagingSequence
+            .makeGenerator(estimator, static, namespace, ProtoSequences.protoAtoms(config, nem, readModes, flats, atoms))
+            .reporting(missing)
 
-        // Pre-generate enough object and sky offsets to cover the sequence.
-        def generateOffsets(
-          offsets0:   TelescopeConfigGenerator,
-          skyCount:   NonNegInt,
-          skyOffsets: TelescopeConfigGenerator
-        )(f: NonEmptyList[PosInt] => Int): F[(List[TelescopeConfig], List[TelescopeConfig])] =
-
-          val cnt     = NonNegInt.unsafeFrom(f(nem.toNel.map((_, zipper) => zipper.focus._2.frameCount)))
-          val offsets = offsets0 match
-            case TelescopeConfigGenerator.NoGenerator =>
-              TelescopeConfigGenerator.Enumerated(NonEmptyList.fromListUnsafe(List.fill(cnt.value)(TelescopeConfig.Default)))
-            case g                                    =>
-              g
-
-          for
-            o <- offsets.generate(cnt, OffsetPurpose.Object)
-            s <- skyOffsets.generate(skyCount, OffsetPurpose.Sky, StepGuideState.Disabled)
-          yield (o, s)
-
-        def protoAtoms(flats: Flats): F[Stream[Pure, ProtoAtom[ProtoStep[GnirsDynamicConfig]]]] = config.variant match
-          case Variant.Grouped(_, offsets, skyCount, skyOffsets, exposuresPerOffset) =>
-            // The same pattern is repeated for each filter so we need enough
-            // offsets to cover the filter with the most stops.
-            generateOffsets(offsets, skyCount, skyOffsets)(ExposuresPerOffset.groupedOffsetCount(_, exposuresPerOffset)).map: (o, s) =>
-              ProtoSequences.grouped(config, nem, readModes, flats, o, s, exposuresPerOffset)
-
-          case Variant.Interleaved(offsets, skyCount, skyOffsets, exposuresPerOffset) =>
-            // The offset pattern is applied to the sequence as a whole so we
-            // need an offset per stop. Also there are skyCount sky positions
-            // per filter.
-            val sc = NonNegInt.unsafeFrom(skyCount.value * nem.length)
-            generateOffsets(offsets, sc, skyOffsets)(ExposuresPerOffset.interleavedOffsetCount(_, exposuresPerOffset)).map: (o, s) =>
-              ProtoSequences.interleaved(config, nem, readModes, flats, o, s, exposuresPerOffset)
-
-          case Variant.PreImaging(o1, o2, o3, o4, exposuresPerOffset) =>
-            // Pre-imaging is grouped imaging over the four named positions,
-            // cycled as needed.
-            val offsets    = TelescopeConfigGenerator.Enumerated:
-              NonEmptyList.of(o1, o2, o3, o4).map(o => TelescopeConfig(o, StepGuideState.Enabled, OffsetPurpose.Object))
-            val skyOffsets = TelescopeConfigGenerator.NoGenerator
-            generateOffsets(offsets, NonNegInt.MinValue, skyOffsets)(ExposuresPerOffset.groupedOffsetCount(_, exposuresPerOffset)).map: (o, s) =>
-              ProtoSequences.grouped(config, nem, readModes, flats, o, s, exposuresPerOffset)
-
-        expandFlats(expander, static, config, nem, readModes).flatMap: (missing, flats) =>
-          protoAtoms(flats).map(ImagingSequence.makeGenerator(estimator, static, namespace, _).reporting(missing))
 
   def gnirs[F[_]: Sync](
     observationId: Observation.Id,

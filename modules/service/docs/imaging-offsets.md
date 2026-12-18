@@ -53,7 +53,7 @@ flowchart TD
   C --> T["Stops<br/>filter, position, guiding, object or sky, exposures"]
 ```
 
-This is `Expansion.expand`. Nothing in the ODB calls the expansion yet. The sequence generators for GMOS, Flamingos 2 and GNIRS imaging will build an `Expansion.Input` from the observing mode and turn the stops into atoms and steps.
+This is `Expansion.expand`. The science sequence generators for GMOS, Flamingos 2 and GNIRS imaging call it through `ImagingSequence.exposures`: `Variant.expansionInput` builds the `Expansion.Input` from the observing mode, and the stops are grouped into atoms and steps.
 
 ## Classes
 

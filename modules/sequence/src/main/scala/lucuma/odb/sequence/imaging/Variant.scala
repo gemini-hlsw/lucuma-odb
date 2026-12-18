@@ -4,15 +4,23 @@
 package lucuma.odb.sequence.imaging
 
 import cats.Eq
+import cats.data.NonEmptyList
 import cats.syntax.eq.*
 import cats.syntax.option.*
 import eu.timepit.refined.cats.*
 import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.ImagingVariantType
+import lucuma.core.enums.OffsetPurpose
+import lucuma.core.enums.StepGuideState
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Offset
+import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
+import lucuma.odb.sequence.imaging.pattern.Expansion
+import lucuma.odb.sequence.imaging.pattern.Pattern
+import lucuma.odb.sequence.imaging.pattern.PatternGenerator
+import lucuma.odb.sequence.imaging.pattern.Segment
 import lucuma.odb.sequence.syntax.hash.*
 import lucuma.odb.sequence.util.HashBytes
 import monocle.Lens
@@ -49,6 +57,35 @@ sealed trait Variant:
 
   def preImaging: Option[PreImaging] =
     fold(_ => none, _ => none, _.some)
+
+  /**
+   * This variant as a pattern: the sky positions, every object position, then
+   * the same sky positions again.  Pre-imaging cycles through its four
+   * positions.
+   */
+  def expansionInput[A](filters: NonEmptyList[(A, PosInt)]): Expansion.Input[A] =
+    val all = Segment(0, OffsetPurpose.Object, none, none)
+
+    def bracket(offsets: TelescopeConfigGenerator, skyCount: NonNegInt, skyOffsets: TelescopeConfigGenerator): Pattern =
+      val (o, s) = (offsets.toPatternGenerator, skyOffsets.toPatternGenerator)
+      PosInt
+        .unapply(skyCount.value)
+        .fold(Pattern.from(List(o), List(all))): n =>
+          def sky(generatorIdx: Int): Segment = Segment(generatorIdx, OffsetPurpose.Sky, none, n.some)
+          Pattern.from(List(o, s, s), List(sky(1), all, sky(2)))
+        .getOrElse(Pattern.Default)
+
+    val (pattern, order) = this match
+      case Grouped(_, o, n, s, _)        => (bracket(o, n, s), Expansion.FilterOrder.Grouped)
+      case Interleaved(o, n, s, _)       => (bracket(o, n, s), Expansion.FilterOrder.Interleaved)
+      case PreImaging(o1, o2, o3, o4, _) =>
+        val positions = NonEmptyList.of(o1, o2, o3, o4).map(TelescopeConfig(_, StepGuideState.Enabled, OffsetPurpose.Object))
+        (
+          Pattern.from(List(PatternGenerator.Enumerated(positions)), List(all)).getOrElse(Pattern.Default),
+          Expansion.FilterOrder.Grouped
+        )
+
+    Expansion.Input(pattern, order, filters, Variant.exposuresPerOffset.get(this), roundUp = false)
 
 object Variant:
 
