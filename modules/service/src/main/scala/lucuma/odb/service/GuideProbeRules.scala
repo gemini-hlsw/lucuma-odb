@@ -19,10 +19,23 @@ object GuideProbeRules:
   val UnguidedWithAltairMessage: String =
     "An unguided observation cannot use Altair, which needs a guide star."
 
-  def notAllowedMessage(mode: ObservingModeType, probe: GuideProbe, altair: Option[AltairMode] = None): String =
+  def notAllowedMessage(
+    mode:          ObservingModeType,
+    probe:         GuideProbe,
+    altair:        Option[AltairMode] = None,
+    nodAndShuffle: Boolean = false
+  ): String =
     if probe.isUnguided && altair.isDefined && probes.isProbeAllowed(mode, probe) then UnguidedWithAltairMessage
+    else if nodAndShuffle && probes.isProbeAllowed(mode, probe, altair) then
+      s"Guide probe ${probe.tag.toScreamingSnakeCase} cannot be used with nod & shuffle, which guides with the GMOS OIWFS."
     else s"Guide probe ${probe.tag.toScreamingSnakeCase} cannot be used with observing mode ${mode.tag.toScreamingSnakeCase}."
 
-  def check(mode: ObservingModeType, altair: Option[AltairMode], probe: GuideProbe, prefix: String = ""): Result[Unit] =
-    if probes.isProbeAllowed(mode, probe, altair) then Result.unit
-    else OdbError.InvalidArgument(s"$prefix${notAllowedMessage(mode, probe, altair)}".some).asFailure
+  def check(
+    mode:          ObservingModeType,
+    altair:        Option[AltairMode],
+    probe:         GuideProbe,
+    prefix:        String = "",
+    nodAndShuffle: Boolean = false
+  ): Result[Unit] =
+    if probes.isProbeAllowed(mode, probe, altair, nodAndShuffle) then Result.unit
+    else OdbError.InvalidArgument(s"$prefix${notAllowedMessage(mode, probe, altair, nodAndShuffle)}".some).asFailure

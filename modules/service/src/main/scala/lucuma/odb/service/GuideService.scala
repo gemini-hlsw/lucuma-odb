@@ -623,13 +623,24 @@ object GuideService {
       Option.unless(probe === GuideProbe.AltairAOWFS && altairMode.isEmpty):
         gnirsParams.guidedBy(probe.some, altairMode)
 
+    // Nod & shuffle guides with the GMOS OIWFS only.
+    private val nodAndShuffle: Boolean =
+      params.observingMode match
+        case gmos.longslit.Config.GmosNorth(nodAndShuffle = option) => option.isDefined
+        case gmos.longslit.Config.GmosSouth(nodAndShuffle = option) => option.isDefined
+        case _                                                      => false
+
     def agsParamsFor(
       trackType:     TrackType,
       explicitProbe: Option[GuideProbe],
       altair:        Option[AltairConfiguration]
     ): Option[AgsParams] =
       val altairMode: Option[AltairMode] = altair.map(_.mode)
-      explicitProbe.orElse(probes.defaultGuideProbe(observingModeType, trackType, altairMode)).flatMap: probe =>
+      explicitProbe
+        .orElse(probes.defaultGuideProbe(observingModeType, trackType, altairMode, nodAndShuffle))
+        // An explicit probe may predate turning nod & shuffle on.
+        .filter(probe => !nodAndShuffle || probes.isProbeAllowed(observingModeType, probe, altairMode, nodAndShuffle))
+        .flatMap: probe =>
           (params.observingMode, probe, altairMode) match
             case (gnirs.spectroscopy.Config(fpu = GnirsFpu.Spectroscopy.Slit(fpu), prism = prism, camera = camera), _, _) =>
               gnirsGuidedBy(AgsParams.GnirsLongSlit(fpu, camera, prism, PortDisposition.Bottom), probe, altairMode)
@@ -808,13 +819,16 @@ object GuideService {
         NonEmptyList.fromList(oids).fold(Map.empty.pure[F]): nel =>
           val af = Statements.getGuideProbeInfo(nel)
           session
-            .prepareR(af.fragment.query(observation_id *: observing_mode_type.opt *: guide_probe.opt *: altair_mode.opt *: calibration_role.opt *: bool *: bool))
+            .prepareR(af.fragment.query(observation_id *: observing_mode_type.opt *: guide_probe.opt *: altair_mode.opt *: calibration_role.opt *: bool *: bool *: bool))
             .use(_.stream(af.argument, chunkSize = 1024).compile.toList)
             .map: rows =>
-              rows.map: (oid, mode, explicit, altair, calibrationRole, hasTargets, hasNonsidereal) =>
+              rows.map: (oid, mode, explicit, altair, calibrationRole, nodAndShuffle, hasTargets, hasNonsidereal) =>
                 val trackType: TrackType        = trackTypeOf(hasNonsidereal)
                 // Day calibrations are not guided.
-                val default: Option[GuideProbe] = mode.filter(_ => hasTargets && !calibrationRole.isDayCalibration).flatMap(probes.defaultGuideProbe(_, trackType, altair))
+                val default: Option[GuideProbe] =
+                  mode
+                    .filter(_ => hasTargets && !calibrationRole.isDayCalibration)
+                    .flatMap(probes.defaultGuideProbe(_, trackType, altair, nodAndShuffle))
                 oid -> GuideService.GuideProbeSelection(default, explicit)
               .toMap
 
@@ -1654,6 +1668,7 @@ object GuideService {
           o.c_explicit_guide_probe,
           o.c_altair_mode,
           o.c_calibration_role,
+          EXISTS (SELECT 1 FROM t_gmos_nod_and_shuffle_config ns WHERE ns.c_observation_id = o.c_observation_id),
           count(t.c_target_id) > 0,
           coalesce(bool_or(t.c_type = 'nonsidereal'), false)
         FROM t_observation o
