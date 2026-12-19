@@ -285,22 +285,23 @@ class createObservation_GnirsImaging extends OdbSuite:
           }
         """.asRight)
 
-  test("create GNIRS imaging with an explicit acquisition filter"):
-    createWithAcquisition("{ explicitFilter: ORDER4 }", "explicitFilter").flatMap: q =>
-      expect(pi, q,
-        json"""
-          {
-            "createObservation": {
-              "observation": {
-                "observingMode": {
-                  "gnirsImaging": {
-                    "acquisition": { "explicitFilter": "ORDER4" }
+  List("ORDER4", "PAH").foreach: filter =>
+    test(s"create GNIRS imaging with an explicit acquisition filter $filter"):
+      createWithAcquisition(s"{ explicitFilter: $filter }", "explicitFilter").flatMap: q =>
+        expect(pi, q,
+          json"""
+            {
+              "createObservation": {
+                "observation": {
+                  "observingMode": {
+                    "gnirsImaging": {
+                      "acquisition": { "explicitFilter": $filter }
+                    }
                   }
                 }
               }
             }
-          }
-        """.asRight)
+          """.asRight)
 
   test("create GNIRS imaging with an explicit acquisition exposure time mode and coadds"):
     createWithAcquisition(
@@ -341,7 +342,7 @@ class createObservation_GnirsImaging extends OdbSuite:
   test("create GNIRS imaging rejects a non-imaging explicit acquisition filter"):
     createWithAcquisition("{ explicitFilter: ORDER5 }", "explicitFilter").flatMap: q =>
       expect(pi, q,
-        List("Argument 'input.SET.observingMode.gnirsImaging.acquisition' is invalid: 'explicitFilter' must contain one of: Y, ORDER6, J, ORDER4, H2, K").asLeft)
+        List("Argument 'input.SET.observingMode.gnirsImaging.acquisition' is invalid: 'explicitFilter' must contain one of: Y, ORDER6, J, ORDER4, H2, K, PAH").asLeft)
 
   test("create GNIRS imaging rejects a sky offset without FAINT acquisition type"):
     createWithAcquisition(
