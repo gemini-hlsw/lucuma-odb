@@ -59,7 +59,8 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
     q:            Int            = 0,
     guiding:      StepGuideState = StepGuideState.Enabled,
     coadds:       Int            = 1,
-    readMode:     Option[GnirsReadMode] = None
+    readMode:     Option[GnirsReadMode] = None,
+    camera:       String         = "SHORT_BLUE"
   ): Json =
     json"""
       {
@@ -73,7 +74,7 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
           "fpuOther":             "ACQUISITION",
           "fpuIfu":               null,
           "acquisitionMirrorOut": null,
-          "camera":               "SHORT_BLUE",
+          "camera":               $camera,
           "focusMotorSteps":      null,
           "readMode":             ${readMode.getOrElse(itcReadMode(filter)).tag.toScreamingSnakeCase.asJson}
         },
@@ -571,6 +572,51 @@ class executionSciGnirsImaging extends ExecutionTestSupportForGnirs:
       List(
         filterAtom(List.fill(2)(sciStep(GnirsFilter.J, 10.secondTimeSpan)), GnirsFilter.J),
         sciAtomOf(List(sciStep(GnirsFilter.Order2, 10.secondTimeSpan, readMode = GnirsReadMode.Bright.some)))
+      )
+
+    setup.flatMap: oid =>
+      expect(pi, gnirsScienceQuery(oid, 100.some), expectedScience(atoms).asRight)
+
+  test("H2 and PAH science on the long red camera"):
+    // Both narrow-band filters image the full keyhole on the red camera, in increasing
+    // wavelength order.  The fixture has no smart flat row for either (H2 falls in the
+    // K gap of its table, PAH in the thermal IR), so each filter's exposures stand alone.
+    val mode =
+      s"""
+        gnirsImaging: {
+          camera: LONG_RED
+          variant: { grouped: { skyCount: 0 } }
+          filters: [
+            {
+              filter: PAH
+              exposureTimeMode: {
+                timeAndCount: { time: { seconds: 10.0 }, count: 1, at: { nanometers: 3300.0 } }
+              }
+            },
+            {
+              filter: H2
+              exposureTimeMode: {
+                timeAndCount: { time: { seconds: 10.0 }, count: 1, at: { nanometers: 2120.0 } }
+              }
+            }
+          ]
+        }
+      """
+
+    val setup: IO[Observation.Id] =
+      for
+        p <- createProgram
+        t <- createTargetWithProfileAs(pi, p)
+        o <- createObservationWithModeAs(pi, p, List(t), mode)
+      yield o
+
+    def step(f: GnirsFilter): Json =
+      sciStep(f, 10.secondTimeSpan, readMode = GnirsReadMode.Bright.some, camera = "LONG_RED")
+
+    val atoms =
+      List(
+        sciAtomOf(List(step(GnirsFilter.H2))),
+        sciAtomOf(List(step(GnirsFilter.PAH)))
       )
 
     setup.flatMap: oid =>

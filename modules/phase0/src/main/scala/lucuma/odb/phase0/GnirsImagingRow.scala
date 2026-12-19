@@ -21,15 +21,18 @@ case class GnirsImagingRow(
 object GnirsImagingRow:
 
   // GNIRS imaging filter set: the small MK filters Y/J/K plus the full-size X and H
-  // order-blockers. Short names are unambiguous within this set, unlike in the full
-  // enum, where the broadband J/K repeat the order-blocker names.
+  // order-blockers and the full-size H2 and PAH narrow-band filters. Short names are
+  // unambiguous within this set, unlike in the full enum, where the broadband J/K
+  // repeat the order-blocker names.
   val ImagingFilters: NonEmptyList[GnirsFilter] =
     NonEmptyList.of(
       GnirsFilter.Y,
       GnirsFilter.Order6,
       GnirsFilter.J,
       GnirsFilter.Order4,
-      GnirsFilter.K
+      GnirsFilter.H2,
+      GnirsFilter.K,
+      GnirsFilter.PAH
     )
 
   private val CameraCutoffWavelength: Wavelength = Wavelength.unsafeFromIntPicometers(2_700_000) // 2.7μm is the cutoff between the red and blue cameras.

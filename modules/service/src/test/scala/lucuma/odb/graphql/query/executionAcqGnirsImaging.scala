@@ -54,6 +54,7 @@ class executionAcqGnirsImaging extends ExecutionTestSupportForGnirs:
           case GnirsFilter.Y      => IntegrationTime(300.msTimeSpan, 1.refined, readMode = ItcResultReadMode.Gnirs(GnirsReadMode.Bright).some).some
           case GnirsFilter.H2     => IntegrationTime(2.secTimeSpan,  3.refined, readMode = ItcResultReadMode.Gnirs(GnirsReadMode.Faint).some).some
           case GnirsFilter.Order4 => IntegrationTime(5.secTimeSpan,  1.refined, readMode = ItcResultReadMode.Gnirs(GnirsReadMode.Faint).some).some
+          case GnirsFilter.PAH    => IntegrationTime(2.secTimeSpan,  3.refined, readMode = ItcResultReadMode.Gnirs(GnirsReadMode.Faint).some).some
           case _                  => none
       // Time-and-count echoes the user's request, as the real ITC does (OdbSuite adds
       // the requested read mode).
@@ -271,6 +272,24 @@ class executionAcqGnirsImaging extends ExecutionTestSupportForGnirs:
     imagingObs("LONG_BLUE", "Y").flatMap: oid =>
       setImagingAcquisition(oid, "{ explicitAcquisitionType: VERY_BRIGHT, explicitFilter: K }") *>
         expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
+
+  test("PAH science on the long camera acquires in PAH, at the table's 0.5s PAH exposure"):
+    // PAH is an imaging science filter, so a PAH-only observation acquires through it.
+    // First filter PAH classifies as Bright (6s). Field image: (10,0), PAH, 0.5s (the
+    // table's long-camera PAH row), 1 coadd. On-target: (0,0), PAH, 2s (ITC), 3 coadds.
+    val field                     = acqStep(500.msTimeSpan, 1, GnirsFilter.PAH, "LONG_RED", 10, 0, StepGuideState.Disabled, GnirsReadMode.forExposureTime(500.msTimeSpan))
+    val (onTargetBreak, onTarget) = onTargetSteps(2.secTimeSpan, 3, GnirsFilter.PAH, "LONG_RED", GnirsReadMode.Faint)
+    imagingObs("LONG_RED", "PAH").flatMap: oid =>
+      expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
+
+  test("PAH science on the short camera acquires in PAH, at the 0.2s minimum exposure"):
+    // The short camera images the PAH keyhole at the minimum exposure, which takes the
+    // Very Bright read mode.  Field image: (10,0), PAH, 0.2s, 1 coadd. On-target: (0,0),
+    // PAH, 2s (ITC), 3 coadds.
+    val field                     = acqStep(200.msTimeSpan, 1, GnirsFilter.PAH, "SHORT_RED", 10, 0, StepGuideState.Disabled, GnirsReadMode.VeryBright)
+    val (onTargetBreak, onTarget) = onTargetSteps(2.secTimeSpan, 3, GnirsFilter.PAH, "SHORT_RED", GnirsReadMode.Faint)
+    imagingObs("SHORT_RED", "PAH").flatMap: oid =>
+      expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
 
   test("Acquisition coadds come from the acquisition config in time-and-count mode"):
     // In time-and-count mode the ITC echoes the requested exposure and the explicit

@@ -344,14 +344,12 @@ object Acquisition:
 
     config.fpu match
       case GnirsFpu.Spectroscopy.Slit(_)  =>
-        (for
-          (t, readMode, mode, selFilter) <- checked
-          fpuStep                        <- firstStepFilterAndExposure(config.acquisitionCamera, selFilter).leftMap(sequenceError)
-        yield
-          val (fpuStepFilter: GnirsFilter, fpuStepExposureTime: TimeSpan) = fpuStep
-          val steps: Steps = StepComputer.compute(config, mode, fpuStepFilter, fpuStepExposureTime, selFilter, t, readMode)
-          Generator(builder, steps.initialAtom, steps.repeatingAtom): SequenceGenerator[GnirsDynamicConfig]
-        ).pure[F]
+        val generator: Either[OdbError, SequenceGenerator[GnirsDynamicConfig]] =
+          checked.map: (t, readMode, mode, selFilter) =>
+            val (fpuStepFilter, fpuStepExposureTime) = firstStepFilterAndExposure(config.acquisitionCamera, selFilter)
+            val steps: Steps = StepComputer.compute(config, mode, fpuStepFilter, fpuStepExposureTime, selFilter, t, readMode)
+            Generator(builder, steps.initialAtom, steps.repeatingAtom)
+        generator.pure[F]
 
       case GnirsFpu.Spectroscopy.Ifu(ifu) =>
         // HR-IFU acquisitions lead with a smart flat that checks the alignment of the

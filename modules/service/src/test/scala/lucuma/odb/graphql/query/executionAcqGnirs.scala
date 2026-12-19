@@ -103,11 +103,12 @@ class executionAcqGnirs extends ExecutionTestSupportForGnirs:
       tc(pArc, qArc, StepGuideState.Enabled), breakpoint)
 
   // Fixed FPU-image (first acquisition step) exposure times for the short camera
-  // (SHORT_BLUE): X=10s, J=15s, H=3s, K=3s. All fall in the BRIGHT read-mode range.
-  val XShortµs: Long = 10_000_000L
-  val JShortµs: Long = 15_000_000L
-  val HShortµs: Long =  3_000_000L
-  val KShortµs: Long =  3_000_000L
+  // (SHORT_BLUE): X=10s, J=15s, H=3s, K=3s (all BRIGHT), PAH=0.2s (VERY_BRIGHT).
+  val XShortµs:   Long = 10_000_000L
+  val JShortµs:   Long = 15_000_000L
+  val HShortµs:   Long =  3_000_000L
+  val KShortµs:   Long =  3_000_000L
+  val PahShortµs: Long =    200_000L
 
   // Fixed FPU-image exposure times for the long camera (LONG_BLUE): H=15s, K=15s (both
   // BRIGHT), PAH=0.5s (VERY_BRIGHT). X, J and H2 all fall back to H (15s) on the long camera.
@@ -472,13 +473,15 @@ class executionAcqGnirs extends ExecutionTestSupportForGnirs:
   // filter and the ITC exposure/coadds (BRIGHT). Columns:
   //   camera, selected filter, FPU-image filter, FPU-image exposure µs, FPU-image readMode
   List(
-    // Short camera: X=10s, J=15s, H=3s, K=3s, H2→H(3s). All BRIGHT.  The X/J/H/K bands are
-    // the spectroscopy order filters Order6/Order5/Order4/Order3 (the acquisition filters).
+    // Short camera: X=10s, J=15s, H=3s, K=3s, H2→H(3s), all BRIGHT; PAH=0.2s, the minimum
+    // exposure, VERY_BRIGHT.  The X/J/H/K bands are the spectroscopy order filters
+    // Order6/Order5/Order4/Order3 (the acquisition filters).
     ("SHORT_BLUE", "ORDER6", "ORDER6", XShortµs,  "BRIGHT"),      // X stays X
     ("SHORT_BLUE", "ORDER5", "ORDER5", JShortµs,  "BRIGHT"),      // J (Order5) stays Order5
     ("SHORT_BLUE", "ORDER4", "ORDER4", HShortµs,  "BRIGHT"),      // H
     ("SHORT_BLUE", "ORDER3", "ORDER3", KShortµs,  "BRIGHT"),      // K (Order3) stays Order3
     ("SHORT_BLUE", "H2",     "ORDER4", HShortµs,  "BRIGHT"),      // H2 → H
+    ("SHORT_BLUE", "PAH",    "PAH",    PahShortµs, "VERY_BRIGHT"), // PAH, 0.2s ⇒ VERY_BRIGHT
     // Long camera: X→H, J→H, H=15s, K=15s, H2→H(15s), PAH=0.5s.
     ("LONG_BLUE",  "ORDER6", "ORDER4", HLongµs,   "BRIGHT"),      // X → H
     ("LONG_BLUE",  "ORDER5", "ORDER4", HLongµs,   "BRIGHT"),      // J (Order5) → H
@@ -548,32 +551,6 @@ class executionAcqGnirs extends ExecutionTestSupportForGnirs:
               ] } } } }
             }
           """.asRight
-        )
-
-  // PAH on the short camera is always an error, regardless of mode. Columns: ITC seconds,
-  // acquisition-type label.
-  List(
-    (5.0, "Bright"),     // 5s   ⇒ Bright
-    (30.0, "Faint"),     // 30s  ⇒ Faint
-    (0.5, "Very Bright") // 0.5s ⇒ VeryBright
-  ).foreach: (seconds, acqType) =>
-    test(s"PAH acquisition filter cannot be used with the short camera ($acqType)"):
-      val setup: IO[Observation.Id] =
-        for
-          p <- createProgram
-          t <- createTargetWithProfileAs(pi, p)
-          o <- createGnirsLongSlitObservationAs(pi, p, t)
-          _ <- setAcquisitionTimeAndCount(o, seconds, 1, 1645)
-          _ <- setAcquisitionFilter(o, "PAH")
-        yield o
-
-      setup.flatMap: oid =>
-        expect(
-          user     = pi,
-          query    = firstAtomConfigQuery(oid),
-          expected = List(
-            s"Could not generate a sequence for $oid: PAH acquisition filter cannot be used with short camera"
-          ).asLeft
         )
 
   test("[gnirs] the acquisition filter change costs the configured overhead"):
