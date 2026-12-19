@@ -74,8 +74,6 @@ ThisBuild / libraryDependencySchemes ++= Seq(
 )
 
 ThisBuild / tlBaseVersion      := "0.120"
-ThisBuild / scalaVersion       := "3.9.0"
-ThisBuild / crossScalaVersions := Seq("3.9.0")
 ThisBuild / scalacOptions     ++= Seq("-Xmax-inlines", "50") // Hash derivation fails with default of 32
 
 ThisBuild / Test / fork              := false
