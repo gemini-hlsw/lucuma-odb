@@ -11,8 +11,8 @@ import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Offset
 import lucuma.core.math.arb.ArbOffset
+import lucuma.core.model.sequence.imaging.Segment
 import lucuma.core.util.arb.ArbEnumerated
-import lucuma.odb.sequence.imaging.pattern.Segment
 import org.scalacheck.*
 import org.scalacheck.Arbitrary.arbitrary
 

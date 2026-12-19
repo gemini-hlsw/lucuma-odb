@@ -12,8 +12,8 @@ import lucuma.core.enums.StepGuideState
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Offset
 import lucuma.core.model.sequence.TelescopeConfig
+import lucuma.core.model.sequence.imaging.Segment
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
-import lucuma.odb.sequence.imaging.pattern.Segment
 import lucuma.odb.sequence.syntax.hash.*
 
 class VariantSuite extends munit.FunSuite:

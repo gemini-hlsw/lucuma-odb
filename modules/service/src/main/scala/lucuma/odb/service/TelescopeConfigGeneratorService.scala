@@ -17,12 +17,12 @@ import lucuma.core.math.Offset
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.TelescopeConfigSpec
+import lucuma.core.model.sequence.imaging.Segment
 import lucuma.odb.graphql.input.ImagingPatternInput
 import lucuma.odb.graphql.input.ImagingVariantInput
 import lucuma.odb.graphql.input.TelescopeConfigGeneratorInput
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.imaging.OffsetPattern
-import lucuma.odb.sequence.imaging.pattern.Segment
 import lucuma.odb.util.Codecs.angle_µas
 import lucuma.odb.util.Codecs.fixed_grid_shape
 import lucuma.odb.util.Codecs.guide_state

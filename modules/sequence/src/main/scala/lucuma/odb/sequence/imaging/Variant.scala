@@ -17,11 +17,11 @@ import lucuma.core.enums.StepGuideState
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Offset
 import lucuma.core.model.sequence.TelescopeConfig
+import lucuma.core.model.sequence.imaging.Expansion
+import lucuma.core.model.sequence.imaging.Pattern
+import lucuma.core.model.sequence.imaging.PatternGenerator
+import lucuma.core.model.sequence.imaging.Segment
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
-import lucuma.odb.sequence.imaging.pattern.Expansion
-import lucuma.odb.sequence.imaging.pattern.Pattern
-import lucuma.odb.sequence.imaging.pattern.PatternGenerator
-import lucuma.odb.sequence.imaging.pattern.Segment
 import lucuma.odb.sequence.syntax.hash.*
 import lucuma.odb.sequence.util.HashBytes
 import monocle.Lens
@@ -44,17 +44,7 @@ case class OffsetPattern(
   // The shapes that existed before patterns: every object position alone, or
   // bracketed by the same sky positions.
   private def skyBracket: Option[(TelescopeConfigGenerator, NonNegInt, TelescopeConfigGenerator)] =
-    def default(s: Segment): Boolean = s.guiding.forall(_ === s.copy(guiding = none).guideState)
-    def all(s: Segment): Boolean     = s.isAll && s.generatorIdx === 0 && default(s)
-    def sky(s: Segment, g: Int): Boolean = s.isSky && s.generatorIdx === g && default(s)
-
-    segments.toList match
-      case List(a) if all(a) =>
-        (generator(0), NonNegInt.MinValue, generator(1)).some
-      case List(b, a, c) if sky(b, 1) && all(a) && sky(c, 2) && b.count === c.count && generator(1) === generator(2) =>
-        b.count.map(n => (generator(0), NonNegInt.unsafeFrom(n.value), generator(1)))
-      case _ =>
-        none
+    Pattern.skyBracket(generator, segments).map((generator(0), _, generator(1)))
 
 object OffsetPattern:
 

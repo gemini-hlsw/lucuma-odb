@@ -9,8 +9,8 @@ import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
+import lucuma.core.model.sequence.imaging.Segment
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
-import lucuma.odb.sequence.imaging.pattern.Segment
 
 class ImagingSequenceSuite extends munit.FunSuite:
 

@@ -15,11 +15,11 @@ import lucuma.core.enums.WavelengthOrder
 import lucuma.core.math.Wavelength
 import lucuma.core.model.sequence.Atom
 import lucuma.core.model.sequence.TelescopeConfig
+import lucuma.core.model.sequence.imaging.Expansion
+import lucuma.core.model.sequence.imaging.Pattern
+import lucuma.core.model.sequence.imaging.Segment
 import lucuma.odb.sequence.data.ProtoAtom
 import lucuma.odb.sequence.data.ProtoStep
-import lucuma.odb.sequence.imaging.pattern.Expansion
-import lucuma.odb.sequence.imaging.pattern.Pattern
-import lucuma.odb.sequence.imaging.pattern.Segment
 import lucuma.odb.sequence.util.AtomBuilder
 
 import java.util.UUID

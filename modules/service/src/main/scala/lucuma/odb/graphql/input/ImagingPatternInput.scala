@@ -10,13 +10,13 @@ import grackle.Result
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.StepGuideState
 import lucuma.core.model.sequence.TelescopeConfig
+import lucuma.core.model.sequence.imaging.Pattern
+import lucuma.core.model.sequence.imaging.PatternGenerator
+import lucuma.core.model.sequence.imaging.Segment
 import lucuma.odb.data.OdbError
 import lucuma.odb.data.OdbErrorExtensions.*
 import lucuma.odb.graphql.binding.*
 import lucuma.odb.logic.Generator.SequenceAtomLimit
-import lucuma.odb.sequence.imaging.pattern.Pattern
-import lucuma.odb.sequence.imaging.pattern.PatternGenerator
-import lucuma.odb.sequence.imaging.pattern.Segment
 
 /**
  * A valid pattern.  Every segment has a guide state, apart from those on an
