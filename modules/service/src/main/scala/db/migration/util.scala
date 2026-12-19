@@ -9,11 +9,14 @@ import cats.effect.IO
 
 import java.io.InputStream
 
+// Top-level definitions cannot refer to `this`, so use a marker for the class loader.
+private object ClasspathAnchor
+
 val ByteChunkSize: Int =
   8192
 
 def fileFromClasspath(path: String): IO[InputStream] =
-  OptionT(IO.blocking(Option(this.getClass.getClassLoader.getResourceAsStream(path))))
+  OptionT(IO.blocking(Option(ClasspathAnchor.getClass.getClassLoader.getResourceAsStream(path))))
     .getOrRaise(new RuntimeException(s"Could not find input file: $path"))
 
 def filesFromClasspath(parent: String, fileNames: NonEmptyList[String]): NonEmptyList[(String, IO[InputStream])] =
