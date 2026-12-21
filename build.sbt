@@ -18,7 +18,7 @@ val catsVersion                  = "2.13.0"
 val circeVersion                 = "0.14.17"
 val circeRefinedVersion          = "0.15.1"
 val cirisVersion                 = "3.15.2"
-val clueVersion                  = "0.63.3"
+val clueVersion                  = "0.64.0"
 val declineVersion               = "2.6.2"
 val flywayVersion                = "13.15.0"
 val fs2AwsVersion                = "6.2.0"
@@ -34,7 +34,7 @@ val keySemaphoreVersion          = "0.3.0"
 val kittensVersion               = "3.5.0"
 val logbackVersion               = "1.6.10"
 val log4catsVersion              = "2.8.0"
-val lucumaCoreVersion            = "0.304.1"
+val lucumaCoreVersion            = "0.306.0"
 val lucumaRefinedVersion         = "0.1.4"
 val monocleVersion               = "3.3.0"
 val munitVersion                 = "1.3.7"
@@ -73,10 +73,8 @@ ThisBuild / libraryDependencySchemes ++= Seq(
   "org.tpolecat" %% "skunk-circe" % VersionScheme.Always
 )
 
-ThisBuild / tlBaseVersion      := "0.120"
-ThisBuild / scalaVersion       := "3.9.0"
-ThisBuild / crossScalaVersions := Seq("3.9.0")
-ThisBuild / scalacOptions     ++= Seq("-Xmax-inlines", "50") // Hash derivation fails with default of 32
+ThisBuild / tlBaseVersion      := "0.121"
+ThisBuild / scalacOptions     ++= Seq("-Xmax-inlines", "50", "-Xmax-fuel:2000") // Hash derivation fails with default of 32
 
 ThisBuild / Test / fork              := false
 ThisBuild / Test / parallelExecution := true
@@ -125,7 +123,7 @@ ThisBuild / githubWorkflowEnv += munitFlakyOk
 ThisBuild / githubWorkflowEnv += ("PYEXPLORE_TOKEN" -> "${{ secrets.PYEXPLORE_TOKEN }}")
 
 // The compiler overflows the default stack on the service module.
-ThisBuild / githubWorkflowSbtCommand := "sbt -v -J-Xmx6g -J-Xss4M"
+ThisBuild / githubWorkflowSbtCommand := "sbt -v -J-Xmx6g -J-Xss8M"
 
 ThisBuild / githubWorkflowBuildPreamble ~= { steps =>
   Seq(

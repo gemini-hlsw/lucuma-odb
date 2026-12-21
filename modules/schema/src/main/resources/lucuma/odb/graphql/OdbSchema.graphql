@@ -23722,6 +23722,11 @@ enum CalibrationRole {
   CalibrationRole DaytimeMaskImage
   """
   DAYTIME_MASK_IMAGE
+
+  """
+  CalibrationRole DaytimeDark
+  """
+  DAYTIME_DARK
 }
 
 """
