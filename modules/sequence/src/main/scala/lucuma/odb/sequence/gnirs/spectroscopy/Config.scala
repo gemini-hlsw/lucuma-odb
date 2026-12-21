@@ -55,11 +55,12 @@ case class Config(
     primaryWavelength.centralWavelength
 
   /**
-   * The camera the acquisition images are taken with: always the blue one, since the
-   * acquisition filters are all short of the blue/red boundary.  For blue-camera science
-   * this is just the science camera; red-camera (thermal-IR) science is acquired with the
-   * blue camera at the same pixel scale, as the GNIRS instrument scientists prescribe and
-   * as the OCS did.  The pixel scale is never mixed within an observation.
+   * The camera the acquisition images are taken with: always the blue one.  For blue-camera
+   * science this is just the science camera; red-camera (thermal-IR) science is acquired
+   * with the blue camera at the same pixel scale, as the GNIRS instrument scientists
+   * prescribe and as the OCS did.  Every automatic acquisition filter is short of the
+   * blue/red boundary; PAH (3.3µm) is not, but is used only when chosen explicitly.  The
+   * pixel scale is never mixed within an observation.
    */
   def acquisitionCamera: GnirsCamera =
     camera.blue

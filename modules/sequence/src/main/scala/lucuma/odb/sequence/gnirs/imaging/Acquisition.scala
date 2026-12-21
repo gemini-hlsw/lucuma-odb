@@ -187,16 +187,12 @@ object Acquisition:
           sequenceError("GNIRS Imaging requires a positive acquisition exposure time.")
         )
         .flatMap(t => itcReadMode(t).bimap(sequenceError, (t, _)))
-        .flatMap: (t, acqReadMode) =>
+        .map: (t, acqReadMode) =>
           val mode           = config.acquisition.resolvedMode(t, GnirsAcquisitionMode.Faint.DefaultImagingSkyOffset, pinnedAcqType)
           val selFilter      = config.acquisition.selectedFilter(mode, firstFilter)
           val coadds: PosInt = config.acquisition.resolvedCoadds(t)
-          // PAH on the short camera is rejected whatever the brightness type, as in
-          // spectroscopy, even though only Very Bright / Bright image through the table.
-          firstStepFilterAndExposure(config.camera, selFilter)
-            .leftMap(sequenceError)
-            .map: (keyholeFilter, keyholeExposure) =>
-              val steps: Steps = StepComputer.compute(config.camera, mode, selFilter, keyholeFilter, keyholeExposure, coadds, t, acqReadMode)
-              Generator(builder, steps.initialAtom, steps.repeatingAtom)
+          val (keyholeFilter, keyholeExposure) = firstStepFilterAndExposure(config.camera, selFilter)
+          val steps: Steps = StepComputer.compute(config.camera, mode, selFilter, keyholeFilter, keyholeExposure, coadds, t, acqReadMode)
+          Generator(builder, steps.initialAtom, steps.repeatingAtom)
 
     generator.pure[F]

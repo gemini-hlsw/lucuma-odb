@@ -5,6 +5,8 @@ import cats.effect.IO
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.Flamingos2CustomSlitWidth
+import lucuma.core.enums.GnirsCamera
+import lucuma.core.enums.GnirsFilter
 import lucuma.odb.phase0.FileReader
 import lucuma.odb.phase0.FpuOption
 import lucuma.odb.phase0.ImagingRow
@@ -171,7 +173,20 @@ class Phase0LoaderSuite extends CatsEffectSuite:
       .compile
       .toList
       .map: rows =>
-        assertEquals(rows.length, 10)
+        assertEquals(rows.length, 14)
+        // H2 and PAH give the full keyhole field on either camera; PAH (3.3µm) takes the red ones.
+        val narrowBand =
+          rows
+            .map(_._1)
+            .filter(r => r.filter == GnirsFilter.H2 || r.filter == GnirsFilter.PAH)
+            .map(r => (r.filter, r.camera, r.img.fov.toMicroarcseconds))
+            .toSet
+        assertEquals(narrowBand, Set(
+          (GnirsFilter.H2,  GnirsCamera.ShortBlue, 20_000_000L),
+          (GnirsFilter.H2,  GnirsCamera.LongBlue,  20_000_000L),
+          (GnirsFilter.PAH, GnirsCamera.ShortRed,  20_000_000L),
+          (GnirsFilter.PAH, GnirsCamera.LongRed,   20_000_000L)
+        ))
 
   test("load alopeke configurations"):
     val rdr = FileReader[IO](imgFileName)
