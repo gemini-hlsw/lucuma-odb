@@ -1,7 +1,8 @@
 // Copyright (c) 2016-2026 Association of Universities for Research in Astronomy, Inc. (AURA)
 // For license information see LICENSE or https://opensource.org/licenses/BSD-3-Clause
 
-package lucuma.odb.graphql.query
+package lucuma.odb.graphql
+package query
 
 import cats.effect.IO
 import cats.effect.Resource
@@ -18,6 +19,7 @@ import lucuma.core.model.User
 import lucuma.core.syntax.string.*
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
+import lucuma.core.util.Timestamp
 import lucuma.itc.IntegrationTime
 import lucuma.odb.util.Codecs.observation_id
 import skunk.syntax.all.*
@@ -128,14 +130,20 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
       )
     )
 
+  // When the observation started: its first execution event other than a slew.
+  def startTime(oid: Observation.Id): IO[Timestamp] =
+    query(pi, s"""query { observation(observationId: "$oid") { execution { timestamps { startTime } } } }""")
+      .map(_.hcursor.downFields("observation", "execution", "timestamps", "startTime").require[Timestamp])
+
   // Moves an observation's execution two hours into the past, as if that much
-  // time had gone by since.  Nothing marks the tree.
+  // time had gone by since.  The visit times follow from the events.  Nothing
+  // marks the tree.
   def ageVisits(oid: Observation.Id): IO[Unit] =
     withSession: s =>
       s.execute(sql"""
-        UPDATE t_visit
-        SET    c_start = c_start - interval '2 hours',
-               c_end   = c_end   - interval '2 hours'
+        UPDATE t_execution_event
+        SET    c_client_time   = c_client_time   - interval '2 hours',
+               c_recorded_time = c_recorded_time - interval '2 hours'
         WHERE  c_observation_id = $observation_id
       """.command)(oid).void
 

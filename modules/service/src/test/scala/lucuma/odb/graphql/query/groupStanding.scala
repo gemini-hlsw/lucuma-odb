@@ -500,12 +500,11 @@ class groupStanding extends GroupTestSupport:
         )
 
   test("an execution event after its observation completed marks the tree, and moves the next window with the completion"):
-    val minI = 1.hrTimeSpan
     for
       p  <- createProgram
       o1 <- newObservation(p)
       o2 <- newObservation(p)
-      g  <- group(p, List(o1, o2), minI = Some(minI), strict = true)
+      g  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan), strict = true)
       v  <- recordVisitAs(serviceUser, o1)
       ss <- scienceStepIds(serviceUser, o1)
       _  <- ss.traverse_(sid => addEndStepEvent(sid, v))
@@ -520,9 +519,9 @@ class groupStanding extends GroupTestSupport:
       a  <- allowedStart(g)
     yield
       assert(t1 > t0, "the event moves the completion")
-      assertEquals(b, ("READY", Some(t0 +| minI)))
-      assertEquals(m, ("PENDING", Some(t0 +| minI)))
-      assertEquals(a, ("READY", Some(t1 +| minI)))
+      assertEquals(b, ("READY", Some(t0)))
+      assertEquals(m, ("PENDING", Some(t0)))
+      assertEquals(a, ("READY", Some(t1)))
 
   test("an execution event while its observation executes leaves the tree ready"):
     for
@@ -600,7 +599,7 @@ class groupStanding extends GroupTestSupport:
         WHERE  c_group_id = $group_id
       """.command)(gid).void
 
-  test("an ongoing group's allowed window end is stored as its tree's re-evaluation time"):
+  test("an ongoing group's latest allowed start is stored as its tree's re-evaluation time"):
     val maxI = 1.hrTimeSpan
     for
       p  <- createProgram
@@ -609,14 +608,14 @@ class groupStanding extends GroupTestSupport:
       g  <- group(p, List(o1, o2), maxI = Some(maxI), strict = true)
       _  <- completeObservation(o1)
       _  <- refresh
-      t  <- completionTime(o1)
+      t  <- startTime(o1)
       ra <- reevaluateAt(g)
       js <- observationStanding(o2)
     yield
       assertEquals(ra, Some(t +| maxI))
       assertEquals(js, viable())
 
-  test("a maximum interval that isn't strict ends the preferred window, whose end is the re-evaluation time"):
+  test("a maximum interval that isn't strict limits the preferred window, whose latest start is the re-evaluation time"):
     val maxI = 1.hrTimeSpan
     for
       p  <- createProgram
@@ -625,9 +624,30 @@ class groupStanding extends GroupTestSupport:
       g  <- group(p, List(o1, o2), maxI = Some(maxI))
       _  <- completeObservation(o1)
       _  <- refresh
-      t  <- completionTime(o1)
+      t  <- startTime(o1)
       ra <- reevaluateAt(g)
     yield assertEquals(ra, Some(t +| maxI))
+
+  test("an observation starting marks its tree, and starts the maximum interval while it executes"):
+    val maxI = 1.hrTimeSpan
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2), maxI = Some(maxI), strict = true)
+      _  <- runObscalcUpdate(p, o1)
+      _  <- refresh
+      rb <- reevaluateAt(g)
+      _  <- startObservation(o1)
+      _  <- runObscalcUpdate(p, o1)
+      js <- observationStanding(o2)
+      _  <- refresh
+      s  <- startTime(o1)
+      ra <- reevaluateAt(g)
+    yield
+      assertEquals(rb, None)
+      assertEquals(js, viable("PENDING"))
+      assertEquals(ra, Some(s +| maxI))
 
   test("a missed maximum interval that isn't strict is permitted once the tree is re-evaluated, with no edit"):
     for
@@ -653,19 +673,18 @@ class groupStanding extends GroupTestSupport:
       assertEquals(bs, viable("PENDING"))
       assertEquals(as, viable())
 
-  test("time accounting moving a visitor observation's charge end marks its tree"):
-    val maxI = 1.hrTimeSpan
+  test("time accounting moving a visitor observation's charge end marks its tree, and moves the next window"):
     for
       p  <- createProgram
       t  <- createTargetWithProfileAs(pi, p)
-      o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.ZorroSpeckle, t)
+      o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.AlopekeSpeckle, t)
       o2 <- newObservation(p)
-      g  <- group(p, List(o1, o2), maxI = Some(maxI), strict = true)
+      g  <- group(p, List(o1, o2), maxI = Some(3.hrTimeSpan), strict = true)
       _  <- addSlewEventAs(serviceUser, o1, SlewStage.StartSlew)
       _  <- declareCompleteDirectly(o1)
       _  <- refresh
       c  <- completionTime(o1)   // the slew
-      rb <- reevaluateAt(g)
+      b  <- allowedStart(g)
       // As the sweep does once the next visit at the site starts.
       _  <- withSession(_.execute(sql"""
               UPDATE t_visit
@@ -674,11 +693,11 @@ class groupStanding extends GroupTestSupport:
             """.command)(o1))
       js <- observationStanding(o2)
       _  <- refresh
-      ra <- reevaluateAt(g)
+      a  <- allowedStart(g)
     yield
-      assertEquals(rb, Some(c +| maxI))
+      assertEquals(b, ("READY", Some(c)))
       assertEquals(js, viable("PENDING"))
-      assertEquals(ra, Some(c +| 2.hrTimeSpan +| maxI))
+      assertEquals(a, ("READY", Some(c +| 2.hrTimeSpan)))
 
   test("an ongoing group's window inside a group already decided still sets the re-evaluation time, for its own progress"):
     val maxI = 1.hrTimeSpan
@@ -692,7 +711,7 @@ class groupStanding extends GroupTestSupport:
       _  <- completeObservation(o1)
       _  <- completeObservation(a)
       _  <- refresh
-      t  <- completionTime(o1)
+      t  <- startTime(o1)
       st <- groupStatus(s)
       js <- groupStanding(s)
       ra <- reevaluateAt(g)

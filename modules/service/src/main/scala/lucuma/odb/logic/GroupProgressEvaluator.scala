@@ -80,12 +80,16 @@ import lucuma.odb.service.ObsExtract
  *     elements are already complete, since the completions left are checked
  *     without it.  Any unschedulable subgroup makes it unschedulable.  The
  *     rest of these rules are an AND group's constraints.
- *   - A cadence's intervals (a minimum of zero is none) are checked between
- *     consecutive elements in completion order: the later one must start no
- *     earlier than the minimum interval after the earlier one completes, and
- *     complete no later than the maximum interval after it.  An element still
- *     executing is checked against the last completion as soon as it starts.
- *     (Suspending it leaves it out, and so takes back the violation.)
+ *   - A cadence's intervals are measured from start to start, between
+ *     consecutive elements in the order they started: the later one must
+ *     start no earlier than the minimum interval after the earlier one did,
+ *     and no later than the maximum.  (One completed with no start of its
+ *     own, declared complete after only a slew, starts at its completion.)
+ *     They are checked as soon as the later one starts, though it is still
+ *     executing.  Suspending it leaves it out, and so takes back a violation.
+ *     An element that executes for longer than the maximum interval misses it
+ *     while still executing, since the next can't start until it completes.
+ *     A group with a cadence must have all of its observations at one site.
  *   - Consecutive timing isn't checked yet: neither its sequence nor its
  *     single night.
  *   - A same-night group must have all of its observations at one site, and
@@ -101,15 +105,16 @@ import lucuma.odb.service.ObsExtract
  *     the night of its last completion.
  *   - A violation makes the group unschedulable, unless waived or permitted
  *     (below), including a deadline that `now` has passed: the maximum
- *     interval since the last completion while elements remain, or the end of
- *     the completions' night with elements still to observe.  A night that ends before a strict minimum interval
- *     has passed is missed already.
+ *     interval since the last start while elements have yet to start, or the
+ *     end of the completions' night with elements still to observe.  A night
+ *     that ends before a strict minimum interval has passed is missed already
+ *     (once nothing is executing, which might still complete in time).
  *     A night in progress short of the minimum is settled once too few
  *     elements remain to make it up.
  *   - Each violation is located (`GroupConstraintViolation`): the element
  *     out of order, the element an interval is measured from, or the night.
  *     An active waiver of a violation accepts it, and it no longer counts.
- *     Waiving an interval measured from the last completion also lifts that
+ *     Waiving a maximum interval missed since the last start also lifts that
  *     limit on when the next element is allowed.  Waiving a night short of
  *     the per-night minimum accepts it, so the next element no longer has to
  *     be taken that night.
@@ -122,6 +127,8 @@ import lucuma.odb.service.ObsExtract
  *     Its intervals don't limit when its next element is allowed, only when
  *     it is preferred (see `GroupWindow`), and so don't make a night it could
  *     still reach missed already.
+ *   - The window is for the next element to start.  While one is executing it
+ *     is for that one to finish, which only the night constraints limit.
  */
 object GroupProgressEvaluator:
 
@@ -175,7 +182,7 @@ object GroupProgressEvaluator:
    * A group's progress as of `now`, and `reevaluateAt`, the earliest time
    * from `now` on at which time passing alone could change it: one of the
    * deadlines the evaluation compares `now` with (the maximum interval after
-   * the last completion, and the end of a night with completions).  It may
+   * the last start, and the end of a night with completions).  It may
    * come before the progress actually changes, but never after.  A deadline
    * reached just now is kept, since it is violated only once passed.
    */
@@ -251,6 +258,11 @@ object GroupProgressEvaluator:
 
     def isRemaining: Boolean =
       !complete && !unschedulable
+
+    // When it started, from which a cadence is measured.  One completed with
+    // no known start is taken to have started then.
+    def start: Option[Timestamp] =
+      startTime.orElse(completion)
 
   // `science` is the element of the leaf's science observation, which a
   // per-observation calibration goes with.
@@ -455,7 +467,7 @@ object GroupProgressEvaluator:
       completion    = Option.when(status === GroupStatus.Complete)(completions.lastOption.map(_._1)).flatten,
       unschedulable = status === GroupStatus.Unschedulable,
       started       = started,
-      startTime     = elements.flatMap(_.startTime).minOption,
+      startTime     = elements.flatMap(_.start).minOption,
       nights        = completions.flatMap(_._2.nights).toSet,
       sites         = elements.flatMap(_.sites).toSet
     )
@@ -579,7 +591,7 @@ object GroupProgressEvaluator:
       all.filter(_.rejected).map(e => RejectedElement(e.id))
 
     val minInterval: Option[TimeSpan] =
-      cadence.map(_.minimumInterval).filterNot(_.isZero)
+      cadence.map(_.minimumInterval)
 
     val maxInterval: Option[TimeSpan] =
       cadence.flatMap(_.maximumInterval)
@@ -610,13 +622,25 @@ object GroupProgressEvaluator:
     val countMet: Boolean =
       completions.size >= required.value
 
-    // Whether `later` started before the minimum interval had passed since a
-    // completion at `t`.
-    def startedTooSoon(t: Timestamp, later: Element): Boolean =
-      (for
-        min <- minInterval
-        s   <- later.startTime
-      yield s < (t +| min)).getOrElse(false)
+    // The elements that have started, in the order they did, and each but the
+    // first with the one before it.
+    val starts: List[(Timestamp, Element)] =
+      viable.mapFilter(e => e.start.tupleRight(e)).sortBy(_._1)
+
+    val consecutiveStarts: List[((Timestamp, Element), (Timestamp, Element))] =
+      starts.zip(starts.drop(1))
+
+    // The last start, from which a cadence's next interval is measured.
+    val lastStart: Option[(Timestamp, Element)] =
+      starts.lastOption
+
+    // Whether an element has started but is still to complete, and whether one
+    // has yet to start.
+    val executing: Boolean =
+      remaining.exists(_.start.isDefined)
+
+    val unstarted: Boolean =
+      remaining.exists(_.start.isEmpty)
 
     // The elements completed before an earlier one: either the earlier one is
     // still incomplete or it completed later.  Lazy, since only an ordered
@@ -638,45 +662,46 @@ object GroupProgressEvaluator:
           minimumWaived = n => isWaived(ObservationsPerNightMinimum(n))
         )
 
-    // Each completion but the first, with the one before it.
-    val consecutive: List[((Timestamp, Element), (Timestamp, Element))] =
-      completions.zip(completions.drop(1))
-
-    // The last completion, from which the next window is measured.
+    // The last completion, before which the next element can't start.
     val last: Option[(Timestamp, Element)] =
       completions.lastOption
 
     // A waiver takes effect only when the violation it names is found, so
     // that `waived` (below) lists every waiver that shaped the progress.  The
-    // waivers of intervals measured from the last completion, and of a short
-    // night in progress, also lift those limits on the next window.  An
+    // waivers of the maximum interval missed since the last start, and of a
+    // short night in progress, also lift those limits on the next window.  An
     // interval violation that the group permits does the same, and is listed
     // in `permitted`.
 
-    // The violations of the intervals measured from the last completion: an
-    // element still to do started too soon after it, and the maximum interval
-    // since it has passed while the group still needs more.
-    val minimumAfterLast: Option[GroupConstraintViolation] =
-      last.collect { case (t, e) if remaining.exists(startedTooSoon(t, _)) => MinimumInterval(e.id) }
-
+    // The violation of the maximum interval since the last start: it has
+    // passed while an element has yet to start.
     val maximumAfterLast: Option[GroupConstraintViolation] =
       for
         max    <- maxInterval
-        (t, e) <- last
-        if !countMet && now > (t +| max)
+        (s, e) <- lastStart
+        if unstarted && now > (s +| max)
       yield MaximumInterval(e.id)
 
-    // The maximum interval, while it is strict and its violation after the
-    // last completion isn't waived.
-    val lastMaximum: Option[TimeSpan] =
-      maxInterval.filter(_ => strict && !maximumAfterLast.exists(isAccepted))
+    // The latest the next element may start, per the maximum interval, if it
+    // is strict and its violation since the last start isn't waived.
+    val nextLatestStart: Option[Timestamp] =
+      for
+        max    <- maxInterval
+        (s, _) <- lastStart
+        if strict && !maximumAfterLast.exists(isAccepted)
+      yield s +| max
 
-    // The earliest the next element may start, per the minimum interval: the
-    // minimum interval after the last completion if the intervals are strict,
-    // but the last completion itself if they're lenient or a waiver accepts
-    // the minimum interval's violation measured from it.
+    // The earliest the next element may start: the last completion, or a
+    // strict minimum interval after the last start.  While an element is
+    // executing, that is the next element, and it has started already.
     val nextStart: Option[Timestamp] =
-      last.map((t, _) => minInterval.filter(_ => strict && !minimumAfterLast.exists(isAccepted)).fold(t)(t +| _))
+      last.map: (t, _) =>
+        val afterMinimum = for
+          min    <- minInterval
+          (s, _) <- lastStart
+          if strict && !executing
+        yield s +| min
+        (t :: afterMinimum.toList).max
 
     // A night in progress short of the per-night minimum must take the next
     // element, unless a waiver accepts its shortfall.
@@ -714,55 +739,52 @@ object GroupProgressEvaluator:
         case List(n) if sameNight && sites.size == 1 => Some(nightEnd(n.toLocalObservingNight, n.site))
         case _                                       => None
 
-    // One of the window's intervals, where an end of `Timestamp.Max` is none.
-    def windowInterval(start: Timestamp, end: Timestamp): GroupWindowInterval =
-      GroupWindowInterval.unsafeFrom(start, None, Option.when(end < Timestamp.Max)(end))
+    // One of the window's intervals, unless its limits leave nothing.  A latest
+    // start that isn't short of `end` limits nothing.
+    def windowInterval(start: Timestamp, latestStart: Option[Timestamp], end: Option[Timestamp]): Option[GroupWindowInterval] =
+      GroupWindowInterval.from(start, latestStart.filter(t => end.forall(t < _)), end)
 
-    // The allowed window ends at `Timestamp.Max` when nothing limits its end.
-    // (There is no window that would end before it starts, rather than one
-    // with its ends swapped, but then the group is unschedulable anyway: the
-    // minimum interval never exceeds the maximum, and a night that ends before
-    // the allowed window starts is a violation below.)  The preferred window
-    // narrows it by the intervals, strict or not, and there is none when that
-    // leaves nothing: a lenient group whose night ends before the minimum
-    // interval has passed gets no preferred window rather than a violation.
+    // The window, once the group has a completion to follow and something
+    // limits it.  (There is none when the limits leave nothing, but then the
+    // group is unschedulable, or will be as soon as a limit passes.)  The
+    // preferred interval narrows the allowed one by the cadence, strict or
+    // not, and there is none when that leaves nothing: a lenient group whose
+    // night ends before the minimum interval has passed gets no preferred
+    // interval rather than a violation.  An element still executing has met
+    // the cadence or not already, so only the end matters to it.
     val nextWindow: Option[GroupWindow] =
       for
-        (t, _) <- last
-        start0 <- nextStart
-        if minInterval.isDefined || maxInterval.isDefined || sameNight || perNight.isDefined
-        start   = (start0 :: perNight.flatMap(_.windowStart).toList).max
-        end     = (lastMaximum.map(t +| _).toList ++ sameNightEnd.toList ++ Option.when(nightShort)(perNight.flatMap(_.openNightEnd)).flatten.toList).minOption.getOrElse(Timestamp.Max)
-        if start <= end
-        pStart  = (start :: minInterval.map(t +| _).toList).max
-        pEnd    = (end :: maxInterval.map(t +| _).toList).min
-      yield GroupWindow(
-        preferred = Option.when(pStart <= pEnd)(windowInterval(pStart, pEnd)),
-        allowed   = windowInterval(start, end)
-      )
+        start0    <- nextStart
+        (s, _)    <- lastStart
+        timed      = cadence.isDefined && !executing
+        if timed || sameNight || perNight.isDefined
+        start      = (start0 :: perNight.flatMap(_.windowStart).toList).max
+        end        = (sameNightEnd.toList ++ Option.when(nightShort)(perNight.flatMap(_.openNightEnd)).flatten.toList).minOption
+        allowed   <- windowInterval(start, nextLatestStart.filter(_ => timed), end)
+        preferred  = if timed then windowInterval((start :: minInterval.map(s +| _).toList).max, maxInterval.map(s +| _), end)
+                     else Some(allowed)
+      yield GroupWindow(preferred, allowed)
 
     // The violations found, waived or not.  The group needs every subgroup,
-    // so any unschedulable one sinks it.  Each completion is checked against
-    // the one before it: it must have started after the minimum interval and
-    // completed within the maximum.  An element still executing comes after
-    // the last completion, and starting too soon can't be undone, so it is
-    // checked as soon as it starts.  The deadlines (the maximum interval, and
-    // the end of a same-night group's night, which the minimum interval may
-    // already reach) matter only while the group is short of completion.  For
-    // a same-night group, every night held to the rule but the last is a
-    // violation, and so is the last once it ends with elements still to do;
-    // a waived night is listed too, as accepted.
+    // so any unschedulable one sinks it.  Each element to have started is
+    // checked against the one that started before it, whether or not it has
+    // completed, since when it started can't be undone.  The deadlines (the
+    // maximum interval, and the end of a same-night group's night, which the
+    // minimum interval may already reach) matter only while the group is
+    // short of completion.  For a same-night group, every night held to the
+    // rule but the last is a violation, and so is the last once it ends with
+    // elements still to do; a waived night is listed too, as accepted.
     val found: List[GroupConstraintViolation] =
       List(
         viable.filter(_.unschedulable).flatMap(_.id.left.toOption).map(SubgroupUnschedulable(_)),
         rejections,
         if c.ordered then outOfOrder.map(e => Order(e.id)) else Nil,
-        consecutive.collect { case ((t0, e0), (_, e1)) if startedTooSoon(t0, e1) => MinimumInterval(e0.id) } ++
-          minimumAfterLast.toList,
+        minInterval.toList.flatMap: min =>
+          consecutiveStarts.collect { case ((s0, e0), (s1, _)) if s1 < (s0 +| min) => MinimumInterval(e0.id) },
         maxInterval.toList.flatMap: max =>
-          consecutive.collect { case ((t0, e0), (t1, _)) if TimeSpan.between(t0, t1) > max => MaximumInterval(e0.id) },
+          consecutiveStarts.collect { case ((s0, e0), (s1, _)) if s1 > (s0 +| max) => MaximumInterval(e0.id) },
         maximumAfterLast.toList,
-        if (sameNight || perNight.isDefined) && sites.size > 1 then List(MultipleSites) else Nil,
+        if (cadence.isDefined || sameNight || perNight.isDefined) && sites.size > 1 then List(MultipleSites) else Nil,
         if sameNight then
           sameNightsHeld.dropRight(1).map(SameNight(_)) ++
             sameNightsHeld.lastOption.filter(endsShort).map(SameNight(_)) ++
@@ -794,13 +816,13 @@ object GroupProgressEvaluator:
         case None             => GroupProgress.Pending(required)
 
     // The deadlines compared with `now` above, which time passing alone may
-    // pass: the maximum interval after the last completion, the end of the
+    // pass: the maximum interval after the last start, the end of the
     // night in progress for the per-night limits, and the end of each night
     // with completions for a same-night group (only the last of which may
     // still be to come).  Each may be passed without changing anything.
     val reevaluateAt: Option[Timestamp] =
       (
-        (for max <- maxInterval; (t, _) <- last yield t +| max).toList ++
+        (for max <- maxInterval; (s, _) <- lastStart yield s +| max).toList ++
         perNight.flatMap(_.openNightEnd).toList ++
         (if sameNight then sameNights.map(n => nightEnd(n.toLocalObservingNight, n.site)) else Nil)
       ).filter(t => t >= now && t < Timestamp.Max).minOption
