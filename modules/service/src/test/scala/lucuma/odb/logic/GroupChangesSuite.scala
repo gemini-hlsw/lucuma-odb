@@ -113,18 +113,18 @@ class GroupChangesSuite extends FunSuite:
     assertEquals(c.newMisses, List(maximum))
     assertEquals(c.granted, Nil)
 
-  test("making the intervals strict"):
+  test("making the timing strict"):
     val c = one(ongoing(permitted = List(minimum)), unschedulable(minimum)())
     assertEquals(c.newMisses, Nil)
-    assertEquals(c.cause, Some(Cause.IntervalsStrict(true)))
+    assertEquals(c.cause, Some(Cause.TimingStrict(true)))
 
-  test("making the intervals no longer strict"):
+  test("making the timing no longer strict"):
     val c = one(unschedulable(minimum)(), ongoing(permitted = List(minimum)))
-    assertEquals(c.cause, Some(Cause.IntervalsStrict(false)))
+    assertEquals(c.cause, Some(Cause.TimingStrict(false)))
 
   test("a violation that no longer applies"):
-    val c = one(unschedulable(Unwaivable.SameNightMultipleSites)(), ongoing())
-    assertEquals(c.cause, Some(Cause.NoLongerApply(NonEmptyList.one(Unwaivable.SameNightMultipleSites))))
+    val c = one(unschedulable(Unwaivable.MultipleSites)(), ongoing())
+    assertEquals(c.cause, Some(Cause.NoLongerApply(NonEmptyList.one(Unwaivable.MultipleSites))))
 
   test("a subgroup's change lists the parent and grandparent it made unschedulable"):
     val sub = Unwaivable.SubgroupUnschedulable(2L.groupId)

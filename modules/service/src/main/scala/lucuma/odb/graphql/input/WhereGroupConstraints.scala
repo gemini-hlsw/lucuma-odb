@@ -12,6 +12,8 @@ import grackle.Path
 import grackle.Predicate
 import grackle.Predicate.*
 import lucuma.core.enums.GroupConstraintsType
+import lucuma.core.enums.GroupNightsType
+import lucuma.core.enums.GroupTimingType
 import lucuma.core.util.TimeSpan
 import lucuma.odb.graphql.binding.*
 
@@ -38,36 +40,63 @@ object WhereGroupConstraints:
   private def isType(path: Path, tpe: GroupConstraintsType): Predicate =
     Eql(path / "type", Const(tpe))
 
+  // A filter on a field that groups with `lacking` timing don't have, which is
+  // null for them.  A comparison with null is itself null, and so is its
+  // negation, so that a NOT around the filter would leave them out.  Matching the
+  // timing type too makes the filter false for them, and its negation true.  An
+  // empty filter still matches every group.
+  private def notFor(path: Path, lacking: GroupTimingType)(filter: Predicate): Predicate =
+    filter match
+      case True => True
+      case p    => And(NEql(path / "whereTimingType", Const(lacking)), p)
+
   private def andBinding(path: Path): Matcher[Predicate] =
-    val OrderedBinding         = WhereBoolean.binding(path / "whereOrdered", BooleanBinding)
-    val MinimumIntervalBinding = WhereOptionOrder.binding[TimeSpan](path / "whereMinimumInterval", TimeSpanInput.Binding)
-    val MaximumIntervalBinding = WhereOptionOrder.binding[TimeSpan](path / "whereMaximumInterval", TimeSpanInput.Binding)
-    val StrictIntervalsBinding = WhereBoolean.binding(path / "whereStrictIntervals", BooleanBinding)
-    val SameNightBinding       = WhereBoolean.binding(path / "whereSameNight", BooleanBinding)
-    val MinimumPerNightBinding = WhereOptionOrder.binding[PosShort](path / "whereMinimumObservationsPerNight", PosShortBinding)
-    val MaximumPerNightBinding = WhereOptionOrder.binding[PosShort](path / "whereMaximumObservationsPerNight", PosShortBinding)
+    val OrderedBinding = WhereBoolean.binding(path / "whereOrdered", BooleanBinding)
+    val TimingBinding  = timingBinding(path)
     ObjectFieldsBinding.rmap:
       case List(
         OrderedBinding.Option("ordered", rOrdered),
+        TimingBinding.Option("timing", rTiming)
+      ) =>
+        (rOrdered, rTiming).parMapN: (ordered, timing) =>
+          and(List(Some(isType(path, GroupConstraintsType.And)), ordered, timing).flatten)
+
+  private def timingBinding(path: Path): Matcher[Predicate] =
+    val TypeBinding            = WhereEq.binding[GroupTimingType](path / "whereTimingType", GroupTimingTypeBinding)
+    val StrictBinding          = WhereBoolean.binding(path / "whereStrict", BooleanBinding)
+    val MinimumIntervalBinding = WhereOptionOrder.binding[TimeSpan](path / "whereMinimumInterval", TimeSpanInput.Binding)
+    val MaximumIntervalBinding = WhereOptionOrder.binding[TimeSpan](path / "whereMaximumInterval", TimeSpanInput.Binding)
+    val NightsBinding          = nightsBinding(path)
+    ObjectFieldsBinding.rmap:
+      case List(
+        TypeBinding.Option("type", rType),
+        StrictBinding.Option("strict", rStrict),
         MinimumIntervalBinding.Option("minimumInterval", rMinimumInterval),
         MaximumIntervalBinding.Option("maximumInterval", rMaximumInterval),
-        StrictIntervalsBinding.Option("strictIntervals", rStrictIntervals),
-        SameNightBinding.Option("sameNight", rSameNight),
-        MinimumPerNightBinding.Option("minimumObservationsPerNight", rMinimumPerNight),
-        MaximumPerNightBinding.Option("maximumObservationsPerNight", rMaximumPerNight)
+        NightsBinding.Option("nights", rNights)
       ) =>
-        (rOrdered, rMinimumInterval, rMaximumInterval, rStrictIntervals, rSameNight, rMinimumPerNight, rMaximumPerNight).parMapN:
-          (ordered, minimumInterval, maximumInterval, strictIntervals, sameNight, minimumPerNight, maximumPerNight) =>
+        (rType, rStrict, rMinimumInterval, rMaximumInterval, rNights).parMapN:
+          (tpe, strict, minimumInterval, maximumInterval, nights) =>
             and(List(
-              Some(isType(path, GroupConstraintsType.And)),
-              ordered,
+              tpe,
+              strict.map(notFor(path, GroupTimingType.NoTiming)),
               minimumInterval,
               maximumInterval,
-              strictIntervals,
-              sameNight,
-              minimumPerNight,
-              maximumPerNight
+              nights
             ).flatten)
+
+  private def nightsBinding(path: Path): Matcher[Predicate] =
+    val TypeBinding    = WhereEq.binding[GroupNightsType](path / "whereNightsType", GroupNightsTypeBinding)
+    val MinimumBinding = WhereOptionOrder.binding[PosShort](path / "whereMinimumPerNight", PosShortBinding)
+    val MaximumBinding = WhereOptionOrder.binding[PosShort](path / "whereMaximumPerNight", PosShortBinding)
+    ObjectFieldsBinding.rmap:
+      case List(
+        TypeBinding.Option("type", rType),
+        MinimumBinding.Option("minimum", rMinimum),
+        MaximumBinding.Option("maximum", rMaximum)
+      ) =>
+        (rType, rMinimum, rMaximum).parMapN: (tpe, minimum, maximum) =>
+          and(List(tpe.map(notFor(path, GroupTimingType.Consecutive)), minimum, maximum).flatten)
 
   private def orBinding(path: Path): Matcher[Predicate] =
     val MinimumRequiredBinding = WhereOrder.binding[PosShort](path / "whereMinimumRequired", PosShortBinding)

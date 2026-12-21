@@ -8,6 +8,8 @@ import io.circe.literal.*
 import io.circe.testing.ArbitraryInstances
 import io.circe.testing.CodecTests
 import lucuma.core.model.group.GroupConstraints
+import lucuma.core.model.group.GroupNights
+import lucuma.core.model.group.GroupTiming
 import lucuma.core.model.group.arb.ArbGroupConstraints
 import lucuma.core.util.TimeSpan
 import munit.DisciplineSuite
@@ -34,30 +36,41 @@ class GroupConstraintsSuite extends DisciplineSuite with ArbitraryInstances {
       Right(GroupConstraints.Or(PosShort.unsafeFrom(2)))
     )
 
-  test("an AND group's constraints decode from the GraphQL shape"):
+  test("an AND group's cadence decodes from the GraphQL shape"):
     val js =
       json"""
         {
           "type": "AND",
           "ordered": true,
-          "minimumInterval": { "microseconds": 3600000000 },
-          "maximumInterval": null,
-          "strictIntervals": false,
-          "sameNight": false,
-          "minimumObservationsPerNight": null,
-          "maximumObservationsPerNight": 3
+          "timing": {
+            "type": "CADENCE",
+            "strict": true,
+            "minimumInterval": { "microseconds": 3600000000 },
+            "maximumInterval": null,
+            "nights": { "type": "PER_NIGHT", "minimum": 1, "maximum": 3 }
+          }
         }
       """
-    assertEquals(
-      js.as[GroupConstraints],
-      Right(
-        GroupConstraints.And.Default.copy(
-          ordered                     = true,
-          minimumInterval             = TimeSpan.fromHours(1),
-          maximumObservationsPerNight = Some(PosShort.unsafeFrom(3))
-        )
-      )
+    val timing = GroupTiming.Cadence(
+      strict          = true,
+      minimumInterval = TimeSpan.unsafeFromMicroseconds(3600000000L),
+      maximumInterval = None,
+      nights          = GroupNights.PerNight(PosShort.unsafeFrom(1), Some(PosShort.unsafeFrom(3)))
     )
+    assertEquals(js.as[GroupConstraints], Right(GroupConstraints.And(ordered = true, timing)))
+
+  test("an AND group without timing, and a consecutive one, decode from the GraphQL shape"):
+    assertEquals(
+      json"""{ "type": "AND", "ordered": false, "timing": { "type": "NO_TIMING", "nights": { "type": "SAME_NIGHT" } } }""".as[GroupConstraints],
+      Right(GroupConstraints.And(ordered = false, GroupTiming.NoTiming(GroupNights.SameNight)))
+    )
+    assertEquals(
+      json"""{ "type": "AND", "ordered": false, "timing": { "type": "CONSECUTIVE", "strict": false } }""".as[GroupConstraints],
+      Right(GroupConstraints.And(ordered = false, GroupTiming.Consecutive(strict = false)))
+    )
+
+  test("timing without its nights doesn't decode"):
+    assert(json"""{ "type": "AND", "ordered": false, "timing": { "type": "NO_TIMING" } }""".as[GroupConstraints].isLeft)
 
   test("an OR group's constraints need a minimum"):
     assert(json"""{ "type": "OR" }""".as[GroupConstraints].isLeft)

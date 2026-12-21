@@ -176,8 +176,8 @@ object GroupNotificationMessage:
 
     private val cause: List[Line] =
       change.cause.toList.flatMap:
-        case Cause.IntervalsStrict(true)  => List(text("The interval constraint was made strict, so its misses now block the group."))
-        case Cause.IntervalsStrict(false) => List(text("The interval constraint is no longer strict, so its misses no longer block the group."))
+        case Cause.TimingStrict(true)     => List(text("The group's timing was made strict, so its misses now block the group."))
+        case Cause.TimingStrict(false)    => List(text("The group's timing is no longer strict, so its misses no longer block the group."))
         case Cause.NoLongerApply(vs)      => text("These violations no longer apply:") :: vs.toList.map(v => line(neutralView(v)))
         case Cause.Other                  => List(text("The group or its observations changed."))
 

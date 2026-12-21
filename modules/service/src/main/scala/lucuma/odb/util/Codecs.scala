@@ -594,6 +594,12 @@ trait Codecs extends CoreCodecs {
   val group_constraints_type: Codec[GroupConstraintsType] =
     enumerated(Type("e_group_constraints_type"))
 
+  val group_timing_type: Codec[GroupTimingType] =
+    enumerated(Type("e_group_timing_type"))
+
+  val group_nights_type: Codec[GroupNightsType] =
+    enumerated(Type("e_group_nights_type"))
+
   val group_standing_status: Codec[GroupStandingStatus] =
     enumerated(Type("e_group_standing"))
 

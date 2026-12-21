@@ -933,7 +933,7 @@ class groupStanding extends GroupTestSupport:
       assertEquals(count(ms, "Failed to calculate"), 0)
       assertEquals(count(ms, "Recalculating the group standing"), 1)
 
-  test("making a group's intervals strict marks its tree"):
+  test("making a group's cadence strict marks its tree"):
     for
       p  <- createProgram
       o1 <- newObservation(p)
@@ -943,7 +943,7 @@ class groupStanding extends GroupTestSupport:
       _  <- startObservation(o2)
       _  <- refresh
       b  <- observationStanding(o2)
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { strictIntervals: true } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { cadence: { strict: true } } } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- refresh
       a  <- observationStanding(o2)
     yield
