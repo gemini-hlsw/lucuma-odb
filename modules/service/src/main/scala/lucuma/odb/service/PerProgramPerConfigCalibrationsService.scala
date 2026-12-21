@@ -11,6 +11,8 @@ import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.PosInt
 import eu.timepit.refined.types.string.NonEmptyString
 import lucuma.core.enums.CalibrationRole
+import lucuma.core.enums.GmosBinning
+import lucuma.core.enums.GmosRoi
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.ProgramType
 import lucuma.core.enums.ScienceBand
@@ -26,6 +28,8 @@ import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.Target
 import lucuma.core.model.group.GroupConstraints
+import lucuma.core.model.sequence.gmos.GmosCcdMode
+import lucuma.core.util.TimeSpan
 import lucuma.odb.data.Existence
 import lucuma.odb.data.ExposureTimeModeRole
 import lucuma.odb.data.GroupTree
@@ -47,6 +51,7 @@ import lucuma.odb.service.CalibrationConfigSubset.*
 import lucuma.odb.service.Services.ServiceAccess
 import lucuma.odb.service.Services.Syntax.*
 import lucuma.odb.util.Codecs.*
+import lucuma.odb.util.GmosCodecs.*
 import lucuma.refined.*
 import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.LoggerFactory
@@ -150,7 +155,7 @@ object PerProgramPerConfigCalibrationsService:
                           program_id
                         ),
                     system = true,
-                    calibrationRoles = List(CalibrationRole.Twilight, CalibrationRole.SpectroPhotometric, CalibrationRole.DaytimeMaskImage)
+                    calibrationRoles = List(CalibrationRole.Twilight, CalibrationRole.SpectroPhotometric, CalibrationRole.DaytimeMaskImage, CalibrationRole.DaytimeDark)
                   ).map(_.toOption)
               }
             case _ => none.pure[F]
@@ -429,6 +434,105 @@ object PerProgramPerConfigCalibrationsService:
               _         <- (info"Program $pid removed MOS mask flats $removable").whenA(removable.nonEmpty)
             yield (added, removable)
 
+      // What a nod & shuffle dark has to match in the science it calibrates.
+      private case class NodAndShuffleDarkKey(
+        site:            Site,
+        timePerPosition: TimeSpan,
+        shuffleOffset:   PosInt,
+        shuffleCycles:   PosInt,
+        ccdMode:         GmosCcdMode,
+        roi:             GmosRoi
+      )
+
+      // A science observation that nods and shuffles.
+      private case class NodAndShuffleUse(
+        oid:      Observation.Id,
+        modeType: ObservingModeType,
+        band:     Option[ScienceBand]
+      )
+
+      private def nodAndShuffleDarkKey(site: Site, config: SpectroscopyConfig[?, ?, ?]): Option[NodAndShuffleDarkKey] =
+        config.resolvedNodAndShuffle.flatMap(_.toOption).map: resolved =>
+          NodAndShuffleDarkKey(
+            site,
+            resolved.timePerPosition,
+            resolved.nodAndShuffle.shuffleOffset,
+            resolved.nodAndShuffle.shuffleCycles,
+            config.ccdMode,
+            config.roi
+          )
+
+      // The key of each observation whose mode has the option on and resolved.
+      private def nodAndShuffleDarkKeys(
+        modes: List[(Observation.Id, ObservingModeType)]
+      ): F[Map[Observation.Id, NodAndShuffleDarkKey]] =
+        def in(modeType: ObservingModeType): List[Observation.Id] =
+          modes.collect { case (oid, t) if t === modeType => oid }
+
+        def keys[C <: SpectroscopyConfig[?, ?, ?]](site: Site, configs: Map[Observation.Id, C]): Map[Observation.Id, NodAndShuffleDarkKey] =
+          configs.flatMap((oid, config) => nodAndShuffleDarkKey(site, config).tupleLeft(oid))
+
+        for
+          northLongSlit <- gmosLongSlitService.selectNorth(in(ObservingModeType.GmosNorthLongSlit))
+          southLongSlit <- gmosLongSlitService.selectSouth(in(ObservingModeType.GmosSouthLongSlit))
+          southIfu      <- gmosIfuService.selectSouth(in(ObservingModeType.GmosSouthIfu))
+        yield keys(Site.GN, northLongSlit) ++ keys(Site.GS, southLongSlit) ++ keys(Site.GS, southIfu)
+
+      // One dark observation per nod & shuffle configuration in use, with the
+      // mode of the lowest-id observation that has it.  A dark whose
+      // configuration is no longer in use is removed unless it was taken, and
+      // a changed configuration gets a new dark.  The science counts from
+      // Defined on and still when Completed, as for the other shared
+      // calibrations: its darks are daytime ones, often taken after it.
+      private def syncNodAndShuffleDarks(pid: Program.Id)(using Transaction[F], ServiceAccess): F[(List[Observation.Id], List[Observation.Id])] =
+        // The default binning follows the target and the conditions, which a
+        // dark has none of, so the science's binning is made explicit.
+        def pinBinning(oid: Observation.Id, modeType: ObservingModeType, ccdMode: GmosCcdMode): F[Unit] =
+          Statements.NodAndShuffleModeTables.get(modeType).traverse_ : table =>
+            session.execute(Statements.updateBinning(table))((ccdMode.xBin.value, ccdMode.yBin.value, oid)).void
+
+        def bestBand(uses: NonEmptyList[NodAndShuffleUse]): Option[ScienceBand] =
+          uses.toList.flatMap(_.band).minOption
+
+        def create(cg: Group.Id, key: NodAndShuffleDarkKey, uses: NonEmptyList[NodAndShuffleUse]): F[Observation.Id] =
+          val source: NodAndShuffleUse = uses.minimumBy(_.oid)
+          for
+            oid <- insertDaytimeCalibration(pid, cg, CalibrationRole.DaytimeDark)
+            _   <- replaceObservingMode(source.oid, source.modeType.some, oid, none)
+            _   <- pinBinning(oid, source.modeType, key.ccdMode)
+            _   <- setBand(oid, bestBand(uses))
+          yield oid
+
+        session.unique(Statements.selectProgramType)(pid).flatMap:
+          case ProgramType.Calibration =>
+            (List.empty[Observation.Id], List.empty[Observation.Id]).pure[F]
+          case _                       =>
+            for
+              present   <- session.execute(Statements.selectNodAndShuffleUses)(pid).map(_.map(NodAndShuffleUse.apply))
+              uses      <- onlyCalibrationRelevant(present, _.oid)
+              useKeys   <- nodAndShuffleDarkKeys(uses.map(u => (u.oid, u.modeType)))
+              byKey      = uses
+                             .flatMap(u => useKeys.get(u.oid).tupleRight(u))
+                             .groupMap(_._1)(_._2)
+                             .flatMap((key, us) => NonEmptyList.fromList(us).tupleLeft(key))
+              darks     <- session.execute(Statements.selectNodAndShuffleDarks)(pid)
+              darkKeys  <- nodAndShuffleDarkKeys(darks.collect { case (oid, Some(modeType)) => (oid, modeType) })
+              unused     = darks.map(_._1).filterNot(oid => darkKeys.get(oid).exists(byKey.contains))
+              removable <- excludeOngoingAndCompleted(unused, identity)
+              _         <- NonEmptyList.fromList(removable).traverse_(observationService.deleteCalibrationObservations)
+              kept       = darks.map(_._1).filterNot(removable.contains)
+              covered    = kept.flatMap(darkKeys.get).toSet
+              // An untaken dark follows the best band of the science it serves.
+              untaken   <- excludeOngoingAndCompleted(kept, identity)
+              _         <- untaken.traverse_ : oid =>
+                             darkKeys.get(oid).flatMap(byKey.get).traverse_(us => setBand(oid, bestBand(us)))
+              missing    = byKey.toList.filterNot((key, _) => covered(key)).sortBy(_._2.map(_.oid).minimum)
+              parent    <- calibrationsGroup(pid, missing.size)
+              added     <- parent.fold(List.empty[Observation.Id].pure[F])(cg => missing.traverse(create(cg, _, _)))
+              _         <- (info"Program $pid added nod & shuffle darks $added").whenA(added.nonEmpty)
+              _         <- (info"Program $pid removed nod & shuffle darks $removable").whenA(removable.nonEmpty)
+            yield (added, removable)
+
       // Update the signal to noise at wavelength for each calbiration observation depending
       // on the average wavelength of the configuration.  The spec-phot ETM is a fixed time
       // and count, so only its band follows the science.
@@ -660,9 +764,10 @@ object PerProgramPerConfigCalibrationsService:
           orphanedArcs   <- cleanupOrphanedSpecPhotGroups(pid)
           addedArcs      <- syncDaytimeArcs(pid)
           (addedFlats, removedFlats) <- syncMosMaskFlats(pid)
+          (addedDarks, removedDarks) <- syncNodAndShuffleDarks(pid)
           // Delete the calibration group if empty
           _              <- deleteEmptyCalibrationGroup(pid)
-        } yield (addedOids ++ addedArcs ++ addedFlats, removedOids ++ orphanedArcs ++ removedFlats)
+        } yield (addedOids ++ addedArcs ++ addedFlats ++ addedDarks, removedOids ++ orphanedArcs ++ removedFlats ++ removedDarks)
 
   object Statements:
 
@@ -753,6 +858,46 @@ object PerProgramPerConfigCalibrationsService:
           AND o.c_existence        = 'present'
         ORDER BY o.c_observation_id
       """.query(observation_id *: attachment_id.opt *: text.opt)
+
+    // Present science observations whose mode nods and shuffles.
+    val selectNodAndShuffleUses: Query[Program.Id, (Observation.Id, ObservingModeType, Option[ScienceBand])] =
+      sql"""
+        SELECT o.c_observation_id, o.c_observing_mode_type, o.c_science_band
+        FROM t_observation o
+        JOIN t_gmos_nod_and_shuffle_config ns ON ns.c_observation_id = o.c_observation_id
+        WHERE o.c_program_id       = $program_id
+          AND o.c_calibration_role IS NULL
+          AND o.c_existence        = 'present'
+          AND o.c_observing_mode_type IS NOT NULL
+        ORDER BY o.c_observation_id
+      """.query(observation_id *: observing_mode_type *: science_band.opt)
+
+    // The mode tables of the observing modes that nod and shuffle.
+    val NodAndShuffleModeTables: Map[ObservingModeType, String] =
+      Map(
+        ObservingModeType.GmosNorthLongSlit -> "t_gmos_north_long_slit",
+        ObservingModeType.GmosSouthLongSlit -> "t_gmos_south_long_slit",
+        ObservingModeType.GmosSouthIfu      -> "t_gmos_south_ifu"
+      )
+
+    def updateBinning(table: String): Command[(GmosBinning, GmosBinning, Observation.Id)] =
+      sql"""
+        UPDATE #$table
+        SET    c_xbin = $gmos_binning,
+               c_ybin = $gmos_binning
+        WHERE  c_observation_id = $observation_id
+      """.command
+
+    // Present nod & shuffle darks with the mode they copied.
+    val selectNodAndShuffleDarks: Query[Program.Id, (Observation.Id, Option[ObservingModeType])] =
+      sql"""
+        SELECT o.c_observation_id, o.c_observing_mode_type
+        FROM t_observation o
+        WHERE o.c_program_id       = $program_id
+          AND o.c_calibration_role = 'daytime_dark'
+          AND o.c_existence        = 'present'
+        ORDER BY o.c_observation_id
+      """.query(observation_id *: observing_mode_type.opt)
 
     val upsertMosMaskFlatFile: Command[(Observation.Id, String)] =
       sql"""

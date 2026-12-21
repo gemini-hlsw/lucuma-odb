@@ -11,6 +11,7 @@ import cats.data.EitherT
 import cats.data.NonEmptyList
 import cats.data.NonEmptyVector
 import cats.data.State
+import cats.syntax.applicative.*
 import cats.syntax.either.*
 import cats.syntax.flatMap.*
 import cats.syntax.foldable.*
@@ -46,10 +47,12 @@ import lucuma.core.math.WavelengthDither
 import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.Atom
+import lucuma.core.model.sequence.StepConfig
 import lucuma.core.model.sequence.StepViolation
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.DynamicConfig.GmosNorth
 import lucuma.core.model.sequence.gmos.DynamicConfig.GmosSouth
+import lucuma.core.model.sequence.gmos.GmosFpuMask
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.core.model.sequence.gmos.StaticConfig
@@ -63,6 +66,7 @@ import lucuma.itc.IntegrationTime
 import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.SmartGcalExpander.Calibration
 import lucuma.odb.sequence.data.ProtoStep
+import lucuma.odb.sequence.daytimecal.DaytimeCalibration
 import lucuma.odb.sequence.util.AtomBuilder
 import lucuma.odb.sequence.util.DaytimeSmartGcal
 import monocle.Lens
@@ -119,16 +123,26 @@ object Science:
     def minusCalValidityPeriod: Timestamp =
       t -| CalValidityPeriod
 
+  /** How many darks a nod & shuffle dark observation takes, as in the OT template. */
+  val NodAndShuffleDarkCount: Int = 15
+
   /**
-   * The nod & shuffle a science sequence is generated with, if its defaults
-   * can be worked out.  Only the science observation nods and shuffles: its
-   * calibrations are taken without it.
+   * The nod & shuffle a sequence is generated with, if its defaults can be
+   * worked out.  The science observation nods and shuffles, and its darks
+   * shuffle as it does without nodding.  Its other calibrations are taken
+   * without it.
    */
   def nodAndShuffle[G, L, U](
     config:  Config[G, L, U],
     calRole: Option[CalibrationRole]
   ): Option[Either[String, GmosNodAndShuffleConfig.Resolved]] =
-    config.resolvedNodAndShuffle.filter(_ => calRole.isEmpty)
+    calRole match
+      case None                              =>
+        config.resolvedNodAndShuffle
+      case Some(CalibrationRole.DaytimeDark) =>
+        config.resolvedNodAndShuffle.map(_.map(r => r.copy(nodAndShuffle = r.nodAndShuffle.forDark)))
+      case Some(_)                           =>
+        None
 
   /**
    * The times of a science step.
@@ -421,6 +435,22 @@ object Science:
               a <- arcStep(TelescopeConfig(Offset.Zero, StepGuideState.Disabled, OffsetPurpose.Object), ObserveClass.DayCal)
             yield a
 
+      /**
+       * The darks of a nod & shuffle dark calibration.  They read out as the
+       * science does and expose for its time per position.  The rest is as
+       * in the OT template: through the mirror and r, with no focal plane unit.
+       */
+      def nodAndShuffleDarks(config: Config[G, L, U], timePerPosition: TimeSpan): NonEmptyList[ProtoStep[D]] =
+        val dark = eval:
+          for
+            _ <- setup(config, timePerPosition)
+            _ <- optics.grating := none[(G, GmosGratingOrder, Wavelength)]
+            _ <- optics.filter  := rFilter.some
+            _ <- optics.fpu     := none[GmosFpuMask[U]]
+            d <- step(ProtoStep(_, StepConfig.Dark, TelescopeConfig(Offset.Zero, StepGuideState.Disabled, OffsetPurpose.Object), ObserveClass.DayCal))
+          yield d
+        NonEmptyList(dark, List.fill(NodAndShuffleDarkCount - 1)(dark))
+
       def rFilter: L
 
       /**
@@ -573,6 +603,23 @@ object Science:
         DaytimeSmartGcal.sequence(oid, estimator, static, namespace, expander, Calibration.Arc, stepDef.daytimeArcs(calibrationObservationConfig(config, CalibrationRole.DaytimeArc)))
       else if calRole.contains(CalibrationRole.DaytimeMaskImage) then
         DaytimeSmartGcal.sequence(oid, estimator, static, namespace, expander, Calibration.ImagingFlat, stepDef.mosMaskFlat(config))
+      // Nod & shuffle darks have no ITC either: they expose for the time per
+      // position of the science they calibrate.
+      else if calRole.contains(CalibrationRole.DaytimeDark) then
+        config.resolvedNodAndShuffle
+          .toRight("A nod & shuffle dark needs the nod & shuffle option.")
+          .flatten
+          .bimap(
+            m => OdbError.SequenceUnavailable(oid, s"Could not generate a sequence for $oid: $m".some),
+            resolved =>
+              DaytimeCalibration.generator(
+                estimator,
+                static,
+                namespace,
+                DaytimeCalibration.singleAtom(stepDef.nodAndShuffleDarks(config, resolved.timePerPosition).toList)
+              )
+          )
+          .pure[F]
       else
         def sequenceUnavailable(m: String): OdbError =
           OdbError.SequenceUnavailable(oid, s"Could not generate a sequence for $oid: $m".some)

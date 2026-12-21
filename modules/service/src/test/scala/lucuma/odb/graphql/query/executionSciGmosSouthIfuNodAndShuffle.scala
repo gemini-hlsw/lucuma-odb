@@ -36,8 +36,9 @@ class executionSciGmosSouthIfuNodAndShuffle extends ExecutionTestSupportForGmos:
 
   private val OpenShutter: TimeSpan = 42.minTimeSpan
 
-  // The plain IFU unit, which the test smart gcal tables cover.  The API takes
-  // the option with any unit.
+  // A real observation needs a nod & shuffle IFU unit, and the workflow says so.
+  // The plain unit is used here only because the test smart gcal tables have
+  // no rows for the nod & shuffle units.
   private def createObservation(nodAndShuffle: String): IO[Observation.Id] =
     for
       p <- createProgram
