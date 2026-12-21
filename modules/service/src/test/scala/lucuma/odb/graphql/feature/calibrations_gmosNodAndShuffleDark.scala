@@ -8,9 +8,14 @@ import cats.effect.IO
 import cats.syntax.all.*
 import io.circe.Json
 import lucuma.core.enums.CalibrationRole
+import lucuma.core.enums.ObservationWorkflowState
+import lucuma.core.enums.ScienceBand
+import lucuma.core.enums.TimeAccountingCategory
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.Target
+import lucuma.core.syntax.timespan.*
+import lucuma.odb.graphql.input.AllocationInput
 import lucuma.odb.graphql.query.ExecutionTestSupportForGmos
 import lucuma.odb.service.PerProgramPerConfigCalibrationsService
 
@@ -24,12 +29,12 @@ class calibrations_gmosNodAndShuffleDark
 
   val when: Instant = LocalDateTime.of(2024, 1, 1, 12, 0, 0).toInstant(ZoneOffset.UTC)
 
-  private def longSlit(nodAndShuffle: String): String =
+  private def longSlit(nodAndShuffle: String, fpu: String = "NS_LONG_SLIT_0_50"): String =
     s"""
       gmosNorthLongSlit: {
         grating: R831_G5302
         filter: R_PRIME
-        fpu: LONG_SLIT_0_50
+        fpu: $fpu
         centralWavelength: { nanometers: 500 }
         nodAndShuffle: $nodAndShuffle
       }
@@ -40,7 +45,7 @@ class calibrations_gmosNodAndShuffleDark
       gmosSouthIfu: {
         grating: R600_G5324
         filter: R_PRIME
-        fpu: TWO_SLITS
+        fpu: NS_TWO_SLITS
         centralWavelength: { nanometers: 500 }
         nodAndShuffle: $nodAndShuffle
       }
@@ -105,8 +110,9 @@ class calibrations_gmosNodAndShuffleDark
   test("observations with the same nod & shuffle share one dark; other cycles get their own"):
     for
       (pid, tid, oid) <- withObservation(longSlit("{ explicitShuffleCycles: 5 }"))
-      _               <- createObservationWithModeAs(pi, pid, List(tid), longSlit("{ explicitShuffleCycles: 5 }"))
-      _               <- createObservationWithModeAs(pi, pid, List(tid), longSlit("{ explicitShuffleCycles: 3 }"))
+      same            <- createObservationWithModeAs(pi, pid, List(tid), longSlit("{ explicitShuffleCycles: 5 }"))
+      other           <- createObservationWithModeAs(pi, pid, List(tid), longSlit("{ explicitShuffleCycles: 3 }"))
+      _               <- List(same, other).traverse_(runObscalcUpdate(pid, _))
       _               <- recalc(pid, oid)
       darks           <- darksOf(pid)
       cycles          <- darks.traverse(cyclesOf)
@@ -150,6 +156,63 @@ class calibrations_gmosNodAndShuffleDark
       assertEquals(after.size, 1)
       assertNotEquals(after, before)
       assertEquals(cycles.flatten, List(3))
+
+  // The mode is not usable until its problems are fixed, so nothing is
+  // calibrated yet.
+  test("no dark for an observation that is not defined"):
+    for
+      (pid, _, oid) <- withObservation(longSlit("{}", fpu = "LONG_SLIT_0_50"))
+      _             <- recalc(pid, oid)
+      darks         <- darksOf(pid)
+    yield assertEquals(darks, Nil)
+
+  test("an inactive observation loses its untaken dark"):
+    for
+      (pid, _, oid) <- withObservation(longSlit("{}"))
+      _             <- recalc(pid, oid)
+      before        <- darksOf(pid)
+      _             <- setObservationWorkflowState(pi, oid, ObservationWorkflowState.Inactive)
+      _             <- recalculateCalibrations(pid, when, oid)
+      after         <- darksOf(pid)
+    yield
+      assertEquals(before.size, 1)
+      assertEquals(after, Nil)
+
+  // A dark is a daytime calibration, often taken after its science.
+  test("a completed observation keeps its untaken dark"):
+    for
+      (pid, _, oid) <- withObservation(longSlit("{}"))
+      _             <- recalc(pid, oid)
+      before        <- darksOf(pid)
+      _             <- declareExecutionComplete(oid)
+      _             <- recalc(pid, oid)
+      after         <- darksOf(pid)
+    yield
+      assertEquals(before.size, 1)
+      assertEquals(after, before)
+
+  test("an untaken dark follows the best band of the observations it serves"):
+    for
+      (pid, tid, oid) <- withObservation(longSlit("{}"))
+      other           <- createObservationWithModeAs(pi, pid, List(tid), longSlit("{}"))
+      _               <- runObscalcUpdate(pid, other)
+      _               <- recalc(pid, oid)
+      dark            <- darksOf(pid).map(_.head)
+      none0           <- queryScienceBand(dark)
+      _               <- setAllocationsAs(staff, pid, List(
+                           AllocationInput(TimeAccountingCategory.US, ScienceBand.Band2, 1.hourTimeSpan),
+                           AllocationInput(TimeAccountingCategory.US, ScienceBand.Band3, 1.hourTimeSpan)
+                         ))
+      _               <- setScienceBandAs(pi, oid, ScienceBand.Band3.some)
+      _               <- setScienceBandAs(pi, other, ScienceBand.Band2.some)
+      _               <- runObscalcUpdate(pid, other)
+      _               <- recalc(pid, oid)
+      darks           <- darksOf(pid)
+      band            <- queryScienceBand(dark)
+    yield
+      assertEquals(none0, none)
+      assertEquals(darks, List(dark))
+      assertEquals(band, ScienceBand.Band2.some)
 
   test("the dark is 15 day-cal darks of the time per position, shuffled without nodding"):
     for

@@ -481,7 +481,9 @@ object PerProgramPerConfigCalibrationsService:
       // One dark observation per nod & shuffle configuration in use, with the
       // mode of the lowest-id observation that has it.  A dark whose
       // configuration is no longer in use is removed unless it was taken, and
-      // a changed configuration gets a new dark.
+      // a changed configuration gets a new dark.  The science counts from
+      // Defined on and still when Completed, as for the other shared
+      // calibrations: its darks are daytime ones, often taken after it.
       private def syncNodAndShuffleDarks(pid: Program.Id)(using Transaction[F], ServiceAccess): F[(List[Observation.Id], List[Observation.Id])] =
         // The default binning follows the target and the conditions, which a
         // dark has none of, so the science's binning is made explicit.
@@ -489,13 +491,16 @@ object PerProgramPerConfigCalibrationsService:
           Statements.NodAndShuffleModeTables.get(modeType).traverse_ : table =>
             session.execute(Statements.updateBinning(table))((ccdMode.xBin.value, ccdMode.yBin.value, oid)).void
 
+        def bestBand(uses: NonEmptyList[NodAndShuffleUse]): Option[ScienceBand] =
+          uses.toList.flatMap(_.band).minOption
+
         def create(cg: Group.Id, key: NodAndShuffleDarkKey, uses: NonEmptyList[NodAndShuffleUse]): F[Observation.Id] =
           val source: NodAndShuffleUse = uses.minimumBy(_.oid)
           for
             oid <- insertDaytimeCalibration(pid, cg, CalibrationRole.DaytimeDark)
             _   <- replaceObservingMode(source.oid, source.modeType.some, oid, none)
             _   <- pinBinning(oid, source.modeType, key.ccdMode)
-            _   <- setBand(oid, uses.toList.flatMap(_.band).minOption)
+            _   <- setBand(oid, bestBand(uses))
           yield oid
 
         session.unique(Statements.selectProgramType)(pid).flatMap:
@@ -503,7 +508,8 @@ object PerProgramPerConfigCalibrationsService:
             (List.empty[Observation.Id], List.empty[Observation.Id]).pure[F]
           case _                       =>
             for
-              uses      <- session.execute(Statements.selectNodAndShuffleUses)(pid).map(_.map(NodAndShuffleUse.apply))
+              present   <- session.execute(Statements.selectNodAndShuffleUses)(pid).map(_.map(NodAndShuffleUse.apply))
+              uses      <- onlyCalibrationRelevant(present, _.oid)
               useKeys   <- nodAndShuffleDarkKeys(uses.map(u => (u.oid, u.modeType)))
               byKey      = uses
                              .flatMap(u => useKeys.get(u.oid).tupleRight(u))
@@ -514,7 +520,12 @@ object PerProgramPerConfigCalibrationsService:
               unused     = darks.map(_._1).filterNot(oid => darkKeys.get(oid).exists(byKey.contains))
               removable <- excludeOngoingAndCompleted(unused, identity)
               _         <- NonEmptyList.fromList(removable).traverse_(observationService.deleteCalibrationObservations)
-              covered    = darks.map(_._1).filterNot(removable.contains).flatMap(darkKeys.get).toSet
+              kept       = darks.map(_._1).filterNot(removable.contains)
+              covered    = kept.flatMap(darkKeys.get).toSet
+              // An untaken dark follows the best band of the science it serves.
+              untaken   <- excludeOngoingAndCompleted(kept, identity)
+              _         <- untaken.traverse_ : oid =>
+                             darkKeys.get(oid).flatMap(byKey.get).traverse_(us => setBand(oid, bestBand(us)))
               missing    = byKey.toList.filterNot((key, _) => covered(key)).sortBy(_._2.map(_.oid).minimum)
               parent    <- calibrationsGroup(pid, missing.size)
               added     <- parent.fold(List.empty[Observation.Id].pure[F])(cg => missing.traverse(create(cg, _, _)))
@@ -848,19 +859,16 @@ object PerProgramPerConfigCalibrationsService:
         ORDER BY o.c_observation_id
       """.query(observation_id *: attachment_id.opt *: text.opt)
 
-    // Present, not inactive, science observations whose mode nods and shuffles.
+    // Present science observations whose mode nods and shuffles.
     val selectNodAndShuffleUses: Query[Program.Id, (Observation.Id, ObservingModeType, Option[ScienceBand])] =
       sql"""
         SELECT o.c_observation_id, o.c_observing_mode_type, o.c_science_band
         FROM t_observation o
         JOIN t_gmos_nod_and_shuffle_config ns ON ns.c_observation_id = o.c_observation_id
-        JOIN v_execution_state e ON e.c_observation_id = o.c_observation_id
         WHERE o.c_program_id       = $program_id
           AND o.c_calibration_role IS NULL
           AND o.c_existence        = 'present'
           AND o.c_observing_mode_type IS NOT NULL
-          AND o.c_workflow_user_state IS DISTINCT FROM 'inactive'
-          AND e.c_execution_state NOT IN ('completed', 'declared_complete')
         ORDER BY o.c_observation_id
       """.query(observation_id *: observing_mode_type *: science_band.opt)
 
