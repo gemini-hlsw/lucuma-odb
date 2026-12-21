@@ -6,6 +6,7 @@ package query
 
 import cats.effect.IO
 import cats.syntax.option.*
+import cats.syntax.traverse.*
 import io.circe.Json
 import io.circe.literal.*
 import lucuma.core.enums.CalibrationRole
@@ -21,6 +22,8 @@ import lucuma.core.model.Visit
 import lucuma.odb.util.Codecs.group_id
 import lucuma.odb.util.Codecs.observation_id
 import lucuma.odb.util.Codecs.visit_id
+import skunk.codec.boolean.bool
+import skunk.codec.numeric.int8
 import skunk.syntax.all.*
 
 // What breaks a consecutive group's sequence.  The rules are tested in
@@ -188,6 +191,98 @@ class groupSequence extends GroupTestSupport:
     yield
       assertEquals(b, json"""{ "status": "ONGOING", "violations": [], "permitted": [] }""")
       assertEquals(a, brokenAfter(o1).deepMerge(json"""{ "status": "ONGOING" }"""))
+
+  // The sweep: finding the groups that an observation outside them interrupted.
+
+  private def calculationState(gid: Group.Id): IO[String] =
+    query(pi, s"""query { group(groupId: "$gid") { progress { calculationState } } }""")
+      .map(_.hcursor.downFields("group", "progress", "calculationState").require[String])
+
+  // A consecutive group waiting for its second observation, calculated since
+  // its first completed.
+  private val waitingGroup: IO[(Program.Id, Group.Id, Observation.Id, Observation.Id)] =
+    for
+      p  <- createProgramAs(pi)
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- consecutiveGroup(p, List(o1, o2))
+      _  <- completeObservation(o1)
+      _  <- sequence(g)
+    yield (p, g, o1, o2)
+
+  private def markCount(gid: Group.Id): IO[Long] =
+    withSession(_.unique(sql"SELECT COUNT(*) FROM t_group_standing_mark WHERE c_root_group_id = $group_id".query(int8))(gid))
+
+  private def hasOpenSequence(gid: Group.Id): IO[Boolean] =
+    withSession(_.unique(sql"SELECT c_sequence_since IS NOT NULL FROM t_group_standing WHERE c_group_id = $group_id".query(bool))(gid))
+
+  test("sweep: another program's observation marks the group it interrupts, once"):
+    for
+      (_, g, o1, _) <- waitingGroup
+      o             <- hasOpenSequence(g)
+      _             <- gmosNorth.flatMap(start)
+      s0            <- calculationState(g)
+      _             <- markInterruptedGroupsAs(serviceUser)
+      _             <- markInterruptedGroupsAs(serviceUser)
+      s1            <- calculationState(g)
+      m             <- markCount(g)
+      js            <- sequence(g)
+      c             <- hasOpenSequence(g)
+      // The break is known now, so the sweep has no more to find.
+      _             <- markInterruptedGroupsAs(serviceUser)
+      s2            <- calculationState(g)
+    yield
+      assert(o, "the sequence is open while it waits")
+      assertEquals((s0, s1, m), ("READY", "PENDING", 1L))
+      assertEquals(js, brokenAfter(o1).deepMerge(json"""{ "status": "ONGOING" }"""))
+      assert(!c, "the sequence is closed once broken")
+      assertEquals(s2, "READY")
+
+  test("sweep: an observation already under way that is resumed marks the group"):
+    for
+      v            <- gmosNorth.flatMap(start)
+      (_, g, _, _) <- waitingGroup
+      _            <- markInterruptedGroupsAs(serviceUser)
+      b            <- calculationState(g)
+      _            <- execute(v)
+      _            <- markInterruptedGroupsAs(serviceUser)
+      a            <- calculationState(g)
+    yield assertEquals((b, a), ("READY", "PENDING"))
+
+  test("sweep: a group interrupted inside another marks the whole tree"):
+    for
+      (p, s, _, _) <- waitingGroup
+      o            <- newObservation(p)
+      g            <- group(p, List(o))
+      _            <- query(pi, s"""mutation { updateGroups(input: { SET: { parentGroup: "$g" }, WHERE: { id: { EQ: "$s" } } }) { groups { id } } }""")
+      _            <- sequence(s)
+      _            <- gmosNorth.flatMap(start)
+      _            <- markInterruptedGroupsAs(serviceUser)
+      st           <- List(s, g).traverse(calculationState)
+      m            <- markCount(g)
+    yield assertEquals((st, m), (List("PENDING", "PENDING"), 1L))
+
+  test("sweep: what doesn't break the sequence marks nothing"):
+    for
+      (_, g, _, o2) <- waitingGroup
+      _             <- gmosNorth.flatMap(addSlewEventAs(serviceUser, _, SlewStage.StartSlew))
+      _             <- gnirs.flatMap(startDark)
+      _             <- inOtherProgram((u, p, t) => createGmosSouthLongSlitObservationAs(u, p, List(t))).flatMap(start)
+      _             <- start(o2)
+      _             <- markInterruptedGroupsAs(serviceUser)
+      s             <- calculationState(g)
+    yield assertEquals(s, "READY")
+
+  test("sweep: a group that isn't waiting has no open sequence"):
+    for
+      (_, g, _, o2) <- waitingGroup
+      _             <- completeObservation(o2)
+      _             <- withSession(_.execute(sql"INSERT INTO t_group_standing_mark (c_root_group_id) VALUES ($group_id)".command)(g))
+      js            <- sequence(g)
+      o             <- hasOpenSequence(g)
+    yield
+      assertEquals(js, Unbroken)
+      assert(!o)
 
   test("what follows a visitor observation is checked once its charge has an end"):
     for

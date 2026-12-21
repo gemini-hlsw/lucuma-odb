@@ -1528,6 +1528,24 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val g = consecutive(1, List(done(1, t0), assessed(2, t0 +| minutes(20), ObservationQaState.Fail), done(3, t0 +| minutes(40))))
     assertEquals(sequence(g, t0 +| hours(1), waivers = List(waiver(rejection(2)))).progress.located, List(broken(1)))
 
+  test("consecutive: the sequence is open while it waits, unbroken, for the next element"):
+    val open  = (n: Node, now: Timestamp, outside: List[Timestamp], waivers: List[GroupConstraintWaiver]) => sequence(n, now, outside, waivers).openSequence
+    val g     = consecutive(1, List(done(1, t0), leaf(2), leaf(3)))
+    val since = GroupProgressEvaluator.OpenSequence(Site.GN, t0)
+    assertEquals(open(g, t0 +| minutes(10), Nil, Nil), Some(since))
+    // Not before the first completion, while the next executes, or at the end.
+    assertEquals(open(consecutive(1, List(leaf(1, ExecutionState.Ongoing, start = Some(t0)), leaf(2))), t0 +| minutes(10), Nil, Nil), None)
+    assertEquals(open(consecutive(1, List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(5))), leaf(3))), t0 +| minutes(10), Nil, Nil), None)
+    assertEquals(open(consecutive(1, List(done(1, t0))), t0 +| minutes(10), Nil, Nil), None)
+    // Nor once it is broken, even if the break is waived.
+    assertEquals(open(g, t0 +| minutes(31), Nil, Nil), None)
+    assertEquals(open(g, t0 +| minutes(10), List(t0 +| minutes(5)), Nil), None)
+    assertEquals(open(g, t0 +| minutes(10), List(t0 +| minutes(5)), List(waiver(broken(1)))), None)
+    // An earlier break doesn't matter.
+    assertEquals(open(consecutive(1, List(done(1, t0 -| hours(2)), done(2, t0), leaf(3))), t0 +| minutes(10), Nil, Nil), Some(since))
+    // Nor does any other kind of group have one.
+    assertEquals(open(branch(1, List(done(1, t0), leaf(2)), sameNight = true), t0 +| minutes(10), Nil, Nil), None)
+
   test("consecutive: each gap is judged by the limit in force when it began"):
     val limit = ConsecutiveGapLimit(minutes(30), Map(t0 +| hours(2) -> minutes(10)))
     assertEquals(limit.at(t0), minutes(30))

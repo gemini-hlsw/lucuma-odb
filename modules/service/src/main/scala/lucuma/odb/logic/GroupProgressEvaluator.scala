@@ -200,10 +200,23 @@ object GroupProgressEvaluator:
    * group, and the end of a night with completions).  It may
    * come before the progress actually changes, but never after.  A deadline
    * reached just now is kept, since it is violated only once passed.
+   *
+   * `openSequence` is set while an observation outside the group could break
+   * its sequence.
    */
   final case class Evaluation(
     progress:     GroupProgress,
-    reevaluateAt: Option[Timestamp]
+    reevaluateAt: Option[Timestamp],
+    openSequence: Option[OpenSequence]
+  )
+
+  /**
+   * A consecutive group's unbroken sequence at `site`, waiting for the next
+   * element to start since the last one completed at `since`.
+   */
+  final case class OpenSequence(
+    site:  Site,
+    since: Timestamp
   )
 
   /**
@@ -440,7 +453,7 @@ object GroupProgressEvaluator:
       inputs.waivers.getOrElse(branch.groupId, Nil).filter(_.isActive)
 
     def empty(waived: List[GroupConstraintWaiver]): (Evaluation, Element) =
-      (Evaluation(GroupProgress.Empty(waived), None), emptyElement(branch.groupId, started))
+      (Evaluation(GroupProgress.Empty(waived), None, None), emptyElement(branch.groupId, started))
 
     val (evaluation, element) =
       NonEmptyList.fromList(elements).fold(empty(Nil)): all =>
@@ -562,7 +575,7 @@ object GroupProgressEvaluator:
         case None if started  => GroupProgress.Ongoing(completedCount, required, None, Nil, Nil)
         case None             => GroupProgress.Pending(required)
 
-    (Evaluation(progress, None), groupElement(id, progress.status, viable, elements, completions, started))
+    (Evaluation(progress, None, None), groupElement(id, progress.status, viable, elements, completions, started))
 
   // An AND group, which requires every one of `all`, its elements that aren't
   // left out, rejected ones included unless a waiver accepts their rejection,
@@ -913,4 +926,12 @@ object GroupProgressEvaluator:
         (if sameNight then sameNights.map(n => nightEnd(n.toLocalObservingNight, n.site)) else Nil)
       ).filter(t => t >= now && t < Timestamp.Max).minOption
 
-    (Evaluation(progress, reevaluateAt), groupElement(id, progress.status, viable, viable, completions, started))
+    // Nothing more is to be learned once the sequence is broken, whether or not
+    // the break is accepted.  A group spanning sites is unschedulable anyway.
+    val openSequence: Option[OpenSequence] =
+      for
+        (t, _) <- waitingAfter
+        if brokenAfterLast.isEmpty && sites.size == 1
+      yield OpenSequence(sites.head, t)
+
+    (Evaluation(progress, reevaluateAt, openSequence), groupElement(id, progress.status, viable, viable, completions, started))
