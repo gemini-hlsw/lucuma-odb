@@ -6,10 +6,15 @@ package lucuma.odb.service
 import cats.effect.Concurrent
 import cats.syntax.all.*
 import lucuma.core.enums.ObservationWorkflowState
+import lucuma.core.enums.Site
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
+import lucuma.core.model.group.GroupConstraints
 import lucuma.core.model.group.GroupProgress
+import lucuma.core.model.group.GroupTiming
+import lucuma.core.util.Timestamp
 import lucuma.odb.data.GroupTree
+import lucuma.odb.logic.ConsecutiveGapLimit
 import lucuma.odb.logic.GroupProgressEvaluator
 import lucuma.odb.logic.GroupProgressEvaluator.ObservationFacts
 import lucuma.odb.service.workflow.ObservationValidationInfo
@@ -17,6 +22,7 @@ import lucuma.odb.syntax.instrument.*
 import lucuma.odb.util.Codecs.*
 import skunk.*
 import skunk.codec.boolean.bool
+import skunk.data.Arr
 import skunk.implicits.*
 
 import Services.Syntax.*
@@ -71,8 +77,9 @@ object GroupProgressService:
             now     <- timeService.transactionTime
             facts   <- selectFacts(subtrees.flatMap(_._2.flatMap(_.allObservations)))
             waivers <- groupConstraintWaiverService.selectActive(subtrees.flatMap(_._2.flatMap(_.allGroupIds)))
+            breaks  <- selectInterruptions(subtrees.flatMap(_._2), facts)
           yield subtrees.flatMap: (pt, branches) =>
-            val all = GroupProgressEvaluator.evaluate(branches, facts, waivers, now)
+            val all = GroupProgressEvaluator.evaluate(branches, facts, waivers, breaks, now)
             pt.groupIds.flatMap(gid => all.get(gid).tupleLeft(gid))
           .toMap
 
@@ -80,7 +87,56 @@ object GroupProgressService:
         if oids.isEmpty then Map.empty[Observation.Id, ObservationFacts].pure[F]
         else session.execute(Statements.SelectFacts)(oids).map(_.toMap)
 
+      // For each consecutive group in `trees`, what executed outside it after
+      // each completion in it (see `GroupProgressEvaluator.evaluate`), within
+      // the longest gap allowed there.  Later than that, the sequence is broken
+      // anyway.
+      private def selectInterruptions(
+        trees: List[GroupTree.Branch],
+        facts: Map[Observation.Id, ObservationFacts]
+      ): F[Map[Group.Id, Map[Timestamp, Timestamp]]] =
+        val gaps: List[Statements.Gap] =
+          for
+            b    <- trees.flatMap(_.allBranches)
+            if b.constraints.isConsecutive
+            f    <- b.allObservations.mapFilter(facts.get)
+            from <- f.completionTime.toList
+            site <- f.site.toList
+            if f.isComplete && !f.endUnknown
+          yield Statements.Gap(b.groupId, site, from, from +| ConsecutiveGapLimit.Current.at(from))
+
+        if gaps.isEmpty then Map.empty[Group.Id, Map[Timestamp, Timestamp]].pure[F]
+        else
+          session
+            .execute(Statements.SelectInterruptions)(gaps.distinct)
+            .map(_.groupMap(_._1)((_, from, at) => from -> at).view.mapValues(_.toMap).toMap)
+
+  extension (c: GroupConstraints)
+    private def isConsecutive: Boolean =
+      c match
+        case GroupConstraints.And(_, GroupTiming.Consecutive(_)) => true
+        case _                                                   => false
+
   object Statements:
+
+    /** The time after a completion at `from` in which to look for what interrupts `groupId`. */
+    final case class Gap(groupId: Group.Id, site: Site, from: Timestamp, to: Timestamp)
+
+    val SelectInterruptions: Query[List[Gap], (Group.Id, Timestamp, Timestamp)] =
+      sql"""
+        SELECT g.c_group_id, g.c_from, i.c_at
+        FROM unnest(
+          ${_gid[Group.Id]},
+          ${_site},
+          ${_core_timestamp},
+          ${_core_timestamp}
+        ) AS g(c_group_id, c_site, c_from, c_to)
+        CROSS JOIN LATERAL consecutive_interruption(g.c_group_id, g.c_site, g.c_from, g.c_to) AS i(c_at)
+        WHERE i.c_at IS NOT NULL
+      """
+        .query(group_id *: core_timestamp *: core_timestamp)
+        .contramap: gs =>
+          (gs.map(_.groupId), Arr.fromFoldable(gs.map(_.site)), gs.map(_.from), gs.map(_.to))
 
     private val facts: Decoder[(Observation.Id, ObservationFacts)] =
       (observation_id                       *:
@@ -94,11 +150,12 @@ object GroupProgressService:
        observation_qa_state.opt             *:
        core_timestamp.opt                   *:
        core_timestamp.opt                   *:
+       bool                                 *:
        lucuma.odb.util.Codecs.site.opt      *:
        instrument.opt
-      ).map: (oid, state, role, sci, own, science, ownSuspended, scienceSuspended, qa, start, completion, visitSite, inst) =>
+      ).map: (oid, state, role, sci, own, science, ownSuspended, scienceSuspended, qa, start, completion, endUnknown, visitSite, inst) =>
         // Where it was observed, if it has been; otherwise its instrument's site.
-        val f = ObservationFacts(state, role, sci, false, qa, start, completion, visitSite.orElse(inst.map(_.site)))
+        val f = ObservationFacts(state, role, sci, false, qa, start, completion, endUnknown, visitSite.orElse(inst.map(_.site)))
         // Inactive as the workflow decides it: set inactive before it started
         // (execution overrides the user state), or suspended by staff.
         val inactive =
@@ -111,7 +168,7 @@ object GroupProgressService:
     // TimeAccountingService.VisitInfo.visitorEnd).  So for a visitor
     // observation, execution starts with the first slew and finishes where the
     // charge ends, once time accounting has recorded it (until then, at the
-    // slew).  Only visitor visits record a charge end.
+    // slew, with its end unknown).  Only visitor visits record a charge end.
     val SelectFacts: Query[List[Observation.Id], (Observation.Id, ObservationFacts)] =
       sql"""
         SELECT
@@ -149,6 +206,18 @@ object GroupProgressService:
               WHERE  v.c_observation_id = o.c_observation_id
             )
           END,
+          COALESCE(
+            t.c_completion_time IS NOT NULL AND
+            (
+              SELECT i.c_is_visitor AND v.c_ta_visitor_end IS NULL
+              FROM   t_visit v
+              JOIN   t_instrument i ON i.c_tag = v.c_instrument
+              WHERE  v.c_observation_id = o.c_observation_id
+              ORDER BY v.c_recorded_time DESC
+              LIMIT 1
+            ),
+            false
+          ),
           (
             SELECT v.c_site
             FROM   t_visit v

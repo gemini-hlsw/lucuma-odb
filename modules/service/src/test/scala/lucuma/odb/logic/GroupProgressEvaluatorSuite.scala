@@ -72,9 +72,10 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     start:    Option[Timestamp]       = None,
     role:     Option[CalibrationRole] = None,
     qa:       Option[ObservationQaState] = None,
-    science:  Option[Long]            = None
+    science:  Option[Long]            = None,
+    endUnknown: Boolean               = false
   ): Node =
-    obs(n, ObservationFacts(state, role, science.map(oid), inactive, qa, start, time, Some(site)))
+    obs(n, ObservationFacts(state, role, science.map(oid), inactive, qa, start, time, endUnknown, Some(site)))
 
   // A completed observation, by default started and completed at `t`.
   def done(n: Long, t: Timestamp, site: Site = Site.GN, start: Option[Timestamp] = None): Node =
@@ -149,7 +150,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
       case u @ GroupProgress.Unschedulable(c, r, _, _, _) => Progress.Unschedulable(c, r, u.codes.toSortedSet.toSet)
 
   def evalFull(n: Node, now: Timestamp = t0, waivers: List[GroupConstraintWaiver] = Nil): Map[Group.Id, GroupProgress] =
-    GroupProgressEvaluator.evaluate(List(n.branch), n.facts, waivers.groupBy(_.groupId), now).view.mapValues(_.progress).toMap
+    GroupProgressEvaluator.evaluate(List(n.branch), n.facts, waivers.groupBy(_.groupId), Map.empty, now).view.mapValues(_.progress).toMap
 
   def evalAll(n: Node, now: Timestamp = t0): Map[Group.Id, Progress] =
     evalFull(n, now).view.mapValues(summary).toMap
@@ -632,11 +633,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("a cadence's minimum interval of zero is none"):
     val g = branch(1, List(done(1, t0), done(2, t0), leaf(3)), maxI = Some(hours(1)))
     assertEquals(eval(g, now = t0), ongoing(2, 3, nextWindow = Some(startBetween(t0, t0 +| hours(1)))))
-
-  test("consecutive timing isn't checked yet"):
-    val c = GroupConstraints.And(ordered = false, GroupTiming.Consecutive(strict = true))
-    val g = group(1, c, List(done(1, t0), done(2, t0 +| hours(48)), leaf(3)))
-    assertEquals(eval(g, now = t0 +| hours(100)), ongoing(2, 3))
 
   test("declared complete without a time is neither counted nor interval-checked"):
     val g = branch(1, List(done(1, t0), leaf(2, ExecutionState.DeclaredComplete)), maxI = Some(hours(1)))
@@ -1237,7 +1233,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("an observation without facts is not started"):
     val g = branch(1, List(done(1, t0), leaf(2)))
     assertEquals(
-      summary(GroupProgressEvaluator.evaluate(List(g.branch), g.facts - oid(2), Map.empty, t0)(gid(1)).progress),
+      summary(GroupProgressEvaluator.evaluate(List(g.branch), g.facts - oid(2), Map.empty, Map.empty, t0)(gid(1)).progress),
       ongoing(1, 2)
     )
 
@@ -1401,12 +1397,151 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(summary(p), unschedulable(2, 2, MinimumInterval))
     assertEquals(p.permitted, Nil)
 
+  // Consecutive
+
+  def consecutive(n: Long, children: List[Node], strict: Boolean = true): Node =
+    group(n, GroupConstraints.And(ordered = false, GroupTiming.Consecutive(strict)), children)
+
+  // The progress of a consecutive group, and when it may change.  `outside`
+  // are the times at which observations outside the group executed.
+  def sequence(
+    n:       Node,
+    now:     Timestamp,
+    outside: List[Timestamp]             = Nil,
+    waivers: List[GroupConstraintWaiver] = Nil,
+    limit:   ConsecutiveGapLimit         = ConsecutiveGapLimit.Current
+  ): GroupProgressEvaluator.Evaluation =
+    val interruptions =
+      n.facts.values.flatMap(_.completionTime).flatMap(t => outside.filter(_ >= t).minOption.map(t -> _)).toMap
+    GroupProgressEvaluator
+      .evaluate(List(n.branch), n.facts, waivers.groupBy(_.groupId), Map(n.branch.groupId -> interruptions), now, limit)(n.branch.groupId)
+
+  def broken(after: Long): Violation.Waivable =
+    Violation.Waivable.Consecutive(oid(after).asRight)
+
+  def tonight: Violation.Waivable =
+    Violation.Waivable.SameNight(nightAt(t0))
+
+  test("consecutive: a gap of up to 30 minutes, from completion to start, keeps the sequence"):
+    val g = (gap: TimeSpan) => consecutive(1, List(done(1, t0 +| hours(2), start = Some(t0)), done(2, t0 +| hours(5), start = Some(t0 +| hours(2) +| gap))))
+    assertEquals(summary(sequence(g(minutes(5)), t0 +| hours(5)).progress), complete(2, 2))
+    assertEquals(summary(sequence(g(minutes(30)), t0 +| hours(5)).progress), complete(2, 2))
+    assertEquals(sequence(g(minutes(31)), t0 +| hours(5)).progress.located, List(broken(1)))
+
+  test("consecutive: a sequence is still open 30 minutes after the last completion, and broken after that"):
+    val g = consecutive(1, List(done(1, t0), leaf(2)))
+    val w = startBetween(t0, t0 +| minutes(30), Some(night0End))
+    val o = sequence(g, t0 +| minutes(30))
+    assertEquals(o.progress, GroupProgress.Ongoing(nn(1), pos(2), Some(GroupWindow(Some(w), w)), Nil, Nil))
+    assertEquals(o.reevaluateAt, Some(t0 +| minutes(30)))
+    val b = sequence(g, t0 +| minutes(31))
+    assertEquals(b.progress.located, List(broken(1)))
+    assertEquals(b.reevaluateAt, Some(night0End))
+
+  test("consecutive: nothing limits the group until its first completion"):
+    val g = consecutive(1, List(leaf(1, ExecutionState.Ongoing, start = Some(t0)), leaf(2)))
+    assertEquals(sequence(g, t0 +| hours(3), outside = List(t0 +| hours(1))).progress, GroupProgress.Ongoing(nn(0), pos(2), None, Nil, Nil))
+
+  test("consecutive: while the next element executes, only the end of the night limits the group"):
+    val g = consecutive(1, List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(10))), leaf(3)))
+    val e = sequence(g, t0 +| hours(3))
+    assertEquals(summary(e.progress), ongoing(1, 3, Some(interval(t0, night0End))))
+    assertEquals(e.reevaluateAt, Some(night0End))
+
+  test("consecutive: another observation in between breaks the sequence, though the gap is short"):
+    val g = consecutive(1, List(done(1, t0), done(2, t0 +| minutes(20))))
+    assertEquals(sequence(g, t0 +| hours(1), outside = List(t0 +| minutes(10))).progress.located, List(broken(1)))
+    // One that starts just as the first completes is in between.
+    assertEquals(sequence(g, t0 +| hours(1), outside = List(t0)).progress.located, List(broken(1)))
+    // One that comes after the group is done, or starts along with the second, isn't.
+    assertEquals(summary(sequence(g, t0 +| hours(1), outside = List(t0 +| minutes(20))).progress), complete(2, 2))
+
+  test("consecutive: another observation breaks the sequence before the next element starts"):
+    val g = consecutive(1, List(done(1, t0), leaf(2)))
+    assertEquals(sequence(g, t0 +| minutes(15), outside = List(t0 +| minutes(10))).progress.located, List(broken(1)))
+
+  test("consecutive: a long gap with another observation in it is one violation"):
+    val g = consecutive(1, List(done(1, t0), done(2, t0 +| hours(1))))
+    assertEquals(sequence(g, t0 +| hours(2), outside = List(t0 +| minutes(40))).progress.located, List(broken(1)))
+
+  test("consecutive: each break is located at the element before it"):
+    val g = consecutive(1, List(done(1, t0), done(2, t0 +| hours(1)), done(3, t0 +| hours(1) +| minutes(5)), leaf(4)))
+    assertEquals(sequence(g, t0 +| hours(3)).progress.located, List(broken(1), broken(3)))
+
+  test("consecutive: a gap is measured from the last completion before it, though that element started first"):
+    // Observation 2 is taken in the middle of observation 1.
+    val g = consecutive(1, List(done(1, t0 +| hours(2), start = Some(t0)), done(2, t0 +| hours(1)), done(3, t0 +| hours(2) +| minutes(10))))
+    assertEquals(summary(sequence(g, t0 +| hours(3), outside = List(t0 +| hours(3))).progress), complete(3, 3))
+
+  test("consecutive: not strict, a break is permitted and only the preferred window is limited"):
+    val g = consecutive(1, List(done(1, t0), leaf(2)), strict = false)
+    val o = sequence(g, t0 +| minutes(10)).progress
+    val w = Some(GroupWindow(Some(startBetween(t0, t0 +| minutes(30), Some(night0End))), interval(t0, night0End)))
+    assertEquals(o, GroupProgress.Ongoing(nn(1), pos(2), w, Nil, Nil))
+    val b = sequence(g, t0 +| hours(1)).progress
+    assertEquals(b, GroupProgress.Ongoing(nn(1), pos(2), w, Nil, List(broken(1))))
+
+  test("consecutive: a waived break lets a strict group carry on that night"):
+    val g   = (second: Node) => consecutive(1, List(done(1, t0), second))
+    val w   = waiver(broken(1))
+    val now = t0 +| hours(1)
+    val p   = sequence(g(leaf(2)), now, waivers = List(w)).progress
+    assertEquals(p.waived, List(w))
+    assertEquals(summary(p).window, Some(interval(t0, night0End)))
+    assertEquals(summary(sequence(g(done(2, t0 +| hours(2))), t0 +| hours(3), waivers = List(w)).progress), complete(2, 2))
+    // Before the break happens, the waiver has no effect.
+    assertEquals(sequence(g(leaf(2)), t0 +| minutes(5), waivers = List(w)), sequence(g(leaf(2)), t0 +| minutes(5)))
+
+  test("consecutive: a sequence split across nights needs a waiver, strict or not"):
+    List(true, false).foreach: strict =>
+      val split = consecutive(1, List(done(1, t0), done(2, t0 +| hours(24))), strict)
+      val late  = consecutive(1, List(done(1, t0), leaf(2)), strict)
+      val seq   = if strict then List(broken(1)) else Nil
+      assertEquals(sequence(split, t0 +| hours(25)).progress.located, seq :+ tonight, s"strict: $strict")
+      assertEquals(sequence(late, night0End).progress.located, seq :+ tonight, s"strict: $strict")
+      val waivers = List(waiver(broken(1)), waiver(tonight))
+      assertEquals(summary(sequence(split, t0 +| hours(25), waivers = waivers).progress), complete(2, 2), s"strict: $strict")
+
+  test("consecutive: the group needs a single site"):
+    assertEquals(
+      sequence(consecutive(1, List(leaf(1), leaf(2, site = Site.GS)), strict = false), t0).progress.located,
+      List(Violation.Unwaivable.MultipleSites)
+    )
+
+  test("consecutive: what follows a visitor observation isn't checked until its end is known"):
+    val g = (endUnknown: Boolean, second: Node) =>
+      consecutive(1, List(leaf(1, ExecutionState.DeclaredComplete, Some(t0), start = Some(t0), endUnknown = endUnknown), second))
+    val waiting = sequence(g(true, leaf(2)), t0 +| hours(3))
+    assertEquals(summary(waiting.progress), ongoing(1, 2, Some(interval(t0, night0End))))
+    assertEquals(waiting.reevaluateAt, Some(night0End))
+    assertEquals(summary(sequence(g(true, done(2, t0 +| hours(3))), t0 +| hours(3)).progress), complete(2, 2))
+    assertEquals(sequence(g(false, leaf(2)), t0 +| hours(3)).progress.located, List(broken(1)))
+    assertEquals(sequence(g(false, done(2, t0 +| hours(3))), t0 +| hours(3)).progress.located, List(broken(1)))
+
+  test("consecutive: a subgroup is one element, from its first start to its last completion"):
+    val sub = consecutive(2, List(done(2, t0 +| minutes(20)), done(3, t0 +| minutes(40))), strict = false)
+    val g   = consecutive(1, List(done(1, t0), sub, leaf(4)))
+    assertEquals(summary(sequence(g, t0 +| minutes(70)).progress), ongoing(2, 3, Some(startBetween(t0 +| minutes(40), t0 +| minutes(70), Some(night0End)))))
+    assertEquals(sequence(g, t0 +| minutes(71)).progress.located, List(Violation.Waivable.Consecutive(gid(2).asLeft)))
+
+  test("consecutive: a rejected element isn't part of the sequence, and leaves a gap"):
+    val g = consecutive(1, List(done(1, t0), assessed(2, t0 +| minutes(20), ObservationQaState.Fail), done(3, t0 +| minutes(40))))
+    assertEquals(sequence(g, t0 +| hours(1), waivers = List(waiver(rejection(2)))).progress.located, List(broken(1)))
+
+  test("consecutive: each gap is judged by the limit in force when it began"):
+    val limit = ConsecutiveGapLimit(minutes(30), Map(t0 +| hours(2) -> minutes(10)))
+    assertEquals(limit.at(t0), minutes(30))
+    assertEquals(limit.at(t0 +| hours(2)), minutes(10))
+    // Both gaps are 20 minutes; only the second begins after the change.
+    val g = consecutive(1, List(done(1, t0), done(2, t0 +| hours(2), start = Some(t0 +| minutes(20))), done(3, t0 +| hours(2) +| minutes(20))))
+    assertEquals(sequence(g, t0 +| hours(3), limit = limit).progress.located, List(broken(2)))
+
   // Re-evaluation: the time from which time passing alone may change a
   // group's progress, which is stored along with it.
 
   def reevaluateAt(n: Node, now: Timestamp = t0): Option[Timestamp] =
     GroupProgressEvaluator
-      .evaluate(List(n.branch), n.facts, Map.empty, now)(n.branch.groupId)
+      .evaluate(List(n.branch), n.facts, Map.empty, Map.empty, now)(n.branch.groupId)
       .reevaluateAt
 
   def nightEndAt(t: Timestamp, site: Site = Site.GN): Timestamp =
@@ -1450,6 +1585,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   test("re-evaluation: a subgroup's deadline is its own"):
     val g = branch(1, List(branch(2, List(done(1, t0), leaf(2)), maxI = Some(hours(2))), leaf(3)))
-    val r = GroupProgressEvaluator.evaluate(List(g.branch), g.facts, Map.empty, t0 +| hours(1))
+    val r = GroupProgressEvaluator.evaluate(List(g.branch), g.facts, Map.empty, Map.empty, t0 +| hours(1))
     assertEquals(r(gid(2)).reevaluateAt, Some(t0 +| hours(2)))
     assertEquals(r(gid(1)).reevaluateAt, None)
