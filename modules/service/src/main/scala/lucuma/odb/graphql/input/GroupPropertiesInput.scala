@@ -54,7 +54,7 @@ object GroupPropertiesInput {
       case List(
         NonEmptyStringBinding.Option("name", rName),
         NonEmptyStringBinding.Option("description", rDescription),
-        GroupConstraintsInput.Binding.NonNullable("constraints", rConstraints),
+        GroupConstraintsInput.CreateBinding.NonNullable("constraints", rConstraints),
         GroupIdBinding.Option("parentGroup", rParentGroup),
         NonNegShortBinding.Option("parentGroupIndex", rParentGroupIndex),
         ExistenceBinding.Option("existence", rExistence),
@@ -64,7 +64,7 @@ object GroupPropertiesInput {
             Create(
               name,
               description,
-              GroupConstraintsInput.create(constraints),
+              constraints.getOrElse(GroupConstraints.Default),
               parentGroup,
               parentGroupIndex,
               existence.getOrElse(Existence.Default),

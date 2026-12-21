@@ -25,8 +25,12 @@ class groupObservationsPerNight extends OdbSuite:
   val pi: User = TestUsers.Standard.pi(nextId, nextId)
   override lazy val validUsers: List[User] = List(pi)
 
+  private def nightsSet(nights: String): String =
+    s"constraints: { and: { timing: { noTiming: { nights: { $nights } } } } }"
+
   private def limitsSet(min: Option[Int], max: Option[Int]): String =
-    s"constraints: { and: { minimumObservationsPerNight: ${min.asJson} maximumObservationsPerNight: ${max.asJson} } }"
+    val limits = min.map(n => s"minimum: $n").toList ++ max.map(n => s"maximum: $n")
+    nightsSet(limits.mkString("perNight: { ", " ", " }"))
 
   private def createLimitedGroup(pid: Program.Id, min: Option[Int], max: Option[Int], parent: Option[Group.Id] = None): IO[Group.Id] =
     query(
@@ -44,13 +48,16 @@ class groupObservationsPerNight extends OdbSuite:
     ).map(_.hcursor.downFields("createGroup", "group", "id").require[Group.Id])
 
   private def setLimits(gid: Group.Id, min: Option[Int], max: Option[Int]): String =
+    setNights(gid, limitsSet(min, max))
+
+  private def setNights(gid: Group.Id, set: String): String =
     s"""
       mutation {
         updateGroups(input: {
           WHERE: { id: { EQ: "$gid" } }
-          SET: { ${limitsSet(min, max)} }
+          SET: { $set }
         }) {
-          groups { constraints { ... on AndGroupConstraints { minimumObservationsPerNight maximumObservationsPerNight } } }
+          groups { constraints { ... on AndGroupConstraints { timing { ... on NoTiming { nights { type ... on PerNight { minimum maximum } } } } } } }
         }
       }
     """
@@ -72,10 +79,10 @@ class groupObservationsPerNight extends OdbSuite:
       user  = pi,
       query = s"""
         query {
-          group(groupId: "$gid") { constraints { ... on AndGroupConstraints { minimumObservationsPerNight maximumObservationsPerNight } } }
+          group(groupId: "$gid") { constraints { ... on AndGroupConstraints { timing { ... on NoTiming { nights { type ... on PerNight { minimum maximum } } } } } } }
         }
       """
-    ).map(_.hcursor.downFields("group", "constraints").focus.get)
+    ).map(_.hcursor.downFields("group", "constraints", "timing", "nights").focus.get)
 
   private def expectSubgroupError(q: String, gid: Group.Id): IO[Unit] =
     expectOdbError(
@@ -107,14 +114,14 @@ class groupObservationsPerNight extends OdbSuite:
       pid <- createProgramAs(pi)
       gid <- createLimitedGroup(pid, 2.some, 3.some)
       js  <- limits(gid)
-    yield assertEquals(js, json"""{ "minimumObservationsPerNight": 2, "maximumObservationsPerNight": 3 }""")
+    yield assertEquals(js, json"""{ "type": "PER_NIGHT", "minimum": 2, "maximum": 3 }""")
 
   test("unset by default"):
     for
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
       js  <- limits(gid)
-    yield assertEquals(js, json"""{ "minimumObservationsPerNight": null, "maximumObservationsPerNight": null }""")
+    yield assertEquals(js, json"""{ "type": "ANY_NIGHTS" }""")
 
   test("cannot create with zero"):
     createProgramAs(pi).flatMap: pid =>
@@ -130,21 +137,7 @@ class groupObservationsPerNight extends OdbSuite:
           }
         """,
         expected = List(
-          "Argument 'input.SET.constraints.and' is invalid: Minimum observations per night must be less than or equal maximum observations per night."
-        ).asLeft
-      )
-
-  test("cannot create with same night"):
-    createProgramAs(pi).flatMap: pid =>
-      expect(
-        user     = pi,
-        query    = s"""
-          mutation {
-            createGroup(input: { programId: "$pid" SET: { constraints: { and: { sameNight: true minimumObservationsPerNight: 2 } } } }) { group { id } }
-          }
-        """,
-        expected = List(
-          "Argument 'input.SET.constraints.and' is invalid: Same night and observations per night are mutually exclusive."
+          "Argument 'input.SET.constraints.and.timing.noTiming.nights.perNight' is invalid: Minimum observations per night must be less than or equal maximum observations per night."
         ).asLeft
       )
 
@@ -175,14 +168,14 @@ class groupObservationsPerNight extends OdbSuite:
                user     = pi,
                query    = setLimits(gid, 1.some, 4.some),
                expected = json"""
-                 { "updateGroups": { "groups": [ { "constraints": { "minimumObservationsPerNight": 1, "maximumObservationsPerNight": 4 } } ] } }
+                 { "updateGroups": { "groups": [ { "constraints": { "timing": { "nights": { "type": "PER_NIGHT", "minimum": 1, "maximum": 4 } } } } ] } }
                """.asRight
              )
       _   <- expect(
                user     = pi,
-               query    = setLimits(gid, None, None),
+               query    = setNights(gid, nightsSet("anyNights: true")),
                expected = json"""
-                 { "updateGroups": { "groups": [ { "constraints": { "minimumObservationsPerNight": null, "maximumObservationsPerNight": null } } ] } }
+                 { "updateGroups": { "groups": [ { "constraints": { "timing": { "nights": { "type": "ANY_NIGHTS" } } } } ] } }
                """.asRight
              )
     yield ()
@@ -195,7 +188,7 @@ class groupObservationsPerNight extends OdbSuite:
                user     = pi,
                query    = s"""
                  mutation {
-                   updateGroups(input: { WHERE: { id: { EQ: "$gid" } } SET: { constraints: { and: { minimumObservationsPerNight: 3 } } } }) {
+                   updateGroups(input: { WHERE: { id: { EQ: "$gid" } } SET: { ${limitsSet(3.some, None)} } }) {
                      groups { id }
                    }
                  }
@@ -206,22 +199,13 @@ class groupObservationsPerNight extends OdbSuite:
              )
     yield ()
 
-  test("cannot turn on same night with limits"):
+  test("same night replaces the limits"):
     for
       pid <- createProgramAs(pi)
       gid <- createLimitedGroup(pid, 2.some, None)
-      _   <- expect(
-               user     = pi,
-               query    = s"""
-                 mutation {
-                   updateGroups(input: { WHERE: { id: { EQ: "$gid" } } SET: { constraints: { and: { sameNight: true } } } }) {
-                     groups { id }
-                   }
-                 }
-               """,
-               expected = List("Same night and observations per night are mutually exclusive.").asLeft
-             )
-    yield ()
+      _   <- query(pi, setNights(gid, nightsSet("sameNight: true")))
+      js  <- limits(gid)
+    yield assertEquals(js, json"""{ "type": "SAME_NIGHT" }""")
 
   test("cannot set limits on a group with a subgroup"):
     for
@@ -309,7 +293,7 @@ class groupObservationsPerNight extends OdbSuite:
                  mutation {
                    createGroup(input: {
                      programId: "$pid"
-                     SET: { constraints: { and: { minimumObservationsPerNight: 2 } } }
+                     SET: { ${limitsSet(2.some, None)} }
                      initialContents: [ { groupId: "$sub" } ]
                    }) {
                      group { id }
@@ -347,7 +331,7 @@ class groupObservationsPerNight extends OdbSuite:
       _   <- makeObsCalibrationGroup(cal)
       _   <- query(pi, setLimits(gid, 2.some, 2.some))
       js  <- limits(gid)
-    yield assertEquals(js, json"""{ "minimumObservationsPerNight": 2, "maximumObservationsPerNight": 2 }""")
+    yield assertEquals(js, json"""{ "type": "PER_NIGHT", "minimum": 2, "maximum": 2 }""")
 
   test("can move a per-observation calibration group into a group with limits"):
     for
@@ -391,4 +375,4 @@ class groupObservationsPerNight extends OdbSuite:
       gid <- createLimitedGroup(pid, 2.some, 5.some)
       cid <- cloneGroupAs(pi, gid)
       js  <- limits(cid)
-    yield assertEquals(js, json"""{ "minimumObservationsPerNight": 2, "maximumObservationsPerNight": 5 }""")
+    yield assertEquals(js, json"""{ "type": "PER_NIGHT", "minimum": 2, "maximum": 5 }""")

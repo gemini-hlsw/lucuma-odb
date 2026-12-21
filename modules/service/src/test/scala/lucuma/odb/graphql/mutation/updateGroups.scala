@@ -31,7 +31,7 @@ class updateGroups extends OdbSuite {
   override lazy val validUsers: List[User] = List(pi, pi2, guest, service)
 
   val inputIntervalError =
-    "Argument 'input.SET.constraints.and' is invalid: Minimum interval must be less than or equal maximum interval."
+    "Argument 'input.SET.constraints.and.timing.cadence' is invalid: Minimum interval must be less than or equal maximum interval."
   val odbIntervalError =
     "Minimum interval must be less than or equal maximum interval."
 
@@ -95,9 +95,13 @@ class updateGroups extends OdbSuite {
                     constraints: {
                       and: {
                         ordered: false
-                        minimumInterval: { hours: 3 }
-                        maximumInterval: { hours: 55 }
-                        strictIntervals: true
+                        timing: {
+                          cadence: {
+                            minimumInterval: { hours: 3 }
+                            maximumInterval: { hours: 55 }
+                            strict: true
+                          }
+                        }
                       }
                     }
                   }
@@ -111,10 +115,14 @@ class updateGroups extends OdbSuite {
                     type
                     ... on AndGroupConstraints {
                       ordered
-                      strictIntervals
-                      sameNight
-                      minimumInterval { minutes }
-                      maximumInterval { minutes }
+                      timing {
+                        type
+                        ... on CadenceTiming {
+                          strict
+                          minimumInterval { minutes }
+                          maximumInterval { minutes }
+                        }
+                      }
                     }
                   }
                 }
@@ -132,13 +140,15 @@ class updateGroups extends OdbSuite {
                     "constraints": {
                       "type": "AND",
                       "ordered": false,
-                      "strictIntervals": true,
-                      "sameNight": false,
-                      "minimumInterval" : {
-                        "minutes" : 180.000000
-                      },
-                      "maximumInterval" : {
-                        "minutes" : 3300.000000
+                      "timing": {
+                        "type": "CADENCE",
+                        "strict": true,
+                        "minimumInterval" : {
+                          "minutes" : 180.000000
+                        },
+                        "maximumInterval" : {
+                          "minutes" : 3300.000000
+                        }
                       }
                     }
                   },
@@ -149,13 +159,15 @@ class updateGroups extends OdbSuite {
                     "constraints": {
                       "type": "AND",
                       "ordered": false,
-                      "strictIntervals": true,
-                      "sameNight": false,
-                      "minimumInterval" : {
-                        "minutes" : 180.000000
-                      },
-                      "maximumInterval" : {
-                        "minutes" : 3300.000000
+                      "timing": {
+                        "type": "CADENCE",
+                        "strict": true,
+                        "minimumInterval" : {
+                          "minutes" : 180.000000
+                        },
+                        "maximumInterval" : {
+                          "minutes" : 3300.000000
+                        }
                       }
                     }
                   }
@@ -640,8 +652,12 @@ class updateGroups extends OdbSuite {
                 SET: {
                   constraints: {
                     and: {
-                      minimumInterval: { seconds: 5 }
-                      maximumInterval: { seconds: 4 }
+                      timing: {
+                        cadence: {
+                          minimumInterval: { seconds: 5 }
+                          maximumInterval: { seconds: 4 }
+                        }
+                      }
                     }
                   }
                 }
@@ -695,8 +711,12 @@ class updateGroups extends OdbSuite {
             SET: {
               constraints: {
                 and: {
-                  ${minimumInterval.toSetter("min")}
-                  ${maximumInterval.toSetter("max")}
+                  timing: {
+                    cadence: {
+                      ${minimumInterval.toSetter("min")}
+                      ${maximumInterval.toSetter("max")}
+                    }
+                  }
                 }
               }
             },
@@ -858,15 +878,15 @@ class updateGroups extends OdbSuite {
         query = s"""
           mutation {
             updateGroups(input: {
-              SET: { constraints: { and: { sameNight: true } } },
+              SET: { constraints: { and: { timing: { noTiming: { nights: { sameNight: true } } } } } },
               WHERE: { id: { IN: [${gid.asJson}] } }
-            }) { groups { id constraints { ... on AndGroupConstraints { sameNight } } } }
+            }) { groups { id constraints { ... on AndGroupConstraints { timing { ... on NoTiming { nights { type } } } } } } }
           }
         """,
         expected = Right(json"""
           {
             "updateGroups": {
-              "groups": [ { "id": $gid, "constraints": { "sameNight": true } } ]
+              "groups": [ { "id": $gid, "constraints": { "timing": { "nights": { "type": "SAME_NIGHT" } } } } ]
             }
           }
         """)
@@ -876,7 +896,7 @@ class updateGroups extends OdbSuite {
   val sameNightDbError =
     "Same night and maximum interval are mutually exclusive."
 
-  def updateSameNight(
+  def updateConstraints(
     user: User,
     gid: Group.Id,
     setFragment: String,
@@ -904,8 +924,8 @@ class updateGroups extends OdbSuite {
     for {
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
-      _   <- updateSameNight(pi, gid, "and: { sameNight: true }", None)
-      _   <- updateSameNight(pi, gid, "and: { maximumInterval: { hours: 1 } }", sameNightDbError.some)
+      _   <- updateConstraints(pi, gid, "and: { timing: { cadence: { minimumInterval: { hours: 1 }, nights: { sameNight: true } } } }", None)
+      _   <- updateConstraints(pi, gid, "and: { timing: { cadence: { maximumInterval: { hours: 1 } } } }", sameNightDbError.some)
     } yield ()
 
   private def updateMinimumRequired(gid: Group.Id, value: Int): String =
@@ -1147,7 +1167,14 @@ class updateGroups extends OdbSuite {
         group(groupId: "$gid") {
           constraints {
             type
-            ... on AndGroupConstraints { ordered sameNight maximumInterval { hours } }
+            ... on AndGroupConstraints {
+              ordered
+              timing {
+                type
+                ... on NoTiming { nights { type } }
+                ... on CadenceTiming { maximumInterval { hours } }
+              }
+            }
             ... on OrGroupConstraints { minimumRequired }
           }
         }
@@ -1158,46 +1185,46 @@ class updateGroups extends OdbSuite {
     for
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
-      _   <- updateSameNight(pi, gid, "and: { sameNight: true }", None)
-      _   <- updateSameNight(pi, gid, "and: { ordered: true }", None)
+      _   <- updateConstraints(pi, gid, "and: { timing: { noTiming: { nights: { sameNight: true } } } }", None)
+      _   <- updateConstraints(pi, gid, "and: { ordered: true }", None)
       c   <- constraintsAs(gid)
-    yield assertEquals(c, json"""{ "type": "AND", "ordered": true, "sameNight": true, "maximumInterval": null }""")
+    yield assertEquals(c, json"""{ "type": "AND", "ordered": true, "timing": { "type": "NO_TIMING", "nights": { "type": "SAME_NIGHT" } } }""")
 
   test("an AND group's settings are cleared when it becomes an OR group"):
     for
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
-      _   <- updateSameNight(pi, gid, "and: { sameNight: true, ordered: true }", None)
-      _   <- updateSameNight(pi, gid, "or: { minimumRequired: 1 }", None)
+      _   <- updateConstraints(pi, gid, "and: { timing: { noTiming: { nights: { sameNight: true } } }, ordered: true }", None)
+      _   <- updateConstraints(pi, gid, "or: { minimumRequired: 1 }", None)
       c0  <- constraintsAs(gid)
-      _   <- updateSameNight(pi, gid, "and: { }", None)
+      _   <- updateConstraints(pi, gid, "and: { }", None)
       c1  <- constraintsAs(gid)
     yield
       assertEquals(c0, json"""{ "type": "OR", "minimumRequired": 1 }""")
       // Back to AND, with the defaults rather than the old settings.
-      assertEquals(c1, json"""{ "type": "AND", "ordered": false, "sameNight": false, "maximumInterval": null }""")
+      assertEquals(c1, json"""{ "type": "AND", "ordered": false, "timing": { "type": "NO_TIMING", "nights": { "type": "ANY_NIGHTS" } } }""")
 
   test("an OR group becoming an AND group takes the fields given"):
     for
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
-      _   <- updateSameNight(pi, gid, "or: { minimumRequired: 1 }", None)
-      _   <- updateSameNight(pi, gid, "and: { maximumInterval: { hours: 2 } }", None)
+      _   <- updateConstraints(pi, gid, "or: { minimumRequired: 1 }", None)
+      _   <- updateConstraints(pi, gid, "and: { timing: { cadence: { maximumInterval: { hours: 2 } } } }", None)
       c   <- constraintsAs(gid)
-    yield assertEquals(c, json"""{ "type": "AND", "ordered": false, "sameNight": false, "maximumInterval": { "hours": 2.000000 } }""")
+    yield assertEquals(c, json"""{ "type": "AND", "ordered": false, "timing": { "type": "CADENCE", "maximumInterval": { "hours": 2.000000 } } }""")
 
   test("constraints can't be both AND and OR"):
     for
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
-      r   <- updateSameNight(pi, gid, "and: { ordered: true }, or: { minimumRequired: 1 }", None).attempt
+      r   <- updateConstraints(pi, gid, "and: { ordered: true }, or: { minimumRequired: 1 }", None).attempt
     yield assert(r.isLeft)
 
   test("the database keeps an OR group free of AND settings"):
     for
       pid <- createProgramAs(pi)
       gid <- createGroupAs(pi, pid)
-      _   <- updateSameNight(pi, gid, "or: { minimumRequired: 1 }", None)
+      _   <- updateConstraints(pi, gid, "or: { minimumRequired: 1 }", None)
       r   <- withSession(_.execute(sql"update t_group set c_ordered = true where c_group_id = $group_id".command)(gid)).attempt
     yield assert(r.isLeft)
 

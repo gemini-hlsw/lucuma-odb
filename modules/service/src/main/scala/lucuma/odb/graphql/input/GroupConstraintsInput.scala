@@ -10,6 +10,8 @@ import eu.timepit.refined.types.numeric.PosShort
 import grackle.Result
 import grackle.syntax.*
 import lucuma.core.model.group.GroupConstraints
+import lucuma.core.model.group.GroupNights
+import lucuma.core.model.group.GroupTiming
 import lucuma.core.util.TimeSpan
 import lucuma.odb.data.Nullable
 import lucuma.odb.graphql.binding.*
@@ -30,14 +32,20 @@ object GroupConstraintsInput:
   val IntervalsOutOfOrder: String =
     "Minimum interval must be less than or equal maximum interval."
 
+  val MaximumIntervalZero: String =
+    "Maximum interval must be greater than zero.  For observations one right after another, use consecutive timing."
+
+  val CadenceWithoutIntervals: String =
+    "A cadence needs a minimum interval greater than zero or a maximum interval."
+
   val SameNightMaximumInterval: String =
     "Same night and maximum interval are mutually exclusive."
 
-  val ObservationsPerNightOutOfOrder: String =
+  val PerNightOutOfOrder: String =
     "Minimum observations per night must be less than or equal maximum observations per night."
 
-  val ObservationsPerNightSameNight: String =
-    "Same night and observations per night are mutually exclusive."
+  val PerNightWithoutLimits: String =
+    "Per-night limits need a minimum greater than 1 or a maximum."
 
   sealed trait Edit:
 
@@ -55,13 +63,8 @@ object GroupConstraintsInput:
      * value, or the default when the group isn't already an AND group.
      */
     final case class And(
-      ordered:                     Option[Boolean],
-      minimumInterval:             Nullable[TimeSpan],
-      maximumInterval:             Nullable[TimeSpan],
-      strictIntervals:             Option[Boolean],
-      sameNight:                   Option[Boolean],
-      minimumObservationsPerNight: Nullable[PosShort],
-      maximumObservationsPerNight: Nullable[PosShort]
+      ordered: Option[Boolean],
+      timing:  Option[Timing]
     ) extends Edit:
 
       override def applyTo(current: GroupConstraints): GroupConstraints.And =
@@ -69,13 +72,8 @@ object GroupConstraintsInput:
           case a: GroupConstraints.And => a
           case _: GroupConstraints.Or  => GroupConstraints.And.Default
         GroupConstraints.And(
-          ordered                     = ordered.getOrElse(c.ordered),
-          minimumInterval             = minimumInterval.toOptionOption.getOrElse(c.minimumInterval),
-          maximumInterval             = maximumInterval.toOptionOption.getOrElse(c.maximumInterval),
-          strictIntervals             = strictIntervals.getOrElse(c.strictIntervals),
-          sameNight                   = sameNight.getOrElse(c.sameNight),
-          minimumObservationsPerNight = minimumObservationsPerNight.toOptionOption.getOrElse(c.minimumObservationsPerNight),
-          maximumObservationsPerNight = maximumObservationsPerNight.toOptionOption.getOrElse(c.maximumObservationsPerNight)
+          ordered = ordered.getOrElse(c.ordered),
+          timing  = timing.fold(c.timing)(_.applyTo(c.timing))
         )
 
     /** An OR group's constraints, which replace any current ones. */
@@ -86,27 +84,97 @@ object GroupConstraintsInput:
       override def applyTo(current: GroupConstraints): GroupConstraints.Or =
         GroupConstraints.Or(minimumRequired)
 
-  /** The constraints of a new group, given its input, if any. */
-  def create(edit: Option[Edit]): GroupConstraints =
-    edit.fold(GroupConstraints.Default)(_.applyTo(GroupConstraints.Default))
+  /** The `GroupTimingInput` @oneOf: an AND group's timing. */
+  sealed trait Timing:
 
-  private def checkAnd(
-    minimumInterval:             Option[TimeSpan],
-    maximumInterval:             Option[TimeSpan],
-    sameNight:                   Boolean,
-    minimumObservationsPerNight: Option[PosShort],
-    maximumObservationsPerNight: Option[PosShort]
-  ): Result[Unit] =
-    if (minimumInterval, maximumInterval).mapN(_ > _).getOrElse(false) then
-      Result.failure(IntervalsOutOfOrder)
-    else if sameNight && maximumInterval.isDefined then
-      Result.failure(SameNightMaximumInterval)
-    else if (minimumObservationsPerNight, maximumObservationsPerNight).mapN(_.value > _.value).getOrElse(false) then
-      Result.failure(ObservationsPerNightOutOfOrder)
-    else if sameNight && (minimumObservationsPerNight.isDefined || maximumObservationsPerNight.isDefined) then
-      Result.failure(ObservationsPerNightSameNight)
-    else
-      Result.unit
+    /**
+     * The timing that results from applying this to `current`.  As for the
+     * constraints, an edit of the same type changes only the fields it gives,
+     * and one of another type starts from that type's defaults, `nights`
+     * included.
+     */
+    def applyTo(current: GroupTiming): GroupTiming
+
+  object Timing:
+
+    final case class NoTiming(
+      nights: Option[Nights]
+    ) extends Timing:
+
+      override def applyTo(current: GroupTiming): GroupTiming.NoTiming =
+        val c = GroupTiming.noTiming.getOption(current).fold(GroupNights.AnyNights)(_.nights)
+        GroupTiming.NoTiming(nights.fold(c)(_.applyTo(c)))
+
+    final case class Cadence(
+      strict:          Option[Boolean],
+      minimumInterval: Option[TimeSpan],
+      maximumInterval: Nullable[TimeSpan],
+      nights:          Option[Nights]
+    ) extends Timing:
+
+      override def applyTo(current: GroupTiming): GroupTiming.Cadence =
+        val c = GroupTiming.cadence.getOption(current).getOrElse(Cadence.Default)
+        GroupTiming.Cadence(
+          strict          = strict.getOrElse(c.strict),
+          minimumInterval = minimumInterval.getOrElse(c.minimumInterval),
+          maximumInterval = maximumInterval.toOptionOption.getOrElse(c.maximumInterval),
+          nights          = nights.fold(c.nights)(_.applyTo(c.nights))
+        )
+
+    object Cadence:
+
+      // What an edit to a cadence starts from.  It isn't a cadence on its own,
+      // since it needs one of the intervals.
+      private val Default: GroupTiming.Cadence =
+        GroupTiming.Cadence(false, TimeSpan.Zero, None, GroupNights.AnyNights)
+
+    final case class Consecutive(
+      strict: Option[Boolean]
+    ) extends Timing:
+
+      override def applyTo(current: GroupTiming): GroupTiming.Consecutive =
+        GroupTiming.Consecutive(strict.orElse(GroupTiming.consecutive.getOption(current).map(_.strict)).getOrElse(false))
+
+  /** The `GroupNightsInput` @oneOf: a limit on an AND group's nights. */
+  enum Nights:
+    case AnyNights
+    case SameNight
+    case PerNight(minimum: Option[PosShort], maximum: Nullable[PosShort])
+
+    /**
+     * The limit that results from applying this to `current`.  Only an edit of
+     * per-night limits to other ones keeps anything: the fields it doesn't give.
+     */
+    def applyTo(current: GroupNights): GroupNights =
+      this match
+        case AnyNights                  => GroupNights.AnyNights
+        case SameNight                  => GroupNights.SameNight
+        case PerNight(minimum, maximum) =>
+          val c = GroupNights.perNight.getOption(current)
+          GroupNights.PerNight(
+            minimum = minimum.orElse(c.map(_.minimum)).getOrElse(GroupNights.PerNight.DefaultMinimum),
+            maximum = maximum.toOptionOption.getOrElse(c.flatMap(_.maximum))
+          )
+
+  private def failWhen(condition: Boolean)(message: String): Result[Unit] =
+    if condition then Result.failure(message) else Result.unit
+
+  // The checks that the fields given may fail whatever the rest are.
+
+  private def checkIntervals(minimum: Option[TimeSpan], maximum: Option[TimeSpan], sameNight: Boolean): Result[Unit] =
+    failWhen(maximum.exists(_.isZero))(MaximumIntervalZero) *>
+    failWhen((minimum, maximum).mapN(_ > _).getOrElse(false))(IntervalsOutOfOrder) *>
+    failWhen(sameNight && maximum.isDefined)(SameNightMaximumInterval)
+
+  private def checkPerNight(minimum: Option[PosShort], maximum: Option[PosShort]): Result[Unit] =
+    failWhen((minimum, maximum).mapN(_.value > _.value).getOrElse(false))(PerNightOutOfOrder)
+
+  private def checkNights(nights: GroupNights): Result[Unit] =
+    nights match
+      case GroupNights.AnyNights | GroupNights.SameNight => Result.unit
+      case GroupNights.PerNight(min, max)                =>
+        checkPerNight(min.some, max) *>
+        failWhen(min.value <= 1 && max.isEmpty)(PerNightWithoutLimits)
 
   /**
    * Checks a whole set of constraints, such as an edit applied to a group's
@@ -114,30 +182,80 @@ object GroupConstraintsInput:
    */
   def check(constraints: GroupConstraints): Result[Unit] =
     constraints.fold(
-      a => checkAnd(a.minimumInterval, a.maximumInterval, a.sameNight, a.minimumObservationsPerNight, a.maximumObservationsPerNight),
+      _.timing.fold(
+        n => checkNights(n.nights),
+        c =>
+          checkIntervals(c.minimumInterval.some, c.maximumInterval, c.nights === GroupNights.SameNight) *>
+          failWhen(c.minimumInterval.isZero && c.maximumInterval.isEmpty)(CadenceWithoutIntervals) *>
+          checkNights(c.nights),
+        _ => Result.unit
+      ),
       _ => Result.unit
     )
 
-  // The checks are made on the fields given, and so on any new AND group's
-  // constraints, whose other fields take their defaults.  An edit of an
-  // existing group combines them with its current constraints, which the
-  // database checks (see `GroupService.Statements.CheckViolationMessages`),
-  // or for a clone, `check`.
+  // `true` alone, for a choice that has no settings.
+  private def chosen[A](a: A): Matcher[A] =
+    BooleanBinding.rmap:
+      case true  => a.success
+      case false => Result.failure("must be true; to change the limit, choose another")
+
+  private val PerNightBinding: Matcher[Nights] =
+    ObjectFieldsBinding.rmap:
+      case List(
+        PosShortBinding.NonNullable("minimum", rMinimum),
+        PosShortBinding.Nullable("maximum", rMaximum)
+      ) =>
+        (rMinimum, rMaximum).parFlatMapN: (minimum, maximum) =>
+          checkPerNight(minimum, maximum.toOption).as(Nights.PerNight(minimum, maximum))
+
+  private val NightsBinding: Matcher[Nights] =
+    OneOfBinding(
+      "anyNights" -> chosen(Nights.AnyNights),
+      "sameNight" -> chosen(Nights.SameNight),
+      "perNight"  -> PerNightBinding
+    )
+
+  private val NoTimingBinding: Matcher[Timing] =
+    ObjectFieldsBinding.rmap:
+      case List(
+        NightsBinding.NonNullable("nights", rNights)
+      ) =>
+        rNights.map(Timing.NoTiming(_))
+
+  private val CadenceBinding: Matcher[Timing] =
+    ObjectFieldsBinding.rmap:
+      case List(
+        BooleanBinding.Option("strict", rStrict),
+        TimeSpanInput.Binding.NonNullable("minimumInterval", rMinimumInterval),
+        TimeSpanInput.Binding.Nullable("maximumInterval", rMaximumInterval),
+        NightsBinding.NonNullable("nights", rNights)
+      ) =>
+        (rStrict, rMinimumInterval, rMaximumInterval, rNights).parFlatMapN:
+          (strict, minimumInterval, maximumInterval, nights) =>
+            checkIntervals(minimumInterval, maximumInterval.toOption, nights.contains(Nights.SameNight)).as:
+              Timing.Cadence(strict, minimumInterval, maximumInterval, nights)
+
+  private val ConsecutiveBinding: Matcher[Timing] =
+    ObjectFieldsBinding.rmap:
+      case List(
+        BooleanBinding.Option("strict", rStrict)
+      ) =>
+        rStrict.map(Timing.Consecutive(_))
+
+  private val TimingBinding: Matcher[Timing] =
+    OneOfBinding(
+      "noTiming"    -> NoTimingBinding,
+      "cadence"     -> CadenceBinding,
+      "consecutive" -> ConsecutiveBinding
+    )
+
   private val AndBinding: Matcher[Edit.And] =
     ObjectFieldsBinding.rmap:
       case List(
         BooleanBinding.Option("ordered", rOrdered),
-        TimeSpanInput.Binding.Nullable("minimumInterval", rMinimumInterval),
-        TimeSpanInput.Binding.Nullable("maximumInterval", rMaximumInterval),
-        BooleanBinding.Option("strictIntervals", rStrictIntervals),
-        BooleanBinding.Option("sameNight", rSameNight),
-        PosShortBinding.Nullable("minimumObservationsPerNight", rMinimumObservationsPerNight),
-        PosShortBinding.Nullable("maximumObservationsPerNight", rMaximumObservationsPerNight)
+        TimingBinding.NonNullable("timing", rTiming)
       ) =>
-        (rOrdered, rMinimumInterval, rMaximumInterval, rStrictIntervals, rSameNight, rMinimumObservationsPerNight, rMaximumObservationsPerNight).parFlatMapN:
-          (ordered, minimumInterval, maximumInterval, strictIntervals, sameNight, minimumObservationsPerNight, maximumObservationsPerNight) =>
-            checkAnd(minimumInterval.toOption, maximumInterval.toOption, sameNight.contains(true), minimumObservationsPerNight.toOption, maximumObservationsPerNight.toOption).as:
-              Edit.And(ordered, minimumInterval, maximumInterval, strictIntervals, sameNight, minimumObservationsPerNight, maximumObservationsPerNight)
+        (rOrdered, rTiming).parMapN(Edit.And(_, _))
 
   private val OrBinding: Matcher[Edit.Or] =
     ObjectFieldsBinding.rmap:
@@ -147,8 +265,19 @@ object GroupConstraintsInput:
         rMinimumRequired.flatMap: n =>
           PosShort.from(n).fold(_ => Result.failure(MinimumRequiredTooSmall), Edit.Or(_).success)
 
+  /**
+   * An edit, checked as far as the fields it gives allow.  How they combine
+   * with a group's current constraints is checked by the database (see
+   * `GroupService.Statements.CheckViolationMessages`), or for a clone, `check`.
+   */
   val Binding: Matcher[Edit] =
     OneOfBinding(
       "and" -> AndBinding,
       "or"  -> OrBinding
     )
+
+  /** A new group's constraints: an edit of the defaults, checked as a whole. */
+  val CreateBinding: Matcher[GroupConstraints] =
+    Binding.rmap: edit =>
+      val c = edit.applyTo(GroupConstraints.Default)
+      check(c).as(c)

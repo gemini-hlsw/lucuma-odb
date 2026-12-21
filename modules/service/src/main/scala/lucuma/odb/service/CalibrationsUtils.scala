@@ -36,6 +36,7 @@ import lucuma.core.model.Target
 import lucuma.core.model.TelluricCount
 import lucuma.core.model.TelluricType
 import lucuma.core.model.group.GroupConstraints
+import lucuma.core.model.group.GroupTiming
 import lucuma.core.model.sequence.CalibrationDigest
 import lucuma.core.model.sequence.CalibrationEstimate
 import lucuma.core.model.sequence.CategorizedTime
@@ -639,7 +640,7 @@ trait ObsCalibrationOperations:
     name:             NonEmptyString,
     parentGroupId:    Option[Group.Id],
     parentIndex:      Option[NonNegShort],
-    maximumInterval:  Option[TimeSpan],
+    timing:           GroupTiming,
     calibrationRoles: List[CalibrationRole],
     parentOid:        Observation.Id
   ): F[Group.Id] =
@@ -650,7 +651,7 @@ trait ObsCalibrationOperations:
             SET = GroupPropertiesInput.Create(
               name = name.some,
               description = none,
-              constraints = GroupConstraints.And.Default.copy(maximumInterval = maximumInterval),
+              constraints = GroupConstraints.And.Default.copy(timing = timing),
               parentGroupId = parentGroupId,
               parentGroupIndex = parentIndex,
               existence = Existence.Present

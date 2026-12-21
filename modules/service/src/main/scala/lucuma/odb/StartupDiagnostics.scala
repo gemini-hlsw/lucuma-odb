@@ -90,6 +90,8 @@ object StartupDiagnostics:
           checkPostgresEnum(archive_duplication_state),
           checkPostgresEnum(group_constraint_violation_code),
           checkPostgresEnum(group_constraints_type),
+          checkPostgresEnum(group_nights_type),
+          checkPostgresEnum(group_timing_type),
           checkPostgresEnum(group_standing_status),
           checkPostgresEnum(guide_state),
           checkPostgresEnum(keck_instrument),

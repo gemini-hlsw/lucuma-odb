@@ -92,7 +92,7 @@ class cloneGroup extends OdbSuite {
                  mutation {
                    cloneGroup(input: {
                      groupId: "$gid",
-                     SET: { constraints: { and: { sameNight: true } } }
+                     SET: { constraints: { and: { timing: { cadence: { nights: { sameNight: true } } } } } }
                    }) {
                      newGroup { id }
                    }

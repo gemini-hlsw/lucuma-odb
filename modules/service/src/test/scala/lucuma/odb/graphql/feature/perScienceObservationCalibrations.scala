@@ -23,6 +23,7 @@ import lucuma.core.enums.GnirsGrating
 import lucuma.core.enums.GnirsPixelScale
 import lucuma.core.enums.GnirsPrism
 import lucuma.core.enums.GnirsWellDepth
+import lucuma.core.enums.GroupTimingType
 import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.ProposalStatus
@@ -58,7 +59,6 @@ import lucuma.odb.graphql.query.ExecutionTestSupportForGnirs
 import lucuma.odb.graphql.query.ExecutionTestSupportForIgrins2
 import lucuma.odb.graphql.query.ObservingModeSetupOperations
 import lucuma.odb.graphql.subscription.SubscriptionUtils
-import lucuma.odb.json.time.transport.given
 import lucuma.odb.json.wavelength.decoder.given
 import lucuma.odb.service.ObsExtract
 import lucuma.odb.service.Services
@@ -118,7 +118,7 @@ class perScienceObservationCalibrations
     name:             String,
     ordered:          Boolean,
     minimumRequired:  Option[Int],
-    maximumInterval:  Option[TimeSpan],
+    timing:           Option[GroupTimingType],
     calibrationRoles: List[CalibrationRole],
     parentId:         Option[Group.Id],
     parentIndex:      Int
@@ -364,8 +364,8 @@ class perScienceObservationCalibrations
               constraints {
                 ... on AndGroupConstraints {
                   ordered
-                  maximumInterval {
-                    microseconds
+                  timing {
+                    type
                   }
                 }
                 ... on OrGroupConstraints {
@@ -378,9 +378,11 @@ class perScienceObservationCalibrations
             }
           }"""
     ).flatMap { c =>
-      // GroupInfo reads the constraints' fields alongside the group's own.
+      // GroupInfo reads the constraints' fields alongside the group's own, and
+      // of an AND group's timing only its type.
       val g = c.hcursor.downField("group")
-      g.focus.flatMap(j => g.downField("constraints").focus.map(j.deepMerge)).getOrElse(Json.Null).as[GroupInfo]
+      val t = Json.obj("timing" -> g.downFields("constraints", "timing", "type").focus.asJson)
+      g.focus.flatMap(j => g.downField("constraints").focus.map(j.deepMerge)).map(_.deepMerge(t)).getOrElse(Json.Null).as[GroupInfo]
         .leftMap(f => new RuntimeException(f.message))
         .liftTo[IO]
     }
@@ -804,7 +806,7 @@ class perScienceObservationCalibrations
       assert(!groupExists)
     }
 
-  test("obs calibration group has immediate execution properties"):
+  test("obs calibration group is consecutive"):
     for {
       pid       <- createProgramAs(pi)
       tid       <- createTargetWithProfileAs(pi, pid)
@@ -817,7 +819,7 @@ class perScienceObservationCalibrations
     } yield {
       assertEquals(groupInfo.ordered, false)
       assertEquals(groupInfo.minimumRequired, None) // all observations
-      assertEquals(groupInfo.maximumInterval, TimeSpan.Zero.some)
+      assertEquals(groupInfo.timing, GroupTimingType.Consecutive.some)
     }
 
   test("Multiple recalculations are idempotent, no duplicate groups"):

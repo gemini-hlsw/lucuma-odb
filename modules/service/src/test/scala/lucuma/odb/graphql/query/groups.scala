@@ -286,41 +286,53 @@ class groups extends GroupTestSupport:
     query(pi, s"""mutation { updateGroups(input: { SET: { $set }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   test("groups may be found by their constraints"):
-    def and(where: String): String = s"constraints: { and: { $where } }"
+    def and(where: String): String    = s"constraints: { and: { $where } }"
+    def timing(where: String): String = and(s"timing: { $where }")
+    def nights(where: String): String = timing(s"nights: { $where }")
     for
       p         <- createProgram
       plain     <- createGroupAs(pi, p)
       intervals <- createGroupAs(pi, p, minimumInterval = Some(1.hourTimeSpan), maximumInterval = Some(24.hourTimeSpan))
-      _         <- setGroup(intervals, and("ordered: true, strictIntervals: true"))
+      _         <- setGroup(intervals, and("ordered: true, timing: { cadence: { strict: true } }"))
       night     <- createGroupAs(pi, p)
-      _         <- setGroup(night, and("sameNight: true"))
+      _         <- setGroup(night, and("timing: { noTiming: { nights: { sameNight: true } } }"))
       perNight  <- createGroupAs(pi, p)
-      _         <- setGroup(perNight, and("minimumObservationsPerNight: 1, maximumObservationsPerNight: 3"))
+      _         <- setGroup(perNight, and("timing: { noTiming: { nights: { perNight: { maximum: 3 } } } }"))
+      consec    <- createGroupAs(pi, p)
+      _         <- setGroup(consec, and("timing: { consecutive: {} }"))
       or        <- createGroupAs(pi, p, minRequired = Some(NonNegShort.unsafeFrom(2)))
-      ands       = List(plain, intervals, night, perNight)
+      ands       = List(plain, intervals, night, perNight, consec)
       rs        <- List(
                      "constraints: { type: { EQ: OR } }",
                      "constraints: { type: { EQ: AND } }",
                      and(""),
                      and("ordered: { EQ: true }"),
-                     and("sameNight: { EQ: true }"),
+                     nights("type: { EQ: SAME_NIGHT }"),
                      "system: { EQ: false }",
                      "system: { EQ: true }",
                      "constraints: { or: { minimumRequired: { GTE: 2 } } }",
                      "constraints: { or: { minimumRequired: { GTE: 3 } } }",
-                     and("minimumInterval: { EQ: { hours: 1 } }"),
-                     and("maximumInterval: { LT: { hours: 48 } }"),
-                     and("maximumInterval: { LT: { hours: 12 } }"),
-                     and("maximumInterval: { IS_NULL: false }"),
-                     and("minimumObservationsPerNight: { IS_NULL: false }"),
-                     and("maximumObservationsPerNight: { LTE: 2 }"),
-                     and("maximumObservationsPerNight: { LTE: 3 }"),
-                     and("minimumInterval: { IS_NULL: true }"),
-                     and("maximumInterval: { IS_NULL: true }"),
-                     and("minimumObservationsPerNight: { IS_NULL: true }"),
-                     and("maximumObservationsPerNight: { IS_NULL: true }"),
-                     and("strictIntervals: { EQ: true }"),
-                     and("strictIntervals: { EQ: false }")
+                     timing("minimumInterval: { EQ: { hours: 1 } }"),
+                     timing("maximumInterval: { LT: { hours: 48 } }"),
+                     timing("maximumInterval: { LT: { hours: 12 } }"),
+                     timing("maximumInterval: { IS_NULL: false }"),
+                     nights("minimum: { IS_NULL: false }"),
+                     nights("maximum: { LTE: 2 }"),
+                     nights("maximum: { LTE: 3 }"),
+                     timing("minimumInterval: { IS_NULL: true }"),
+                     timing("maximumInterval: { IS_NULL: true }"),
+                     nights("minimum: { IS_NULL: true }"),
+                     nights("maximum: { IS_NULL: true }"),
+                     timing("strict: { EQ: true }"),
+                     timing("strict: { EQ: false }"),
+                     timing("type: { EQ: CADENCE }"),
+                     timing("type: { IN: [NO_TIMING, CONSECUTIVE] }"),
+                     timing("type: { NEQ: NO_TIMING }"),
+                     nights("type: { EQ: ANY_NIGHTS }"),
+                     nights("type: { NEQ: ANY_NIGHTS }"),
+                     nights("type: { NIN: [ANY_NIGHTS, SAME_NIGHT] }"),
+                     timing("type: { EQ: NO_TIMING }, nights: { type: { EQ: SAME_NIGHT } }"),
+                     timing("type: { EQ: CADENCE }, nights: { type: { EQ: SAME_NIGHT } }")
                    ).traverse(byGroup(p, _))
     yield assertEquals(
       rs,
@@ -341,12 +353,20 @@ class groups extends GroupTestSupport:
         List(perNight),
         Nil,
         List(perNight),
-        List(plain, night, perNight),
-        List(plain, night, perNight),
-        List(plain, intervals, night),
-        List(plain, intervals, night),
+        List(plain, night, perNight, consec),
+        List(plain, night, perNight, consec),
+        List(plain, intervals, night, consec),
+        List(plain, intervals, night, consec),
         List(intervals),
-        List(plain, night, perNight)
+        List(consec),
+        List(intervals),
+        List(plain, night, perNight, consec),
+        List(intervals, consec),
+        List(plain, intervals),
+        List(night, perNight),
+        List(perNight),
+        List(night),
+        Nil
       )
     )
 

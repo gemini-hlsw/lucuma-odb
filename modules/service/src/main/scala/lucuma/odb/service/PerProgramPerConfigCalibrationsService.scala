@@ -26,6 +26,7 @@ import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.Target
 import lucuma.core.model.group.GroupConstraints
+import lucuma.core.model.group.GroupTiming
 import lucuma.odb.data.Existence
 import lucuma.odb.data.ExposureTimeModeRole
 import lucuma.odb.data.GroupTree
@@ -309,7 +310,7 @@ object PerProgramPerConfigCalibrationsService:
           NonEmptyString.unsafeFrom(s"${sp.modeType.fold("gmos")(_.tag)}/calibration/${sp.oid.show}"),
           parent.some,
           none,
-          none,
+          GroupTiming.Default,
           List(CalibrationRole.DaytimeArc),
           sp.oid
         )

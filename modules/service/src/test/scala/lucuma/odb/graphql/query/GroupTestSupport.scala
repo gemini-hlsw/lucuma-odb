@@ -75,7 +75,7 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
       minimumInterval = minI,
       maximumInterval = maxI,
       initialContents = Some(oids.map(_.asRight)),
-      strictIntervals = Option.when(strict)(true)
+      strict          = Option.when(strict)(true)
     )
 
   // Runs `body` as `root`'s tree is written to t_group_standing_calc, after

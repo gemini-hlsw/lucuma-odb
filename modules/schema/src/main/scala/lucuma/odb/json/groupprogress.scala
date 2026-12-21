@@ -30,30 +30,29 @@ import lucuma.core.model.group.GroupConstraintWaiver
 import lucuma.core.model.group.GroupProgress
 import lucuma.core.model.group.GroupStanding
 import lucuma.core.model.group.GroupWindow
+import lucuma.core.model.group.GroupWindowInterval
 import lucuma.core.util.Timestamp
-import lucuma.core.util.TimestampInterval
 import lucuma.odb.syntax.groupConstraintViolation.*
 
 import java.time.LocalDate
 
 trait GroupProgressCodec:
 
-  // One of a GroupWindow's intervals: an end of Timestamp.Max is no end, and
-  // so null.
-  private def windowIntervalJson(i: TimestampInterval): Json =
+  // One of a GroupWindow's intervals.
+  private def windowIntervalJson(i: GroupWindowInterval): Json =
     Json.obj(
-      "start" -> i.start.asJson,
-      "end"   -> Option.when(i.end =!= Timestamp.Max)(i.end).asJson
+      "start"       -> i.start.asJson,
+      "latestStart" -> i.latestStart.asJson,
+      "end"         -> i.end.asJson
     )
 
-  private def decodeWindowInterval(c: ACursor): Decoder.Result[TimestampInterval] =
+  private def decodeWindowInterval(c: ACursor): Decoder.Result[GroupWindowInterval] =
     for
       s <- c.downField("start").as[Timestamp]
+      l <- nullable(c.downField("latestStart"))(_.as[Timestamp])
       e <- nullable(c.downField("end"))(_.as[Timestamp])
-      i <- Either.cond(
-             e.forall(s <= _),
-             TimestampInterval.between(s, e.getOrElse(Timestamp.Max)),
-             DecodingFailure(s"Group window interval ends ($e) before it starts ($s)", c.history)
+      i <- GroupWindowInterval.from(s, l, e).toRight(
+             DecodingFailure(s"Group window interval out of order: start $s, latest start $l, end $e", c.history)
            )
     yield i
 
@@ -117,7 +116,7 @@ trait GroupProgressCodec:
 
   // A field that must be present, though it may be null: one whose absence
   // would otherwise read as a value it doesn't have (no window, no preferred
-  // interval, or no end).
+  // interval, or no limit).
   private def nullable[A](c: ACursor)(decode: ACursor => Decoder.Result[A]): Decoder.Result[Option[A]] =
     c.focus match
       case None                => DecodingFailure(DecodingFailure.Reason.MissingField, c).asLeft
@@ -140,14 +139,14 @@ trait GroupProgressCodec:
         case code @ (Code.Order                       |
                      Code.MinimumInterval             |
                      Code.MaximumInterval             |
+                     Code.Consecutive                 |
                      Code.SameNight                   |
                      Code.ObservationsPerNightMinimum |
                      Code.ObservationsPerNightMaximum |
                      Code.RejectedElement)             => waivable(code)
-        case Code.SameNightMultipleSites            => Unwaivable.SameNightMultipleSites.asRight
-        case Code.ObservationsPerNightMultipleSites => Unwaivable.ObservationsPerNightMultipleSites.asRight
-        case Code.InsufficientElements              => Unwaivable.InsufficientElements.asRight
-        case Code.SubgroupUnschedulable             => c.downField("subgroupId").as[Group.Id].map(Unwaivable.SubgroupUnschedulable(_))
+        case Code.MultipleSites         => Unwaivable.MultipleSites.asRight
+        case Code.InsufficientElements  => Unwaivable.InsufficientElements.asRight
+        case Code.SubgroupUnschedulable => c.downField("subgroupId").as[Group.Id].map(Unwaivable.SubgroupUnschedulable(_))
 
   // A violation that may be waived, or permitted.
   given Decoder_GroupConstraintViolation_Waivable: Decoder[GroupConstraintViolation.Waivable] =

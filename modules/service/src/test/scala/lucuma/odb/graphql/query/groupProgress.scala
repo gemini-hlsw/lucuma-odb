@@ -59,7 +59,7 @@ class groupProgress extends GroupTestSupport:
       .map(_.hcursor.downFields("observation", "execution", "timestamps", "completionTime").require[Timestamp])
 
   def setSameNight(gid: Group.Id): IO[Unit] =
-    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { sameNight: true } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
+    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { noTiming: { nights: { sameNight: true } } } } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   def setOrdered(gid: Group.Id): IO[Unit] =
     query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { ordered: true } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
@@ -428,7 +428,7 @@ class groupProgress extends GroupTestSupport:
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2))
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { maximumObservationsPerNight: 1 } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { noTiming: { nights: { perNight: { maximum: 1 } } } } } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- completeObservation(o1)
       _  <- completeObservation(o2)
       c  <- completionTime(o1)
@@ -524,7 +524,7 @@ class groupProgress extends GroupTestSupport:
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2))
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { maximumObservationsPerNight: 1 } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { noTiming: { nights: { perNight: { maximum: 1 } } } } } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- completeObservation(o1)
       _  <- completeObservation(o2)
       c  <- completionTime(o1)
@@ -567,7 +567,7 @@ class groupProgress extends GroupTestSupport:
       js <- progress(g)
     yield assertEquals(
       js.hcursor.downFields("violations").focus.get,
-      json"""[{ "code": "SAME_NIGHT_MULTIPLE_SITES" }]"""
+      json"""[{ "code": "MULTIPLE_SITES" }]"""
     )
 
   test("an observation declared complete without ever having been observed is left out"):
@@ -635,10 +635,10 @@ class groupProgress extends GroupTestSupport:
     s"""
       query {
         group(groupId: "$gid") {
-          constraints { ... on AndGroupConstraints { strictIntervals } }
+          constraints { ... on AndGroupConstraints { timing { ... on CadenceTiming { strict } } } }
           progress { calculationState value {
             status
-            nextWindow { preferred { start end } allowed { start end } }
+            nextWindow { preferred { start latestStart end } allowed { start latestStart end } }
             violations { code }
             permitted { code element { observationId } }
           } }
@@ -649,8 +649,8 @@ class groupProgress extends GroupTestSupport:
   def strictness(gid: Group.Id): IO[Json] =
     queryProgress(pi, strictnessQuery(gid)).map(_.hcursor.downField("group").focus.getOrElse(Json.Null))
 
-  def setStrictIntervals(gid: Group.Id, strict: Boolean): IO[Unit] =
-    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { strictIntervals: $strict } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
+  def setStrict(gid: Group.Id, strict: Boolean): IO[Unit] =
+    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { cadence: { strict: $strict } } } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   // A group whose second observation started within the minimum interval of
   // the first's completion.
@@ -664,14 +664,14 @@ class groupProgress extends GroupTestSupport:
       _  <- startObservation(o2)
     yield (g, o1)
 
-  test("intervals aren't strict unless set"):
+  test("a cadence isn't strict unless set"):
     for
       p  <- createProgram
-      g  <- group(p, Nil)
+      g  <- group(p, Nil, minI = Some(1.hrTimeSpan))
       js <- strictness(g)
-    yield assertEquals(js.hcursor.downFields("constraints", "strictIntervals").require[Boolean], false)
+    yield assertEquals(js.hcursor.downFields("constraints", "timing", "strict").require[Boolean], false)
 
-  test("a short gap in a group whose intervals aren't strict is permitted"):
+  test("a short gap in a cadence that isn't strict is permitted"):
     for
       (g, o1) <- shortGap(strict = false)
       js      <- strictness(g)
@@ -684,19 +684,19 @@ class groupProgress extends GroupTestSupport:
         json"""[{ "code": "MINIMUM_INTERVAL", "element": { "observationId": $o1 } }]"""
       )
 
-  test("making the intervals strict makes a permitted violation count, and back"):
+  test("making a cadence strict makes a permitted violation count, and back"):
     for
       (g, o1) <- shortGap(strict = false)
-      _       <- setStrictIntervals(g, true)
+      _       <- setStrict(g, true)
       strict  <- strictness(g)
-      _       <- setStrictIntervals(g, false)
+      _       <- setStrict(g, false)
       lenient <- strictness(g)
     yield
       assertEquals(
         strict,
         json"""
           {
-            "constraints": { "strictIntervals": true },
+            "constraints": { "timing": { "strict": true } },
             "progress": {
               "status": "UNSCHEDULABLE",
               "nextWindow": null,
@@ -725,8 +725,8 @@ class groupProgress extends GroupTestSupport:
         {
           "status": "ONGOING",
           "nextWindow": {
-            "preferred": { "start": $t, "end": ${t +| 1.hrTimeSpan} },
-            "allowed":   { "start": $t, "end": null }
+            "preferred": { "start": $t, "latestStart": null, "end": ${t +| 1.hrTimeSpan} },
+            "allowed":   { "start": $t, "latestStart": null, "end": null }
           },
           "violations": [],
           "permitted": [{ "code": "MAXIMUM_INTERVAL", "element": { "observationId": $o1 } }]

@@ -72,11 +72,15 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
                   constraints: {
                     and: {
                       ordered: true
-                      minimumInterval: {
-                        hours: 3
-                      }
-                      maximumInterval: {
-                        hours: 36
+                      timing: {
+                        cadence: {
+                          minimumInterval: {
+                            hours: 3
+                          }
+                          maximumInterval: {
+                            hours: 36
+                          }
+                        }
                       }
                     }
                   }
@@ -91,12 +95,18 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
                   type
                   ... on AndGroupConstraints {
                     ordered
-                    sameNight
-                    minimumInterval {
-                      hours
-                    }
-                    maximumInterval {
-                      hours
+                    timing {
+                      type
+                      ... on CadenceTiming {
+                        strict
+                        minimumInterval {
+                          hours
+                        }
+                        maximumInterval {
+                          hours
+                        }
+                        nights { type }
+                      }
                     }
                   }
                 }
@@ -120,12 +130,16 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
                 "constraints" : {
                   "type" : "AND",
                   "ordered" : true,
-                  "sameNight" : false,
-                  "minimumInterval" : {
-                    "hours" : 3.000000
-                  },
-                  "maximumInterval" : {
-                    "hours" : 36.000000
+                  "timing" : {
+                    "type" : "CADENCE",
+                    "strict" : false,
+                    "minimumInterval" : {
+                      "hours" : 3.000000
+                    },
+                    "maximumInterval" : {
+                      "hours" : 36.000000
+                    },
+                    "nights" : { "type" : "ANY_NIGHTS" }
                   }
                 },
                 "elements" : [
@@ -352,7 +366,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
               input: {
                 programId: "$pid",
                 SET: {
-                  constraints: { and: { sameNight: true, maximumInterval: { hours: 1 } } }
+                  constraints: { and: { timing: { cadence: { maximumInterval: { hours: 1 }, nights: { sameNight: true } } } } }
                 }
               }
             ) {
@@ -361,7 +375,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
           }
         """,
         expected = List(
-          "Argument 'input.SET.constraints.and' is invalid: Same night and maximum interval are mutually exclusive."
+          "Argument 'input.SET.constraints.and.timing.cadence' is invalid: Same night and maximum interval are mutually exclusive."
         ).asLeft
       )
     }
@@ -373,7 +387,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
         query = s"""
           mutation {
             createGroup(input: { programId: "$pid" }) {
-              group { constraints { type ... on AndGroupConstraints { ordered strictIntervals sameNight } } }
+              group { constraints { type ... on AndGroupConstraints { ordered timing { type ... on NoTiming { nights { type } } } } } }
             }
           }
         """,
@@ -381,7 +395,7 @@ class createGroup extends OdbSuite with query.ObservingModeSetupOperations {
           {
             "createGroup": {
               "group": {
-                "constraints": { "type": "AND", "ordered": false, "strictIntervals": false, "sameNight": false }
+                "constraints": { "type": "AND", "ordered": false, "timing": { "type": "NO_TIMING", "nights": { "type": "ANY_NIGHTS" } } }
               }
             }
           }

@@ -24,6 +24,7 @@ trait ToGroupConstraintViolationOps:
         case GroupConstraintViolationCode.Order                       |
              GroupConstraintViolationCode.MinimumInterval             |
              GroupConstraintViolationCode.MaximumInterval             |
+             GroupConstraintViolationCode.Consecutive                 |
              GroupConstraintViolationCode.SameNight                   |
              GroupConstraintViolationCode.ObservationsPerNightMinimum |
              GroupConstraintViolationCode.ObservationsPerNightMaximum |
@@ -61,6 +62,7 @@ trait ToGroupConstraintViolationOps:
         case GroupConstraintViolationCode.Order                       => atElement(Waivable.Order(_))
         case GroupConstraintViolationCode.MinimumInterval             => atElement(Waivable.MinimumInterval(_))
         case GroupConstraintViolationCode.MaximumInterval             => atElement(Waivable.MaximumInterval(_))
+        case GroupConstraintViolationCode.Consecutive                 => atElement(Waivable.Consecutive(_))
         case GroupConstraintViolationCode.SameNight                   => onNight(Waivable.SameNight(_))
         case GroupConstraintViolationCode.ObservationsPerNightMinimum => onNight(Waivable.ObservationsPerNightMinimum(_))
         case GroupConstraintViolationCode.ObservationsPerNightMaximum => onNight(Waivable.ObservationsPerNightMaximum(_))
@@ -75,6 +77,7 @@ trait ToGroupConstraintViolationOps:
         case Waivable.Order(e)           => e.some
         case Waivable.MinimumInterval(e) => e.some
         case Waivable.MaximumInterval(e) => e.some
+        case Waivable.Consecutive(e)     => e.some
         case Waivable.RejectedElement(e) => e.some
         case _                           => none
 

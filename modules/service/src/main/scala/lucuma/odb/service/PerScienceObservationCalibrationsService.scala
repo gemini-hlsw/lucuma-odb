@@ -22,6 +22,7 @@ import lucuma.core.model.IsUserDefinedTelluric
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.TelluricCount
+import lucuma.core.model.group.GroupTiming
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.odb.data.AltairConfiguration
@@ -151,7 +152,7 @@ object PerScienceObservationCalibrationsService:
           groupNameForObservation(config, oid),
           parentGroupId,
           parentIndex,
-          TimeSpan.Zero.some,
+          GroupTiming.Consecutive(strict = false),
           obsCalibrationGroupRoles(config),
           oid
         )

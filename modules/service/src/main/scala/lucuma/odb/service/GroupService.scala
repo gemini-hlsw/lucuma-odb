@@ -15,12 +15,15 @@ import grackle.ResultT
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.CloneSequenceMode
 import lucuma.core.enums.GroupConstraintsType
+import lucuma.core.enums.GroupTimingType
 import lucuma.core.model.Access
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.User
 import lucuma.core.model.group.GroupConstraints
+import lucuma.core.model.group.GroupNights
+import lucuma.core.model.group.GroupTiming
 import lucuma.odb.data.Existence
 import lucuma.odb.data.GroupTree
 import lucuma.odb.data.GroupTree.Branch
@@ -488,23 +491,51 @@ object GroupService {
     // The columns of a group's constraints, as `group_constraints` reads and
     // writes them.
     val ConstraintsColumns: String =
-      "c_constraints_type, c_min_required, c_ordered, c_min_interval, c_max_interval, c_strict_intervals, c_same_night, c_min_obs_per_night, c_max_obs_per_night"
+      "c_constraints_type, c_min_required, c_ordered, c_timing_type, c_strict_timing, c_min_interval, c_max_interval, c_same_night, c_min_obs_per_night, c_max_obs_per_night"
 
-    // An OR group has only its minimum; the table's checks keep the rest at
+    private val group_nights: Codec[GroupNights] =
+      (bool *: int2_pos.opt *: int2_pos.opt).imap {
+        case (true, _, _)           => GroupNights.SameNight
+        case (false, Some(min), max) => GroupNights.PerNight(min, max)
+        case (false, None, _)       => GroupNights.AnyNights
+      } {
+        case GroupNights.AnyNights          => (false, none, none)
+        case GroupNights.SameNight          => (true, none, none)
+        case GroupNights.PerNight(min, max) => (false, min.some, max)
+      }
+
+    // The table's checks keep the columns that a type of timing doesn't use at
     // their defaults, which are written for it.
+    private val group_timing: Codec[GroupTiming] =
+      (group_timing_type *: bool *: time_span.opt *: time_span.opt *: group_nights).eimap {
+        case (GroupTimingType.NoTiming, _, _, _, nights)              =>
+          GroupTiming.NoTiming(nights).asRight
+        case (GroupTimingType.Cadence, strict, Some(min), max, nights) =>
+          GroupTiming.Cadence(strict, min, max, nights).asRight
+        case (GroupTimingType.Cadence, _, None, _, _)                 =>
+          "A cadence without a minimum interval.".asLeft
+        case (GroupTimingType.Consecutive, strict, _, _, _)           =>
+          GroupTiming.Consecutive(strict).asRight
+      } {
+        case GroupTiming.NoTiming(nights)                  => (GroupTimingType.NoTiming, false, none, none, nights)
+        case GroupTiming.Cadence(strict, min, max, nights) => (GroupTimingType.Cadence, strict, min.some, max, nights)
+        case GroupTiming.Consecutive(strict)               => (GroupTimingType.Consecutive, strict, none, none, GroupNights.AnyNights)
+      }
+
+    // Likewise, an OR group has only its minimum.
     val group_constraints: Codec[GroupConstraints] =
-      (group_constraints_type *: int2_pos.opt *: bool *: time_span.opt *: time_span.opt *: bool *: bool *: int2_pos.opt *: int2_pos.opt).eimap {
-        case (GroupConstraintsType.And, _, ordered, minInterval, maxInterval, strictIntervals, sameNight, minObsPerNight, maxObsPerNight) =>
-          GroupConstraints.And(ordered, minInterval, maxInterval, strictIntervals, sameNight, minObsPerNight, maxObsPerNight).asRight
-        case (GroupConstraintsType.Or, Some(minRequired), _, _, _, _, _, _, _) =>
+      (group_constraints_type *: int2_pos.opt *: bool *: group_timing).eimap {
+        case (GroupConstraintsType.And, _, ordered, timing)    =>
+          GroupConstraints.And(ordered, timing).asRight
+        case (GroupConstraintsType.Or, Some(minRequired), _, _) =>
           GroupConstraints.Or(minRequired).asRight
-        case (GroupConstraintsType.Or, None, _, _, _, _, _, _, _) =>
+        case (GroupConstraintsType.Or, None, _, _)             =>
           "An OR group without a minimum required.".asLeft
       } {
-        case GroupConstraints.And(ordered, minInterval, maxInterval, strictIntervals, sameNight, minObsPerNight, maxObsPerNight) =>
-          (GroupConstraintsType.And, none, ordered, minInterval, maxInterval, strictIntervals, sameNight, minObsPerNight, maxObsPerNight)
-        case GroupConstraints.Or(minRequired) =>
-          (GroupConstraintsType.Or, minRequired.some, false, none, none, false, false, none, none)
+        case GroupConstraints.And(ordered, timing) =>
+          (GroupConstraintsType.And, none, ordered, timing)
+        case GroupConstraints.Or(minRequired)      =>
+          (GroupConstraintsType.Or, minRequired.some, false, GroupTiming.Default)
       }
 
     val InsertGroup: Query[Program.Id ~ GroupPropertiesInput.Create ~ NonNegShort ~ Boolean ~ List[CalibrationRole], Group.Id] =
@@ -574,10 +605,8 @@ object GroupService {
     /**
      * The assignments that apply a constraints edit to each group.  An OR
      * edit replaces whatever the group had.  An AND edit sets the fields it
-     * gives, and keeps the others for a group that is already an AND group,
-     * but resets them to their defaults for an OR group becoming one.  (Every
-     * expression reads the row as it was, so `c_constraints_type` in them is
-     * the old type.)
+     * gives and keeps the others.  For an OR group becoming an AND group those
+     * are the defaults, since the table's checks keep it to them.
      */
     def constraintsUpdates(edit: GroupConstraintsInput.Edit): List[AppliedFragment] =
       edit match
@@ -586,25 +615,99 @@ object GroupService {
             void"c_constraints_type = 'or'",
             sql"c_min_required = $int2_pos"(n),
             void"c_ordered = false",
+            void"c_timing_type = 'no_timing'",
+            void"c_strict_timing = false",
             void"c_min_interval = NULL",
-            void"c_max_interval = NULL",
-            void"c_strict_intervals = false",
-            void"c_same_night = false",
+            void"c_max_interval = NULL"
+          ) ++ AnyNightsUpdates
+
+        case GroupConstraintsInput.Edit.And(ordered, timing) =>
+          List(
+            void"c_constraints_type = 'and'",
+            void"c_min_required = NULL"
+          ) ++ ordered.map(sql"c_ordered = $bool").toList ++ timing.toList.flatMap(timingUpdates)
+
+    /**
+     * The assignments that apply a timing edit.  One of the group's current
+     * type sets the fields it gives and keeps the others.  One of another type
+     * resets the others to their defaults.  (Every expression reads the row as
+     * it was, so `c_timing_type` in them is the old type.)
+     */
+    private def timingUpdates(timing: GroupConstraintsInput.Timing): List[AppliedFragment] =
+
+      def strictUpdate(tpe: GroupTimingType, strict: Option[Boolean]): AppliedFragment =
+        strict.fold(
+          sql"c_strict_timing = CASE WHEN c_timing_type = $group_timing_type THEN c_strict_timing ELSE false END"(tpe)
+        )(sql"c_strict_timing = $bool")
+
+      timing match
+        case GroupConstraintsInput.Timing.NoTiming(nights) =>
+          List(
+            void"c_timing_type = 'no_timing'",
+            void"c_strict_timing = false",
+            void"c_min_interval = NULL",
+            void"c_max_interval = NULL"
+          ) ++ nightsUpdates(GroupTimingType.NoTiming, nights)
+
+        // Only a cadence has intervals, so a group of another type has none to
+        // keep: its minimum becomes zero, and its maximum stays unset.
+        case GroupConstraintsInput.Timing.Cadence(strict, min, max, nights) =>
+          List(
+            void"c_timing_type = 'cadence'",
+            strictUpdate(GroupTimingType.Cadence, strict),
+            min.fold(void"c_min_interval = COALESCE(c_min_interval, interval '0')")(sql"c_min_interval = $time_span")
+          ) ++
+          max.toOptionOption.map(sql"c_max_interval = ${time_span.opt}").toList ++
+          nightsUpdates(GroupTimingType.Cadence, nights)
+
+        case GroupConstraintsInput.Timing.Consecutive(strict) =>
+          List(
+            void"c_timing_type = 'consecutive'",
+            strictUpdate(GroupTimingType.Consecutive, strict),
+            void"c_min_interval = NULL",
+            void"c_max_interval = NULL"
+          ) ++ AnyNightsUpdates
+
+    private val AnyNightsUpdates: List[AppliedFragment] =
+      List(
+        void"c_same_night = false",
+        void"c_min_obs_per_night = NULL",
+        void"c_max_obs_per_night = NULL"
+      )
+
+    /**
+     * The assignments that apply an edit of the nights, if there is one, to a
+     * group whose timing becomes `tpe`.  A group already of that type keeps
+     * what the edit doesn't give, and any other starts from any nights.
+     */
+    private def nightsUpdates(tpe: GroupTimingType, nights: Option[GroupConstraintsInput.Nights]): List[AppliedFragment] =
+      nights match
+        case None =>
+          List(
+            sql"c_same_night = (c_same_night AND c_timing_type = $group_timing_type)"(tpe),
+            sql"c_min_obs_per_night = CASE WHEN c_timing_type = $group_timing_type THEN c_min_obs_per_night END"(tpe),
+            sql"c_max_obs_per_night = CASE WHEN c_timing_type = $group_timing_type THEN c_max_obs_per_night END"(tpe)
+          )
+
+        case Some(GroupConstraintsInput.Nights.AnyNights) =>
+          AnyNightsUpdates
+
+        case Some(GroupConstraintsInput.Nights.SameNight) =>
+          List(
+            void"c_same_night = true",
             void"c_min_obs_per_night = NULL",
             void"c_max_obs_per_night = NULL"
           )
 
-        case a: GroupConstraintsInput.Edit.And =>
+        case Some(GroupConstraintsInput.Nights.PerNight(min, max)) =>
           List(
-            void"c_constraints_type = 'and'",
-            void"c_min_required = NULL",
-            a.ordered.fold(void"c_ordered = CASE WHEN c_constraints_type = 'and' THEN c_ordered ELSE false END")(sql"c_ordered = $bool"),
-            a.minimumInterval.toOptionOption.fold(void"c_min_interval = CASE WHEN c_constraints_type = 'and' THEN c_min_interval END")(sql"c_min_interval = ${time_span.opt}"),
-            a.maximumInterval.toOptionOption.fold(void"c_max_interval = CASE WHEN c_constraints_type = 'and' THEN c_max_interval END")(sql"c_max_interval = ${time_span.opt}"),
-            a.strictIntervals.fold(void"c_strict_intervals = CASE WHEN c_constraints_type = 'and' THEN c_strict_intervals ELSE false END")(sql"c_strict_intervals = $bool"),
-            a.sameNight.fold(void"c_same_night = CASE WHEN c_constraints_type = 'and' THEN c_same_night ELSE false END")(sql"c_same_night = $bool"),
-            a.minimumObservationsPerNight.toOptionOption.fold(void"c_min_obs_per_night = CASE WHEN c_constraints_type = 'and' THEN c_min_obs_per_night END")(sql"c_min_obs_per_night = ${int2_pos.opt}"),
-            a.maximumObservationsPerNight.toOptionOption.fold(void"c_max_obs_per_night = CASE WHEN c_constraints_type = 'and' THEN c_max_obs_per_night END")(sql"c_max_obs_per_night = ${int2_pos.opt}")
+            void"c_same_night = false",
+            min.fold(
+              sql"c_min_obs_per_night = COALESCE(CASE WHEN c_timing_type = $group_timing_type THEN c_min_obs_per_night END, 1)"(tpe)
+            )(sql"c_min_obs_per_night = $int2_pos"),
+            max.toOptionOption.fold(
+              sql"c_max_obs_per_night = CASE WHEN c_timing_type = $group_timing_type THEN c_max_obs_per_night END"(tpe)
+            )(sql"c_max_obs_per_night = ${int2_pos.opt}")
           )
 
     /** Count the present elements of each group selected by `which`, per `group_element_count`. */
@@ -622,10 +725,12 @@ object GroupService {
      */
     val CheckViolationMessages: Map[String, String] =
       Map(
-        "t_group_check"                        -> GroupConstraintsInput.IntervalsOutOfOrder,
-        "group_same_night_check"               -> GroupConstraintsInput.SameNightMaximumInterval,
-        "group_obs_per_night_order_check"      -> GroupConstraintsInput.ObservationsPerNightOutOfOrder,
-        "group_obs_per_night_same_night_check" -> GroupConstraintsInput.ObservationsPerNightSameNight
+        "t_group_check"                    -> GroupConstraintsInput.IntervalsOutOfOrder,
+        "group_cadence_maximum_check"      -> GroupConstraintsInput.MaximumIntervalZero,
+        "group_cadence_limits_check"       -> GroupConstraintsInput.CadenceWithoutIntervals,
+        "group_same_night_check"           -> GroupConstraintsInput.SameNightMaximumInterval,
+        "group_obs_per_night_order_check"  -> GroupConstraintsInput.PerNightOutOfOrder,
+        "group_obs_per_night_limits_check" -> GroupConstraintsInput.PerNightWithoutLimits
       )
 
     def selectProgramsOf(which: AppliedFragment): AppliedFragment =

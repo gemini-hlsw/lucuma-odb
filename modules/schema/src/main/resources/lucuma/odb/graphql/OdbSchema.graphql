@@ -16460,50 +16460,155 @@ type AndGroupConstraints implements GroupConstraints {
   "Whether the elements must be completed in order."
   ordered: Boolean!
 
-  """
-  The least time between one element's completion and the start of the
-  next, if any.
-  """
-  minimumInterval: TimeSpan
+  "When the elements are observed relative to one another, and on which nights."
+  timing: GroupTiming!
+}
+
+"How an AND group times its observations relative to one another (see `GroupTiming`)."
+enum GroupTimingType {
+  "They aren't timed relative to one another, though their nights may be limited."
+  NO_TIMING
+
+  "Each starts within an interval of the start of the one before it."
+  CADENCE
+
+  "Each follows the one before it with nothing in between, all on one night."
+  CONSECUTIVE
+}
+
+"""
+How an AND group times its observations relative to one another: not at all
+(`NoTiming`), at a cadence (`CadenceTiming`), or one right after another
+(`ConsecutiveTiming`).
+
+An observation starts with its first execution event other than a slew, so its
+start includes its acquisition, and completes with its last event.  A visitor
+instrument observation, which records only slews, starts with the first of them
+and completes where its time charge ends.
+
+A group with a cadence, consecutive timing or a limit on its nights must have
+all of its observations at one site.
+"""
+interface GroupTiming {
+  "Which kind of timing this is."
+  type: GroupTimingType!
+}
+
+"The group's observations aren't timed relative to one another."
+type NoTiming implements GroupTiming {
+  "Always `NO_TIMING`."
+  type: GroupTimingType!
+
+  "The nights on which the group's observations may complete."
+  nights: GroupNights!
+}
+
+"""
+Each observation after the first starts within an interval of the start of the
+one before it, and no earlier than that one completes.  The interval is
+measured from the actual start, even a late one, so a late observation delays
+the rest.  At least one of the two intervals limits something: either the
+minimum is above zero or there is a maximum.
+"""
+type CadenceTiming implements GroupTiming {
+  "Always `CADENCE`."
+  type: GroupTimingType!
 
   """
-  The most time between one element's completion and the completion of the
-  next, if any.  Mutually exclusive with `sameNight`.
+  Whether missing an interval makes the group unschedulable until it is waived.
+  When false, the default, the violation is reported in the group's
+  `GroupProgress.permitted` and the group carries on, and the intervals limit
+  only when the next element is preferred, not when it is allowed (see
+  `GroupWindow`).  Violations of the group's other constraints always make it
+  unschedulable until waived.
+  """
+  strict: Boolean!
+
+  "The least time from one element's start to the next one's.  Zero for no minimum."
+  minimumInterval: TimeSpan!
+
+  """
+  The most time from one element's start to the next one's.  Null for no
+  maximum, and otherwise above zero.  Mutually exclusive with a same-night limit
+  on `nights`.
   """
   maximumInterval: TimeSpan
 
-  """
-  Whether a violation of `minimumInterval` or `maximumInterval` makes the group
-  unschedulable until it is waived.  When false, the default, the violation is
-  reported in the group's `GroupProgress.permitted` and the group carries on,
-  and the intervals limit only when the next element is preferred, not when it
-  is allowed (see `GroupWindow`).  Violations of the group's other constraints
-  always make it unschedulable until waived.
-  """
-  strictIntervals: Boolean!
+  "The nights on which the group's observations may complete."
+  nights: GroupNights!
+}
+
+"""
+Each observation after the first starts as soon as possible after the one
+before it completes, with nothing in between, and all of them complete on one
+observing night.  It has no `nights` of its own, since it always means a single
+night.
+"""
+type ConsecutiveTiming implements GroupTiming {
+  "Always `CONSECUTIVE`."
+  type: GroupTimingType!
 
   """
-  If true, all observations in this group must be scheduled on the same night.
-  Mutually exclusive with `maximumInterval`.
+  Whether a broken sequence makes the group unschedulable until it is waived.
+  When false, the default, the violation is reported in the group's
+  `GroupProgress.permitted` and the group carries on.  A sequence split across
+  nights always makes the group unschedulable until waived, strict or not.
   """
-  sameNight: Boolean!
+  strict: Boolean!
+}
 
-  """
-  On any night when at least one of this group's observations completes, at
-  least this many must complete that night.  Nights on which none complete are
-  unconstrained.  Null means no minimum.  A per-observation calibration group
-  (a science observation with its calibrations) counts as one observation.
-  Daytime calibrations are ignored, so it completes with its science
-  observation and any tellurics.  Mutually exclusive with `sameNight`.
-  """
-  minimumObservationsPerNight: PosShort
+"How an AND group limits its nights (see `GroupNights`)."
+enum GroupNightsType {
+  "There is no limit."
+  ANY_NIGHTS
 
-  """
-  No more than this many of this group's observations may complete on any one
-  night.  Null means no maximum.  Counted as for `minimumObservationsPerNight`.
-  Mutually exclusive with `sameNight`.
-  """
-  maximumObservationsPerNight: PosShort
+  "All of the group's observations complete on one night."
+  SAME_NIGHT
+
+  "The number of the group's observations that complete on a night is limited."
+  PER_NIGHT
+}
+
+"""
+The nights on which an AND group's observations may complete: any of them
+(`AnyNights`), a single one (`SameNight`), or any with a limited number on each
+(`PerNight`).  Violating a limit always makes the group unschedulable until it
+is waived.
+"""
+interface GroupNights {
+  "Which kind of limit this is."
+  type: GroupNightsType!
+}
+
+"The group's observations may complete on any nights."
+type AnyNights implements GroupNights {
+  "Always `ANY_NIGHTS`."
+  type: GroupNightsType!
+}
+
+"All of the group's observations must complete on the same night."
+type SameNight implements GroupNights {
+  "Always `SAME_NIGHT`."
+  type: GroupNightsType!
+}
+
+"""
+On any night when at least one of the group's observations completes, the
+number that do is limited.  Nights on which none complete are unconstrained.  A
+per-observation calibration group (a science observation with its calibrations)
+counts as one observation.  Daytime calibrations are ignored, so it completes
+with its science observation and any tellurics.  Either the minimum is above
+one or there is a maximum.
+"""
+type PerNight implements GroupNights {
+  "Always `PER_NIGHT`."
+  type: GroupNightsType!
+
+  "At least this many must complete on such a night.  One for no minimum."
+  minimum: PosShort!
+
+  "No more than this many may complete on any one night.  Null for no maximum."
+  maximum: PosShort
 }
 
 """
@@ -16662,27 +16767,32 @@ enum GroupConstraintViolationCode {
   ORDER
 
   """
-  An element started before the minimum interval had passed since the previous
-  completion.
+  An element started before a cadence's minimum interval had passed since the
+  previous one started.
   """
   MINIMUM_INTERVAL
 
   """
-  An element completed after the maximum interval had passed since the previous
-  completion, or the maximum interval has passed since the last completion
+  An element started after a cadence's maximum interval had passed since the
+  previous one started, or the maximum interval has passed since the last start
   without another.
   """
   MAXIMUM_INTERVAL
 
   """
-  In a same-night group, completions fell on different nights, or the night of
-  the completions ends (or ends before the minimum interval passes) with
-  elements still to observe.
+  The sequence of a consecutive group was broken: another observation came
+  between two of its elements, or too long passed after one completed before
+  the next started.  Located at the element before the break, which is a single
+  violation however many of these happened.
+  """
+  CONSECUTIVE
+
+  """
+  In a same-night or consecutive group, completions fell on different nights, or
+  the night of the completions ends (or ends before the minimum interval passes)
+  with elements still to observe.
   """
   SAME_NIGHT
-
-  "A same-night group has observations at more than one site."
-  SAME_NIGHT_MULTIPLE_SITES
 
   """
   A night on which at least one of the group's observations completed ended
@@ -16694,10 +16804,10 @@ enum GroupConstraintViolationCode {
   OBSERVATIONS_PER_NIGHT_MAXIMUM
 
   """
-  A group with observations-per-night limits has observations at more than one
-  site, so its nights are ambiguous.
+  A group with a cadence, consecutive timing or a limit on its nights has
+  observations at more than one site.
   """
-  OBSERVATIONS_PER_NIGHT_MULTIPLE_SITES
+  MULTIPLE_SITES
 
   """
   An element of an AND group was rejected for its QA state (see
@@ -16727,20 +16837,27 @@ type GroupWindowInterval {
   "The earliest time the next element may start."
   start: Timestamp!
 
+  """
+  The latest time the next element may start.  Null if nothing limits it short
+  of `end`.
+  """
+  latestStart: Timestamp
+
   "The latest time the next element may finish.  Null if nothing limits it."
   end: Timestamp
 }
 
 """
-When the next element of a group may be observed, given the completions so far.
+When the next element of a group may be observed, given what has been observed
+so far.  While an element is executing, it is when that one must finish.
 
 The window distinguishes a preferred interval from an allowed one.  `allowed`
 is when the element may be observed without making the group unschedulable.
-`preferred` is `allowed` trimmed to fit the group's `minimumInterval` and
-`maximumInterval` (see `AndGroupConstraints`), and so always lies within it.
-When `strictIntervals` is true, the intervals limit `allowed` too, and the two are the same.  Otherwise
-`allowed` ignores them.  A waiver that accepts an interval's violation lifts
-that interval from `allowed` alone, as if it weren't strict.
+`preferred` is `allowed` trimmed to fit the group's `timing` (see
+`AndGroupConstraints`), and so always lies within it.  When the timing is
+strict, it limits `allowed` too, and the two are the same.  Otherwise `allowed`
+ignores it.  A waiver that accepts a violation of the timing lifts that limit
+from `allowed` alone, as if the timing weren't strict.
 
 The window reflects only the group's own constraints.  The program's active
 period and each observation's timing windows also apply, and are left to the
@@ -16748,22 +16865,22 @@ scheduler to combine with it.
 """
 type GroupWindow {
   """
-  `allowed`, trimmed to start no earlier than `minimumInterval` after the last
-  completion, and to end no later than `maximumInterval` after it.  The element
-  is late once this has ended, by the time since.  Null when trimming leaves
-  nothing, as when the night ends before the minimum interval has passed, or
-  the next night starts after the maximum.
+  `allowed`, trimmed by the group's timing as if it were strict.  The element is
+  late once `latestStart` has passed, by the time since.  Null when trimming
+  leaves nothing, as when the night ends before the minimum interval has passed,
+  or the next night starts after the maximum.
   """
   preferred: GroupWindowInterval
 
   """
   When the next element may be observed without making the group
   unschedulable.  It starts at the last completion, or later: after a strict
-  minimum interval, or at the end of the night in progress once it holds the
-  group's maximum observations per night.  It ends at the earliest of: after a
-  strict maximum interval, the end of the night for a same-night group, and the
-  end of the night in progress while it is short of the group's minimum
-  observations per night.
+  cadence's minimum interval, or at the end of the night in progress once it
+  holds the group's maximum observations per night.  Its latest start is a
+  strict cadence's maximum interval after the last start, or, for a strict
+  consecutive group, the longest gap allowed after the last completion.  It
+  ends at the end of the night for a same-night or consecutive group, or while
+  the night in progress is short of the group's minimum observations per night.
   """
   allowed: GroupWindowInterval!
 }
@@ -16850,9 +16967,10 @@ type GroupProgress {
 
   """
   The violations of the group's constraints that its own settings permit, so
-  that they don't make it unschedulable and need no waiver: for now, the
-  `MINIMUM_INTERVAL` and `MAXIMUM_INTERVAL` violations of a group whose
-  intervals aren't strict (see `AndGroupConstraints.strictIntervals`).  A violation that a
+  that they don't make it unschedulable and need no waiver: the
+  `MINIMUM_INTERVAL` and `MAXIMUM_INTERVAL` violations of a cadence, and the
+  `CONSECUTIVE` violations of a consecutive group, that isn't strict (see
+  `CadenceTiming.strict` and `ConsecutiveTiming.strict`).  A violation that a
   waiver accepts is listed by its waiver in `waived` instead.  An ongoing,
   complete or unschedulable group may have them.
   """
@@ -16870,8 +16988,9 @@ type GroupConstraintViolation {
 
   """
   For `ORDER`, the element that completed before an earlier one.  For
-  `MINIMUM_INTERVAL` and `MAXIMUM_INTERVAL`, the element whose completion the
-  interval is measured from.  For `REJECTED_ELEMENT`, the rejected element.
+  `MINIMUM_INTERVAL` and `MAXIMUM_INTERVAL`, the element whose start the
+  interval is measured from.  For `CONSECUTIVE`, the element before the break.
+  For `REJECTED_ELEMENT`, the rejected element.
   """
   element: GroupElementId
 
@@ -16935,7 +17054,7 @@ type GroupConstraintWaiver {
 A violation of a group's constraints to waive, identified as
 `GroupConstraintViolation` identifies it: its kind and where in the group it
 happened.  `element` is required for `ORDER`, `MINIMUM_INTERVAL`,
-`MAXIMUM_INTERVAL` and `REJECTED_ELEMENT`, and `night` for `SAME_NIGHT`,
+`MAXIMUM_INTERVAL`, `CONSECUTIVE` and `REJECTED_ELEMENT`, and `night` for `SAME_NIGHT`,
 `OBSERVATIONS_PER_NIGHT_MINIMUM` and `OBSERVATIONS_PER_NIGHT_MAXIMUM`.  Other
 kinds can't be waived.
 """
@@ -17145,55 +17264,126 @@ input GroupConstraintsInput @oneOf {
 
 """
 An AND group's constraints, as in `AndGroupConstraints`.  A field left out is
-unchanged when editing an AND group, and otherwise takes its default: false,
-or null (no constraint).
+unchanged when editing an AND group, and otherwise takes its default: not
+ordered, with no timing on any nights.
 """
 input AndGroupConstraintsInput {
   "If true, elements will be observed in order."
   ordered: Boolean
 
   """
-  If specified, elements will be separated by at least `minimumInterval`.  It
-  may not exceed `maximumInterval`.
+  When the elements are observed relative to one another, and on which nights.
+  It can't be null: for no timing, give `noTiming`.
+  """
+  timing: GroupTimingInput
+}
+
+"""
+An AND group's timing, as `GroupTiming` describes.  Exactly one of the fields
+must be given.  Giving the kind of timing the group already has changes only the
+fields given in it.  Any other kind replaces the timing, `nights` included,
+starting from the defaults.
+"""
+input GroupTimingInput @oneOf {
+  "The observations aren't timed relative to one another."
+  noTiming: NoTimingInput
+
+  "Each observation starts within an interval of the start of the last."
+  cadence: CadenceTimingInput
+
+  "Each observation follows the last with nothing in between, all on one night."
+  consecutive: ConsecutiveTimingInput
+}
+
+"No timing, as in `NoTiming`."
+input NoTimingInput {
+  "The nights on which the observations may complete.  Any nights by default."
+  nights: GroupNightsInput
+}
+
+"""
+A cadence, as in `CadenceTiming`.  It needs a minimum interval above zero or a
+maximum interval.
+"""
+input CadenceTimingInput {
+  """
+  If true, missing an interval makes the group unschedulable until it is waived.
+  If false, the default, the violation is permitted and the group carries on.  A
+  change applies to the violations that have already happened: turning it on
+  makes every permitted interval violation that isn't waived count against the
+  group, and turning it off permits them.
+  """
+  strict: Boolean
+
+  """
+  The least time from one element's start to the next one's.  Zero, the default,
+  is no minimum.  It may not exceed `maximumInterval`, and can't be null.
   """
   minimumInterval: TimeSpanInput
 
   """
-  If specified, elements will be separated by at most `maximumInterval`.
-  Mutually exclusive with `sameNight`.
+  The most time from one element's start to the next one's.  Null, the default,
+  is no maximum.  It may not be zero: that is `ConsecutiveTimingInput`.
+  Mutually exclusive with same-night `nights`.
   """
   maximumInterval: TimeSpanInput
 
+  "The nights on which the observations may complete.  Any nights by default."
+  nights: GroupNightsInput
+}
+
+"Consecutive timing, as in `ConsecutiveTiming`."
+input ConsecutiveTimingInput {
   """
-  If true, a violation of the minimum or maximum interval makes the group
-  unschedulable until it is waived.  If false, the violation is permitted and
-  the group carries on.  A change applies to the violations that have already
-  happened: turning it on makes every permitted interval violation that isn't
-  waived count against the group, and turning it off permits them.
+  If true, a broken sequence makes the group unschedulable until it is waived.
+  If false, the default, the violation is permitted and the group carries on.  A
+  change applies to the violations that have already happened, as for a cadence.
+  A sequence split across nights always needs a waiver.
   """
-  strictIntervals: Boolean
+  strict: Boolean
+}
+
+"""
+The nights on which an AND group's observations may complete, as `GroupNights`
+describes.  Exactly one of the fields must be given.  Editing a group that
+already has per-night limits with `perNight` changes only the fields given in
+it.  Anything else replaces the limit.
+"""
+input GroupNightsInput @oneOf {
+  "Any nights: there is no limit.  Must be true."
+  anyNights: Boolean
 
   """
-  If true, all observations in this group must be scheduled on the same night.
-  Mutually exclusive with `maximumInterval` and the per-night limits.
+  All of the observations must complete on the same night.  Must be true.
+  Mutually exclusive with a maximum interval.
   """
   sameNight: Boolean
 
   """
-  On any night when at least one of the group's observations completes, at
-  least this many must complete that night.  Null means no minimum.  A group
-  with either per-night limit may contain only observations (and the
-  per-observation calibration groups the ODB creates).  Mutually exclusive with
-  `sameNight`.
+  Limits how many observations complete on a night.  A group with these limits
+  may contain only observations (and the per-observation calibration groups the
+  ODB creates).
   """
-  minimumObservationsPerNight: PosShort
+  perNight: PerNightInput
+}
+
+"""
+Limits on the observations that complete on a night, as in `PerNight`.  They
+need a minimum above one or a maximum.
+"""
+input PerNightInput {
+  """
+  On any night when at least one of the group's observations completes, at least
+  this many must complete that night.  One, the default, is no minimum.  It
+  can't be null.
+  """
+  minimum: PosShort
 
   """
   No more than this many of the group's observations may complete on any one
-  night.  Null means no maximum.  May not be less than
-  `minimumObservationsPerNight`.  Mutually exclusive with `sameNight`.
+  night.  Null, the default, is no maximum.  It may not be less than `minimum`.
   """
-  maximumObservationsPerNight: PosShort
+  maximum: PosShort
 }
 
 "An OR group's constraints, as in `OrGroupConstraints`."
@@ -26004,23 +26194,82 @@ input WhereAndGroupConstraints {
   "Matches whether the group's elements must be observed in order."
   ordered: WhereBoolean
 
-  "Matches the group's minimum interval between elements, if any."
+  "Matches the group's timing."
+  timing: WhereGroupTiming
+}
+
+"""
+Matches an AND group's timing (`GroupTiming`), whichever kind it is.  A filter
+on a field that the group's kind of timing doesn't have matches nothing, except
+that `IS_NULL: true` matches an interval it doesn't have.
+"""
+input WhereGroupTiming {
+  "Matches the kind of timing."
+  type: WhereEqGroupTimingType
+
+  "Matches whether violations of a cadence or of consecutive timing make the group unschedulable."
+  strict: WhereBoolean
+
+  "Matches a cadence's minimum interval from start to start, zero if it has none."
   minimumInterval: WhereOptionOrderTimeSpan
 
-  "Matches the group's maximum interval between elements, if any."
+  "Matches a cadence's maximum interval from start to start, if any."
   maximumInterval: WhereOptionOrderTimeSpan
 
-  "Matches whether violations of the group's intervals make it unschedulable."
-  strictIntervals: WhereBoolean
+  "Matches the limit on the group's nights.  Consecutive timing has none of its own."
+  nights: WhereGroupNights
+}
 
-  "Matches whether the group's elements must all be observed in one night."
-  sameNight: WhereBoolean
+"""
+Filters on equality (or not) of a group's timing type and the supplied criteria.
+All supplied criteria must match, but usually only one is selected.
+"""
+input WhereEqGroupTimingType {
+  "Matches if the type is exactly the supplied value."
+  EQ: GroupTimingType
 
-  "Matches the group's minimum number of observations per night, if any."
-  minimumObservationsPerNight: WhereOptionOrderPosShort
+  "Matches if the type is not the supplied value."
+  NEQ: GroupTimingType
 
-  "Matches the group's maximum number of observations per night, if any."
-  maximumObservationsPerNight: WhereOptionOrderPosShort
+  "Matches if the type is any of the supplied options."
+  IN: [GroupTimingType!]
+
+  "Matches if the type is none of the supplied values."
+  NIN: [GroupTimingType!]
+}
+
+"""
+Matches a limit on an AND group's nights (`GroupNights`), whichever kind it is.
+A group whose limit isn't per night has no `minimum` or `maximum`.
+"""
+input WhereGroupNights {
+  "Matches the kind of limit."
+  type: WhereEqGroupNightsType
+
+  "Matches the minimum number of observations per night, if any."
+  minimum: WhereOptionOrderPosShort
+
+  "Matches the maximum number of observations per night, if any."
+  maximum: WhereOptionOrderPosShort
+}
+
+"""
+Filters on equality (or not) of the type of a limit on a group's nights and the
+supplied criteria.  All supplied criteria must match, but usually only one is
+selected.
+"""
+input WhereEqGroupNightsType {
+  "Matches if the type is exactly the supplied value."
+  EQ: GroupNightsType
+
+  "Matches if the type is not the supplied value."
+  NEQ: GroupNightsType
+
+  "Matches if the type is any of the supplied options."
+  IN: [GroupNightsType!]
+
+  "Matches if the type is none of the supplied values."
+  NIN: [GroupNightsType!]
 }
 
 "Matches an OR group's constraints (`OrGroupConstraints`)."

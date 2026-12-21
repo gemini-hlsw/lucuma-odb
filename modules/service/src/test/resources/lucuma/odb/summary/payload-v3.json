@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "2.0.0",
+  "schemaVersion": "3.0.0",
 
   "program": {
     "data": {
@@ -69,11 +69,13 @@
               "constraints": {
                 "type": "AND",
                 "ordered": true,
-                "minimumInterval": null,
-                "maximumInterval": {"hours": 2.0},
-                "sameNight": false,
-                "minimumObservationsPerNight": null,
-                "maximumObservationsPerNight": null
+                "timing": {
+                  "type": "CADENCE",
+                  "strict": false,
+                  "minimumInterval": {"hours": 0.0},
+                  "maximumInterval": {"hours": 2.0},
+                  "nights": {"type": "ANY_NIGHTS"}
+                }
               },
               "timeEstimateRange": null,
               "elements": []

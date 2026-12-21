@@ -16,6 +16,8 @@ import io.circe.syntax.*
  *    2.0.0 moved a group's `minimumRequired`, intervals, `ordered`,
  *    `sameNight` and per-night limits under `constraints` (an AND or OR
  *    group's), which a 1.x renderer would silently read as missing.
+ *    3.0.0 moved an AND group's intervals and night limits under its `timing`,
+ *    which a 2.x renderer would likewise read as missing.
  *  - `program`: the `query program` response as the pdf scripts receive it
  *    from the ODB, i.e. `{"data": {"program": ...}}`; `parse_response.parse`
  *    consumes it unchanged and ignores fields it does not know.
@@ -26,11 +28,11 @@ import io.circe.syntax.*
  *    serves the standalone scripts that query the ODB directly.
  *
  * The json shared by both repositories is pyexplore's
- * `pdf/tests/fixtures/payload-v2.json`.
+ * `pdf/tests/fixtures/payload-v3.json`.
  */
 object PdfSummaryJobPayload:
 
-  val SchemaVersion: String = "2.0.0"
+  val SchemaVersion: String = "3.0.0"
 
   // Observations per proposal the payload can carry; a larger one fails the job
   // rather than rendering a truncated summary.
@@ -263,11 +265,21 @@ fragment Group on Group {
     type
     ... on AndGroupConstraints {
       ordered
-      minimumInterval { hours }
-      maximumInterval { hours }
-      sameNight
-      minimumObservationsPerNight
-      maximumObservationsPerNight
+      timing {
+        type
+        ... on NoTiming {
+          nights { ...GroupNights }
+        }
+        ... on CadenceTiming {
+          strict
+          minimumInterval { hours }
+          maximumInterval { hours }
+          nights { ...GroupNights }
+        }
+        ... on ConsecutiveTiming {
+          strict
+        }
+      }
     }
     ... on OrGroupConstraints {
       minimumRequired
@@ -286,6 +298,14 @@ fragment Group on Group {
         total { hours }
       }
     }
+  }
+}
+
+fragment GroupNights on GroupNights {
+  type
+  ... on PerNight {
+    minimum
+    maximum
   }
 }
 
