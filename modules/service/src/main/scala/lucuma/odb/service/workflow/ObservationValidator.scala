@@ -77,6 +77,7 @@ object ObservationValidator:
       ExplicitReadModeValidator                |+|
       GhostVMagnitudeValidator                 |+|
       GnirsSpectroscopyValidator.configuration |+|
+      GmosNodAndShuffleValidator               |+|
       GuideProbeValidator                      |+|
       UnguidedValidator                        |+|
       AltairValidator                          |+|

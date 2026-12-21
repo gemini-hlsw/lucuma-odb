@@ -44,6 +44,7 @@ import lucuma.odb.service.GuideProbeRules
 import lucuma.odb.service.ObservationService
 import lucuma.odb.service.workflow.validator.BandValidator
 import lucuma.odb.service.workflow.validator.CfpRaDecValidator
+import lucuma.odb.service.workflow.validator.GmosNodAndShuffleValidator
 
 class observation_workflow
   extends ExecutionTestSupportForGmos
@@ -1516,7 +1517,13 @@ class observation_workflow
             ObservationWorkflow(
               ObservationWorkflowState.Undefined,
               List(ObservationWorkflowState.Inactive),
-              List(ObservationValidation.configuration(GuideProbeRules.notAllowedMessage(ObservingModeType.GmosNorthLongSlit, GuideProbe.PWFS1, nodAndShuffle = true)))
+              // The observation keeps its plain slit, which nod & shuffle cannot use either.
+              List(
+                ObservationValidation.configuration(
+                  GmosNodAndShuffleValidator.SlitMissing,
+                  GuideProbeRules.notAllowedMessage(ObservingModeType.GmosNorthLongSlit, GuideProbe.PWFS1, nodAndShuffle = true)
+                )
+              )
             )
           )
         ).asRight
