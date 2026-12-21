@@ -182,6 +182,13 @@ trait DatabaseOperations { this: OdbSuite =>
       requireServiceAccessOrThrow:
         service.refresh(1024)
 
+  // Runs the obscalc daemon's sweep for interrupted sequences on demand.
+  def markInterruptedGroupsAs(user: ServiceUser): IO[Int] =
+    withServicesForObscalc(user): services =>
+      given Services[IO] = services
+      requireServiceAccessOrThrow:
+        services.groupStandingService.markInterrupted
+
   // Obscalc state and last invalidation, for tests that check whether an edit
   // invalidated the calculation.
   def obscalcRow(oid: Observation.Id): IO[(CalculationState, Timestamp)] =

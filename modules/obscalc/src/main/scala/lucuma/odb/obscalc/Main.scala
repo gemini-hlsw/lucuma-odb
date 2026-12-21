@@ -319,22 +319,39 @@ object CalcMain extends MainParams:
               .handleErrorWith: t =>
                 Logger[F].warn(t)("Visitor visit time accounting sweep failed")
 
+    // Marks the group trees with a consecutive group that an observation
+    // outside it has interrupted.  The observation doesn't mark them itself,
+    // since it may be in another program.
+    val markInterruptedGroups: F[Unit] =
+      services
+        .useNonTransactionally:
+          requireServiceAccessOrThrow:
+            groupStandingService.markInterrupted
+        .flatMap: n =>
+          Logger[F].debug(s"Marked $n group trees with an interrupted sequence.").whenA(n > 0)
+        .handleErrorWith: t =>
+          Logger[F].warn(t)("Interrupted sequence sweep failed")
+
     // Recalculates the stored standing of group trees that edits marked
-    // pending, or that time passing may have changed.  A failure is logged
-    // and retried on the next poll rather than stopping the daemon.
+    // pending, or that time passing may have changed.
+    val refreshGroupStandings: F[Unit] =
+      services
+        .useNonTransactionally:
+          requireServiceAccessOrThrow:
+            groupStandingService.refresh(1024)
+        .flatMap: n =>
+          Logger[F].debug(s"Recalculated the group standing of $n group trees.").whenA(n > 0)
+        .handleErrorWith: t =>
+          Logger[F].warn(t)("Group standing refresh failed")
+
+    // Marks and then refreshes, so that an interrupted sequence is found within
+    // one poll.  A failure of either is logged and retried on the next poll
+    // rather than stopping the daemon, and a failure to mark doesn't hold up
+    // the refresh.
     val refreshGroupStandingsStream: Stream[F, Unit] =
       Stream
         .awakeEvery(pollPeriod)
-        .evalMap: _ =>
-          T.noopScope:
-            services
-              .useNonTransactionally:
-                requireServiceAccessOrThrow:
-                  groupStandingService.refresh(1024)
-              .flatMap: n =>
-                Logger[F].debug(s"Recalculated the group standing of $n group trees.").whenA(n > 0)
-              .handleErrorWith: t =>
-                Logger[F].warn(t)("Group standing refresh failed")
+        .evalMap(_ => T.noopScope(markInterruptedGroups *> refreshGroupStandings))
 
     val WaitToRestart: FiniteDuration = 5.seconds
 

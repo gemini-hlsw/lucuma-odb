@@ -208,11 +208,24 @@ object GroupProgressEvaluator:
    * or not, than the violation itself does (see `ViolationDetail`).  It isn't
    * part of the progress: it is used to describe the violations to the
    * program's users.
+   *
+   * `openSequence` is set while an observation outside the group could break
+   * its sequence.
    */
   final case class Evaluation(
     progress:     GroupProgress,
     reevaluateAt: Option[Timestamp],
-    details:      Map[GroupConstraintViolation.Waivable, ViolationDetail] = Map.empty
+    details:      Map[GroupConstraintViolation.Waivable, ViolationDetail] = Map.empty,
+    openSequence: Option[OpenSequence] = None
+  )
+
+  /**
+   * A consecutive group's unbroken sequence at `site`, waiting for the next
+   * element to start since the last one completed at `since`.
+   */
+  final case class OpenSequence(
+    site:  Site,
+    since: Timestamp
   )
 
   /**
@@ -952,4 +965,12 @@ object GroupProgressEvaluator:
         (if sameNight then sameNights.map(n => nightEnd(n.toLocalObservingNight, n.site)) else Nil)
       ).filter(t => t >= now && t < Timestamp.Max).minOption
 
-    (Evaluation(progress, reevaluateAt, intervalMisses.toMap), groupElement(id, progress.status, viable, viable, completions, started))
+    // Nothing more is to be learned once the sequence is broken, whether or not
+    // the break is accepted.  A group spanning sites is unschedulable anyway.
+    val openSequence: Option[OpenSequence] =
+      for
+        (t, _) <- waitingAfter
+        if brokenAfterLast.isEmpty && sites.size == 1
+      yield OpenSequence(sites.head, t)
+
+    (Evaluation(progress, reevaluateAt, intervalMisses.toMap, openSequence), groupElement(id, progress.status, viable, viable, completions, started))
