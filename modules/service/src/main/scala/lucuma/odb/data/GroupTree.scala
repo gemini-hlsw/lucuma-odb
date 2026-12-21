@@ -52,11 +52,15 @@ sealed trait GroupTree extends Product with Serializable {
       case GroupTree.Root(_, cs)           => cs.flatMap(_.allObservations)
 
   /** Every group in this tree, at any depth, this one included if it is a group. */
-  def allGroupIds: List[Group.Id] =
+  def allBranches: List[GroupTree.Branch] =
     this match
       case GroupTree.Leaf(_)               => Nil
-      case b: GroupTree.Branch             => b.groupId :: b.children.flatMap(_.allGroupIds)
-      case GroupTree.Root(_, cs)           => cs.flatMap(_.allGroupIds)
+      case b: GroupTree.Branch             => b :: b.children.flatMap(_.allBranches)
+      case GroupTree.Root(_, cs)           => cs.flatMap(_.allBranches)
+
+  /** The ids of every group in this tree, as `allBranches`. */
+  def allGroupIds: List[Group.Id] =
+    allBranches.map(_.groupId)
 
   def collectObservations(
     predicate: GroupTree.Branch => Boolean

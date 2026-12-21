@@ -16636,6 +16636,11 @@ Each observation after the first starts as soon as possible after the one
 before it completes, with nothing in between, and all of them complete on one
 observing night.  It has no `nights` of its own, since it always means a single
 night.
+
+An observation outside the group comes in between if it takes the telescope's
+light, by a slew (even one that nothing follows) or a science or GCAL step, or
+takes a dark or bias with an instrument that the group uses.  A dark or bias
+with any other instrument doesn't.
 """
 type ConsecutiveTiming implements GroupTiming {
   "Always `CONSECUTIVE`."
