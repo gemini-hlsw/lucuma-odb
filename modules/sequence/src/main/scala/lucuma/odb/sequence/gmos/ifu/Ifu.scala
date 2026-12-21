@@ -7,6 +7,10 @@ package ifu
 
 import cats.Monad
 import cats.data.EitherT
+import cats.syntax.applicative.*
+import cats.syntax.either.*
+import cats.syntax.option.*
+import cats.syntax.traverse.*
 import fs2.Pure
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.model.Observation
@@ -37,6 +41,17 @@ object Ifu:
       s <- EitherT(science)
     yield StreamingExecutionConfig.fromGenerators(static, a, s)).value
 
+  private def unavailable(observationId: Observation.Id, message: String): OdbError =
+    OdbError.SequenceUnavailable(observationId, s"Could not generate a sequence for $observationId: $message".some)
+
+  /**
+   * The static config of a generated sequence.  Its nod & shuffle is the
+   * mode's option with every default filled in, which may not be possible.
+   */
+  def gmosSouthStatic(config: Config.GmosSouth, calRole: Option[CalibrationRole]): Either[String, StaticConfig.GmosSouth] =
+    spectroscopy.Science.nodAndShuffle(config, calRole).sequence.map: resolved =>
+      InitialConfigs.GmosSouthStatic.copy(nodAndShuffle = resolved.map(_.nodAndShuffle))
+
   def gmosNorth[F[_]: Monad](
     observationId:  Observation.Id,
     estimator:      StepTimeEstimateCalculator[StaticConfig.GmosNorth, DynamicConfig.GmosNorth],
@@ -64,11 +79,14 @@ object Ifu:
     scienceItc:     Either[OdbError, IntegrationTime],
     calRole:        Option[CalibrationRole]
   ): F[Either[OdbError, StreamingExecutionConfig[Pure, StaticConfig.GmosSouth, DynamicConfig.GmosSouth]]] =
-    val static: StaticConfig.GmosSouth = InitialConfigs.GmosSouthStatic
-    instantiate(
-      static,
-      Acquisition.gmosSouth(observationId, estimator, static, namespace, config, acquisitionItc, calRole),
-      spectroscopy.Science.gmosSouth(observationId, estimator, static, namespace, expander, ObservingMode.GmosSouthIfuName, config, scienceItc, calRole)
+    gmosSouthStatic(config, calRole).fold(
+      unavailable(observationId, _).asLeft.pure[F],
+      static =>
+        instantiate(
+          static,
+          Acquisition.gmosSouth(observationId, estimator, static, namespace, config, acquisitionItc, calRole),
+          spectroscopy.Science.gmosSouth(observationId, estimator, static, namespace, expander, ObservingMode.GmosSouthIfuName, config, scienceItc, calRole)
+        )
     )
 
 end Ifu
