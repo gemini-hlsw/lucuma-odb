@@ -44,7 +44,7 @@ class groupProgress extends GroupTestSupport:
             status
             completed
             required
-            nextWindow { preferred { start end } allowed { start end } }
+            nextWindow { preferred { start latestStart end } allowed { start latestStart end } }
             violations { code }
           } }
         }
@@ -103,20 +103,22 @@ class groupProgress extends GroupTestSupport:
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2), minI = Some(1.hrTimeSpan))
       _  <- completeObservation(o1)
+      s  <- startTime(o1)
       t  <- completionTime(o1)
       js <- progress(g)
     yield assertEquals(
       js.hcursor.downField("nextWindow").focus,
-      Some(json"""{ "preferred": { "start": ${t +| 1.hrTimeSpan}, "end": null }, "allowed": { "start": $t, "end": null } }""")
+      Some(json"""{ "preferred": { "start": ${s +| 1.hrTimeSpan}, "latestStart": null, "end": null }, "allowed": { "start": $t, "latestStart": null, "end": null } }""")
     )
 
-  test("ongoing: the preferred window runs from the completion to the maximum interval"):
+  test("ongoing: the preferred window runs from the completion to the maximum interval after the start"):
     for
       p  <- createProgram
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan))
       _  <- completeObservation(o1)
+      s  <- startTime(o1)
       t  <- completionTime(o1)
       js <- progress(g)
     yield assertEquals(
@@ -127,8 +129,8 @@ class groupProgress extends GroupTestSupport:
           "completed": 1,
           "required": 2,
           "nextWindow": {
-            "preferred": { "start": $t, "end": ${t +| 1.hrTimeSpan} },
-            "allowed":   { "start": $t, "end": null }
+            "preferred": { "start": $t, "latestStart": ${s +| 1.hrTimeSpan}, "end": null },
+            "allowed":   { "start": $t, "latestStart": null, "end": null }
           },
           "violations": []
         }
@@ -584,21 +586,21 @@ class groupProgress extends GroupTestSupport:
       (Some(Json.fromString("COMPLETE")), Some(Json.fromInt(1)))
     )
 
-  test("a visitor observation completes where its time charge ends"):
+  test("a visitor observation starts at its slew, and completes where its time charge ends"):
     for
       p  <- createProgram
       t  <- createTargetWithProfileAs(pi, p)
-      o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.ZorroSpeckle, t)
+      o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.AlopekeSpeckle, t)
       o2 <- newObservation(p)
-      g  <- group(p, List(o1, o2), minI = Some(1.hrTimeSpan))
+      g  <- group(p, List(o1, o2), minI = Some(3.hrTimeSpan))
       _  <- addSlewEventAs(serviceUser, o1, SlewStage.StartSlew)
       _  <- declareCompleteDirectly(o1)
       _  <- setVisitorEndDirectly(o1, 2.hrTimeSpan)
       c  <- completionTime(o1) // the slew
       js <- progress(g)
     yield assertEquals(
-      js.hcursor.downFields("nextWindow", "preferred", "start").focus,
-      Some(c +| 3.hrTimeSpan).map(_.asJson)
+      List("preferred", "allowed").map(i => js.hcursor.downFields("nextWindow", i, "start").focus),
+      List(c +| 3.hrTimeSpan, c +| 2.hrTimeSpan).map(t => Some(t.asJson))
     )
 
   test("empty: a group with only inactive observations"):
@@ -653,7 +655,7 @@ class groupProgress extends GroupTestSupport:
     query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { cadence: { strict: $strict } } } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   // A group whose second observation started within the minimum interval of
-  // the first's completion.
+  // the first's start.
   def shortGap(strict: Boolean): IO[(Group.Id, Observation.Id)] =
     for
       p  <- createProgram
@@ -709,7 +711,7 @@ class groupProgress extends GroupTestSupport:
       assertEquals(lenient.hcursor.downFields("progress", "status").require[String], "ONGOING")
       assertEquals(lenient.hcursor.downFields("progress", "permitted").focus.get.asArray.map(_.size), Some(1))
 
-  test("a missed maximum interval leaves the allowed window open, and ends the preferred one"):
+  test("a missed maximum interval leaves the allowed window open, and is the latest preferred start"):
     for
       p  <- createProgram
       o1 <- newObservation(p)
@@ -717,6 +719,7 @@ class groupProgress extends GroupTestSupport:
       g  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan))
       _  <- completeObservation(o1)
       _  <- ageVisits(o1)
+      s  <- startTime(o1)
       t  <- completionTime(o1)
       js <- strictness(g)
     yield assertEquals(
@@ -725,7 +728,7 @@ class groupProgress extends GroupTestSupport:
         {
           "status": "ONGOING",
           "nextWindow": {
-            "preferred": { "start": $t, "latestStart": null, "end": ${t +| 1.hrTimeSpan} },
+            "preferred": { "start": $t, "latestStart": ${s +| 1.hrTimeSpan}, "end": null },
             "allowed":   { "start": $t, "latestStart": null, "end": null }
           },
           "violations": [],

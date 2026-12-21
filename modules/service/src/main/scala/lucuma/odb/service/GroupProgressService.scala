@@ -5,6 +5,7 @@ package lucuma.odb.service
 
 import cats.effect.Concurrent
 import cats.syntax.all.*
+import lucuma.core.enums.ExecutionState
 import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
@@ -104,7 +105,10 @@ object GroupProgressService:
         val inactive =
           (!f.isStarted && ObservationValidationInfo.effectiveUserState(role, own, science).contains(ObservationWorkflowState.Inactive)) ||
           ObservationValidationInfo.effectiveSuspended(role, ownSuspended, scienceSuspended)
-        oid -> f.copy(inactive = inactive)
+        // The execution state doesn't count slews, so only a visitor observation
+        // has a start time without having started.  Its slew starts it.
+        val executionState = if !f.isStarted && start.isDefined then ExecutionState.Ongoing else state
+        oid -> f.copy(executionState = executionState, inactive = inactive)
 
     // A visitor instrument visit has only slews, and time accounting charges
     // it until the next visit at the site starts or the night ends (see

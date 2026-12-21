@@ -16832,8 +16832,8 @@ enum GroupStatus {
   EMPTY
 
   """
-  Nothing in the group has started executing (slews alone don't count), and the
-  group can still be completed.
+  Nothing in the group has started executing (slews alone don't count, except
+  for a visitor instrument), and the group can still be completed.
   """
   PENDING
 

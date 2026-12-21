@@ -66,6 +66,26 @@ CREATE TRIGGER group_standing_group_mark_trigger
   FOR EACH ROW
   EXECUTE FUNCTION group_standing_group_mark();
 
+-- A visitor observation starts with its first slew, the only event it records.
+-- Its execution state doesn't count slews, so the obscalc trigger (V1409) never
+-- sees it start.  Instead, a visit's start being set, or moved by an earlier
+-- event, marks the tree holding the observation.
+CREATE FUNCTION group_standing_visitor_start_mark()
+  RETURNS TRIGGER AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM t_instrument i WHERE i.c_tag = NEW.c_instrument AND i.c_is_visitor) THEN
+    CALL mark_observation_group_standing(NEW.c_observation_id);
+  END IF;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER group_standing_visitor_start_mark_trigger
+  AFTER UPDATE OF c_start ON t_visit
+  FOR EACH ROW
+  WHEN (OLD.c_start IS DISTINCT FROM NEW.c_start)
+  EXECUTE FUNCTION group_standing_visitor_start_mark();
+
 -- Existing groups.  These settings imply an AND group, since
 -- group_or_constraints_check (V1473) keeps them unset for an OR group.
 
