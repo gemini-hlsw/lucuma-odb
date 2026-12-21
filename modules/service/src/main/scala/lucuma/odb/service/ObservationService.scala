@@ -463,7 +463,8 @@ object ObservationService {
               altair.fold(Result.unit)(AltairRules.checkConfiguration(_)),
               (observingModeType, SET.targetEnvironment.flatMap(_.explicitGuideProbe))
                 .tupled
-                .fold(Result.unit)(GuideProbeRules.check(_, altair.map(_.mode), _))
+                .fold(Result.unit):
+                  GuideProbeRules.check(_, altair.map(_.mode), _, nodAndShuffle = SET.observingMode.exists(_.nodAndShuffle))
             ).parTupled.void
 
           ResultT(guidingCheck.pure[F])
@@ -752,12 +753,12 @@ object ObservationService {
               ResultT:
                 val af = Statements.selectExplicitGuideProbes(which)
                 session
-                  .prepareR(af.fragment.query(observation_id *: observing_mode_type.opt *: guide_probe *: altair_mode.opt))
+                  .prepareR(af.fragment.query(observation_id *: observing_mode_type.opt *: guide_probe *: altair_mode.opt *: bool))
                   .use(_.stream(af.argument, chunkSize = 1024).compile.toList)
                   .map: rows =>
                     // parTraverse_ accumulates failures; Result's semigroup would downgrade them to warnings
-                    rows.parTraverse_ { case (oid, mode, probe, altair) =>
-                      mode.traverse_(GuideProbeRules.check(_, altair, probe, s"Observation $oid: "))
+                    rows.parTraverse_ { case (oid, mode, probe, altair, nodAndShuffle) =>
+                      mode.traverse_(GuideProbeRules.check(_, altair, probe, s"Observation $oid: ", nodAndShuffle))
                     }
 
             // Altair works only behind some instruments, and the observing mode
@@ -1818,10 +1819,11 @@ object ObservationService {
       """
 
     def selectExplicitGuideProbes(which: AppliedFragment): AppliedFragment =
-      void"SELECT c_observation_id, c_observing_mode_type, c_explicit_guide_probe, c_altair_mode " |+|
-        void"FROM t_observation "                                                                  |+|
-        void"WHERE c_explicit_guide_probe IS NOT NULL "                                            |+|
-        void"AND c_observation_id IN (" |+| which |+| void")"
+      void"SELECT o.c_observation_id, o.c_observing_mode_type, o.c_explicit_guide_probe, o.c_altair_mode, "                           |+|
+        void"EXISTS (SELECT 1 FROM t_gmos_nod_and_shuffle_config ns WHERE ns.c_observation_id = o.c_observation_id) "                |+|
+        void"FROM t_observation o "                                                                                                  |+|
+        void"WHERE o.c_explicit_guide_probe IS NOT NULL "                                                                            |+|
+        void"AND o.c_observation_id IN (" |+| which |+| void")"
 
     def selectAltairObservations(which: AppliedFragment): AppliedFragment =
       void"SELECT c_observation_id, c_instrument " |+|

@@ -101,6 +101,7 @@ case class ObservationValidationInfo(
   keckInstrument:         Option[KeckInstrument] = None,   // set for exchange_keck observations
   subaruInstrument:       Option[SubaruInstrument] = None, // set for exchange_subaru observations
   explicitGuideProbe:     Option[GuideProbe] = None,
+  nodAndShuffle:          Boolean = false,
   altair:                 Option[AltairConfiguration],
   executionDigest:        Option[ExecutionDigest] = None,
   hasSequenceSource:      Boolean = false, // set for daytime calibrations
@@ -582,6 +583,7 @@ object ObservationValidationInfo {
           o.c_spec_wavelength,
           p.c_dismissed_warnings,
           o.c_explicit_guide_probe,
+          EXISTS (SELECT 1 FROM t_gmos_nod_and_shuffle_config ns WHERE ns.c_observation_id = o.c_observation_id),
 
           -- Altair configuration: all four columns are null together, or all
           -- four (field lens aside, which is separately nullable for
@@ -634,6 +636,7 @@ object ObservationValidationInfo {
         wavelength_pm.opt               *:
         _observation_validation_warning *:
         guide_probe.opt                 *:
+        bool                            *:
         altair_mode.opt                 *:
         field_lens.opt                  *:
         cass_rotator.opt                *:
@@ -645,13 +648,13 @@ object ObservationValidationInfo {
         bool
       )
       .map:
-        case (pid, tpe, oid, mode, inst, ra, dec, cal, isUserDefinedTelluric, state, ds, ps, too, sched, ceil, permitted, cfp, sci, state2, ce, iq, sb, wv, er, wl, ovcs, egp, altairMode, fieldLens, cassRotator, ndFilter, pac, maskPa, maskMissing, susp, susp2) =>
+        case (pid, tpe, oid, mode, inst, ra, dec, cal, isUserDefinedTelluric, state, ds, ps, too, sched, ceil, permitted, cfp, sci, state2, ce, iq, sb, wv, er, wl, ovcs, egp, nodAndShuffle, altairMode, fieldLens, cassRotator, ndFilter, pac, maskPa, maskMissing, susp, susp2) =>
           val cs = ConstraintSet(iq, ce, sb, wv, er)
           // All-or-nothing (field lens aside) is a DB CHECK; the fallbacks here
           // are unreachable in practice, not a second source of truth for them.
           val altair = altairMode.map: m =>
             AltairConfiguration(m, fieldLens, cassRotator.getOrElse(CassRotator.Following), ndFilter.getOrElse(AltairNdFilter.Out))
-          ObservationValidationInfo(pid, tpe, oid, cs, wl, mode, None, (ra, dec).mapN(Coordinates.apply), cal, isUserDefinedTelluric, state, ds, ps, too, sched, ceil, permitted, cfp, sci, Nil, state2, ovcs, explicitGuideProbe = egp, altair = altair, instrument = inst, posAngleConstraint = pac, maskPositionAngle = maskPa, mosMaskMissing = maskMissing, suspended = susp, associatedSuspended = susp2)
+          ObservationValidationInfo(pid, tpe, oid, cs, wl, mode, None, (ra, dec).mapN(Coordinates.apply), cal, isUserDefinedTelluric, state, ds, ps, too, sched, ceil, permitted, cfp, sci, Nil, state2, ovcs, explicitGuideProbe = egp, nodAndShuffle = nodAndShuffle, altair = altair, instrument = inst, posAngleConstraint = pac, maskPositionAngle = maskPa, mosMaskMissing = maskMissing, suspended = susp, associatedSuspended = susp2)
 
     // The obscalc invalidation triggers on t_allocation (V1456) fire only when an
     // allocation with time appears or disappears, and the one on t_program when
