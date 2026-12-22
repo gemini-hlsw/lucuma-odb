@@ -1,0 +1,39 @@
+// Copyright (c) 2016-2026 Association of Universities for Research in Astronomy, Inc. (AURA)
+// For license information see LICENSE or https://opensource.org/licenses/BSD-3-Clause
+
+package lucuma.odb.graphql
+package feature
+
+import cats.syntax.all.*
+import lucuma.core.enums.Instrument
+import lucuma.core.model.Program
+import lucuma.core.model.ProgramReference
+import lucuma.odb.util.Codecs.*
+import skunk.*
+import skunk.syntax.all.*
+
+class photometricStandardsPrograms extends OdbSuite:
+
+  val pi    = TestUsers.Standard.pi(nextId, nextId)
+  val staff = TestUsers.Standard.staff(nextId, nextId)
+
+  lazy val validUsers = List(pi, staff)
+
+  def ref(s: String): ProgramReference =
+    ProgramReference.fromString.unsafeGet(s)
+
+  val configured: Query[Void, (Instrument, Program.Id)] =
+    sql"SELECT c_instrument, c_program_id FROM t_photometric_standards_program".query(instrument *: program_id)
+
+  test("each GMOS has its standards program"):
+    for
+      n   <- fetchPid(staff, ref("SYS-PHOT-GMOS-N"))
+      s   <- fetchPid(staff, ref("SYS-PHOT-GMOS-S"))
+      cfg <- withSession(_.execute(configured))
+    yield assertEquals(cfg.toMap, Map(Instrument.GmosNorth -> n, Instrument.GmosSouth -> s))
+
+  test("a system description may have hyphens"):
+    for
+      pid <- createProgramAs(pi)
+      set <- setProgramReference(staff, pid, """system: { description: "PHOT-F2" }""")
+    yield assertEquals(set, ref("SYS-PHOT-F2").some)
