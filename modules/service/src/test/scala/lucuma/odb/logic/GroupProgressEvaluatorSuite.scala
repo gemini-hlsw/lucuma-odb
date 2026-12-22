@@ -1378,3 +1378,41 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val r = GroupProgressEvaluator.evaluate(List(g.branch), g.facts, Map.empty, t0 +| hours(1))
     assertEquals(r(gid(2)).reevaluateAt, Some(t0 +| hours(2)))
     assertEquals(r(gid(1)).reevaluateAt, None)
+
+  // Details
+
+  import GroupProgressEvaluator.ViolationDetail
+
+  def details(n: Node, now: Timestamp = t0): Map[Violation.Waivable, ViolationDetail] =
+    GroupProgressEvaluator.evaluate(List(n.branch), n.facts, Map.empty, now)(n.branch.groupId).details
+
+  test("details: a minimum interval miss names the element that started too soon"):
+    val g = branch(1, List(done(1, t0), done(2, t0 +| minutes(90), start = Some(t0 +| minutes(30)))), minI = Some(hours(1)))
+    assertEquals(
+      details(g),
+      Map[Violation.Waivable, ViolationDetail](Violation.Waivable.MinimumInterval(oid(1).asRight) -> ViolationDetail.StartedTooSoon(oid(2).asRight, t0 +| minutes(30)))
+    )
+
+  test("details: an element still executing that started too soon is named"):
+    val g = branch(1, List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(30)))), minI = Some(hours(1)))
+    assertEquals(
+      details(g, now = t0 +| hours(1)),
+      Map[Violation.Waivable, ViolationDetail](Violation.Waivable.MinimumInterval(oid(1).asRight) -> ViolationDetail.StartedTooSoon(oid(2).asRight, t0 +| minutes(30)))
+    )
+
+  test("details: a maximum interval miss between completions gives its deadline"):
+    val g = branch(1, List(done(1, t0), done(2, t0 +| hours(2))), maxI = Some(hours(1)))
+    assertEquals(
+      details(g),
+      Map[Violation.Waivable, ViolationDetail](Violation.Waivable.MaximumInterval(oid(1).asRight) -> ViolationDetail.DeadlinePassed(t0 +| hours(1)))
+    )
+
+  test("details: a maximum interval deadline passed after the last completion"):
+    val g = branch(1, List(done(1, t0), leaf(2)), maxI = Some(hours(1)), strict = false)
+    assertEquals(
+      details(g, now = t0 +| hours(2)),
+      Map[Violation.Waivable, ViolationDetail](Violation.Waivable.MaximumInterval(oid(1).asRight) -> ViolationDetail.DeadlinePassed(t0 +| hours(1)))
+    )
+
+  test("details: none without an interval miss"):
+    assertEquals(details(branch(1, List(done(1, t0), done(2, t0 +| hours(2))), minI = Some(hours(1)))), Map.empty)

@@ -7,6 +7,7 @@ import cats.Order.catsKernelOrderingForOrder
 import cats.effect.Concurrent
 import cats.effect.Ref
 import cats.syntax.all.*
+import io.circe.Json
 import lucuma.core.enums.GroupStandingStatus
 import lucuma.core.model.Group
 import lucuma.core.model.Program
@@ -14,12 +15,14 @@ import lucuma.core.model.group.GroupProgress
 import lucuma.core.model.group.GroupStanding
 import lucuma.core.util.Timestamp
 import lucuma.odb.data.GroupTree
+import lucuma.odb.logic.GroupChanges
 import lucuma.odb.logic.GroupProgressEvaluator
 import lucuma.odb.service.Services.ServiceAccess
 import lucuma.odb.service.Services.Syntax.*
 import lucuma.odb.util.Codecs.*
 import org.typelevel.log4cats.Logger
 import skunk.*
+import skunk.circe.codec.json.jsonb
 import skunk.codec.boolean.bool
 import skunk.codec.numeric.int4
 import skunk.codec.numeric.int8
@@ -45,6 +48,10 @@ trait GroupStandingService[F[_]]:
    * Each group in a tree that is recalculated, or scheduled for a retry, is
    * announced on `groupCalculationUpdate`, whether or not its standing or
    * progress changed, since their calculation state did.
+   *
+   * The changes of a group's progress since it was last calculated that its
+   * program's users are told about (`GroupChanges`) are emailed to them once
+   * the tree's recalculation has committed (`GroupNotificationService`).
    */
   def refresh(max: Int)(using ServiceAccess, NoTransaction[F]): F[Int]
 
@@ -76,9 +83,13 @@ object GroupStandingService:
       // refresher isn't a failure of the tree, though: the rollback brings its
       // claimed marks back, so it is simply recalculated by the next refresh.
       private def refreshTree(root: Group.Id)(using ServiceAccess, NoTransaction[F]): F[Option[Boolean]] =
-        Ref.of[F, Option[Long]](None).flatMap: claimed =>
+        (Ref.of[F, Option[Long]](None), Ref.of[F, List[GroupNotificationService.Notification]](Nil)).flatMapN: (claimed, pending) =>
           services
-            .transactionally(recalculate(root, claimed))
+            .transactionally(recalculate(root, claimed, pending))
+            .flatTap: _ =>
+              pending.get
+                .flatMap(groupNotificationService.send)
+                .handleErrorWith(Logger[F].warn(_)(s"Failed to email the changes of $root's tree"))
             .map(_.some)
             .handleErrorWith:
               case e if isTransient(e) =>
@@ -111,13 +122,18 @@ object GroupStandingService:
       // The marks claimed are those committed before the claim, so reading
       // the tree afterwards sees their effects.  Marks committed later are
       // left for the next refresh.  `claimed` keeps the last mark claimed
-      // for `retry`, since a failure rolls the claim back.
+      // for `retry`, since a failure rolls the claim back.  `pending` keeps the
+      // emails telling about the tree's changes, to send once it commits.
       //
       // A tree with no marks to claim may still be due, for its retry or
       // re-evaluation time, but if it no longer is, another refresher has
       // recalculated it since this one listed it as due, and it is skipped.
       // False then too.
-      private def recalculate(root: Group.Id, claimed: Ref[F, Option[Long]])(using Transaction[F]): F[Boolean] =
+      private def recalculate(
+        root:    Group.Id,
+        claimed: Ref[F, Option[Long]],
+        pending: Ref[F, List[GroupNotificationService.Notification]]
+      )(using Transaction[F]): F[Boolean] =
         session.unique(Statements.TryLock)(root).flatMap:
           case false => false.pure[F]
           case true  =>
@@ -127,7 +143,7 @@ object GroupStandingService:
               due <- if ms.nonEmpty then true.pure[F] else session.unique(Statements.SelectDueByTime)(root)
               _   <- (
                        session.option(Statements.SelectTopLevelProgram)(root).flatMap:
-                         _.fold(deleteTree(root))(calculate(_, root))
+                         _.fold(deleteTree(root))(calculate(_, root, pending))
                      ).whenA(due)
             yield due
 
@@ -151,20 +167,39 @@ object GroupStandingService:
             Logger[F].warn(e)(s"Failed to schedule a retry of the group standing of $root's tree").as(false)
 
       // Loads only the tree, not the rest of its program.  If the root has
-      // just become a subgroup, it isn't found and its tree is removed.
-      private def calculate(pid: Program.Id, root: Group.Id)(using Transaction[F]): F[Unit] =
+      // just become a subgroup, it isn't found and its tree is removed.  The
+      // progress stored before is compared with the new, and the emails
+      // telling about the changes are left in `pending`.
+      private def calculate(
+        pid:     Program.Id,
+        root:    Group.Id,
+        pending: Ref[F, List[GroupNotificationService.Notification]]
+      )(using Transaction[F]): F[Unit] =
         val inTree = Statements.inTree(root)
         groupService.selectGroups(pid, inTree, inTree).flatMap: tree =>
           tree.findGroup(root) match
             case Some(b: GroupTree.Branch) =>
               for
-                evs <- groupProgressService.selectEvaluations(List(GroupService.ProgramTree(pid, tree, b.allGroupIds)))
-                prog = evs.view.mapValues(_.progress).toMap
-                ss   = GroupProgressEvaluator.standings(List(b), prog)
-                _   <- store(root, ss, prog, evs.values.flatMap(_.reevaluateAt).minOption)
+                evs    <- groupProgressService.selectEvaluations(List(GroupService.ProgramTree(pid, tree, b.allGroupIds)))
+                prog    = evs.view.mapValues(_.progress).toMap
+                ss      = GroupProgressEvaluator.standings(List(b), prog)
+                before <- selectStoredProgress(evs.keys.toList)
+                notes  <- groupNotificationService.prepare(pid, b, GroupChanges.changes(before, evs))
+                _      <- pending.set(notes)
+                _      <- store(root, ss, prog, evs.values.flatMap(_.reevaluateAt).minOption)
               yield ()
             case _                         =>
               deleteTree(root)
+
+      // The progress last stored for each of the groups, if any.  One that
+      // no longer decodes, stored by an earlier version, is left out, so that
+      // it can't fail the recalculation that replaces it.
+      private def selectStoredProgress(gids: List[Group.Id]): F[Map[Group.Id, GroupProgress]] =
+        import lucuma.odb.json.groupprogress.given
+        if gids.isEmpty then Map.empty.pure[F]
+        else
+          session.execute(Statements.selectStoredProgress(gids.length))(gids).map: rows =>
+            rows.flatMap((gid, json) => json.as[GroupProgress].toOption.tupleLeft(gid)).toMap
 
       // Removes what was stored for a tree whose root is no longer a present
       // top-level group, handing its groups to the trees they are in now.
@@ -346,6 +381,14 @@ object GroupStandingService:
         WHERE r.c_root IS NOT NULL
           AND r.c_root <> $group_id
       """.command
+
+    def selectStoredProgress(n: Int): Query[List[Group.Id], (Group.Id, Json)] =
+      sql"""
+        SELECT c_group_id, c_progress
+        FROM t_group_standing
+        WHERE c_group_id IN (${group_id.list(n)})
+          AND c_progress IS NOT NULL
+      """.query(group_id *: jsonb)
 
     def upsert(n: Int): Command[List[(Group.Id, Group.Id, GroupStandingStatus, Option[Group.Id], Option[GroupProgress])]] =
       sql"""

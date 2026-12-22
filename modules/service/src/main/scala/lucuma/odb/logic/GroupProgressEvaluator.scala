@@ -174,11 +174,35 @@ object GroupProgressEvaluator:
    * the last completion, and the end of a night with completions).  It may
    * come before the progress actually changes, but never after.  A deadline
    * reached just now is kept, since it is violated only once passed.
+   *
+   * `details` says more about some of the interval violations found, waived
+   * or not, than the violation itself does (see `ViolationDetail`).  It isn't
+   * part of the progress: it is used to describe the violations to the
+   * program's users.
    */
   final case class Evaluation(
     progress:     GroupProgress,
-    reevaluateAt: Option[Timestamp]
+    reevaluateAt: Option[Timestamp],
+    details:      Map[GroupConstraintViolation.Waivable, ViolationDetail] = Map.empty
   )
+
+  /**
+   * More about an interval violation than the element it is measured from,
+   * which is all that the violation itself names.
+   */
+  enum ViolationDetail:
+
+    /**
+     * For a minimum interval violation: `element`, which started at `started`,
+     * before the minimum interval had passed.
+     */
+    case StartedTooSoon(element: Either[Group.Id, Observation.Id], started: Timestamp)
+
+    /**
+     * For a maximum interval violation: the next element had to complete by
+     * `deadline`, and didn't.
+     */
+    case DeadlinePassed(deadline: Timestamp)
 
   /**
    * Evaluates every group in each of the trees, which should hold no deleted
@@ -753,6 +777,20 @@ object GroupProgressEvaluator:
         perNight.toList.flatMap(_.maximumViolations).map(ObservationsPerNightMaximum(_))
       ).flatten.distinct
 
+    // The element that started too soon, for each minimum interval
+    // violation, and the deadline passed, for each maximum interval violation.
+    def tooSoon(t: Timestamp, later: Element): Option[ViolationDetail] =
+      later.startTime.filter(_ => startedTooSoon(t, later)).map(ViolationDetail.StartedTooSoon(later.id, _))
+
+    val details: Map[Waivable, ViolationDetail] =
+      (
+        consecutive.flatMap { case ((t0, e0), (_, e1)) => tooSoon(t0, e1).tupleLeft(MinimumInterval(e0.id)) } ++
+        last.flatMap((t, e) => remaining.collectFirstSome(tooSoon(t, _)).tupleLeft(MinimumInterval(e.id))) ++
+        maxInterval.toList.flatMap: max =>
+          consecutive.collect { case ((t0, e0), (t1, _)) if TimeSpan.between(t0, t1) > max => MaximumInterval(e0.id) -> ViolationDetail.DeadlinePassed(t0 +| max) } ++
+          maximumAfterLast.flatMap(_ => last).map((t, e) => MaximumInterval(e.id) -> ViolationDetail.DeadlinePassed(t +| max))
+      ).toMap
+
     // Those neither waived nor permitted, the waivers that accept some of the
     // rest, and the rest that the group permits.
     val violations: List[GroupConstraintViolation] =
@@ -786,4 +824,4 @@ object GroupProgressEvaluator:
         (if c.sameNight then sameNights.map(n => nightEnd(n.toLocalObservingNight, n.site)) else Nil)
       ).filter(t => t >= now && t < Timestamp.Max).minOption
 
-    (Evaluation(progress, reevaluateAt), groupElement(id, progress.status, viable, viable, completions, started))
+    (Evaluation(progress, reevaluateAt, details), groupElement(id, progress.status, viable, viable, completions, started))

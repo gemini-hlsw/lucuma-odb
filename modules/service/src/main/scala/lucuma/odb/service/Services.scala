@@ -203,6 +203,9 @@ trait Services[F[_]]:
   /** The `GroupStandingService`. */
   def groupStandingService: GroupStandingService[F]
 
+  /** The `GroupNotificationService`. */
+  def groupNotificationService: GroupNotificationService[F]
+
   /** The `Igrins2LongSlitService`. */
   def igrins2LongSlitService: Igrins2LongSlitService[F]
 
@@ -465,6 +468,7 @@ object Services:
       lazy val groupProgressService = GroupProgressService.instantiate
       lazy val groupConstraintWaiverService = GroupConstraintWaiverService.instantiate
       lazy val groupStandingService = GroupStandingService.instantiate
+      lazy val groupNotificationService = GroupNotificationService.instantiate(emailConfig)
       lazy val programService = ProgramService.instantiate
       lazy val observationWorkflowService = ObservationWorkflowService.instantiate(emailConfig)
       lazy val visitorService = VisitorService.instantiate
@@ -531,6 +535,7 @@ object Services:
     def groupProgressService[F[_]](using Services[F]): GroupProgressService[F] = summon[Services[F]].groupProgressService
     def groupConstraintWaiverService[F[_]](using Services[F]): GroupConstraintWaiverService[F] = summon[Services[F]].groupConstraintWaiverService
     def groupStandingService[F[_]](using Services[F]): GroupStandingService[F] = summon[Services[F]].groupStandingService
+    def groupNotificationService[F[_]](using Services[F]): GroupNotificationService[F] = summon[Services[F]].groupNotificationService
     def igrins2LongSlitService[F[_]](using Services[F]): Igrins2LongSlitService[F] = summon[Services[F]].igrins2LongSlitService
     def scorpioImagingService[F[_]](using Services[F]): ScorpioImagingService[F] = summon[Services[F]].scorpioImagingService
     def scorpioLongSlitService[F[_]](using Services[F]): ScorpioLongSlitService[F] = summon[Services[F]].scorpioLongSlitService
