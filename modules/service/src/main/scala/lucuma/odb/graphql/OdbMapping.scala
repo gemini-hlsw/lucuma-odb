@@ -530,6 +530,7 @@ object OdbMapping {
                 GroupAllElementsMapping,
                 Igrins2LongSlitMapping,
                 ScorpioImagingMapping,
+                ScorpioImagingPatternMapping,
                 ScorpioLongSlitMapping,
                 ScorpioStaticMapping,
                 Igrins2StaticMapping,

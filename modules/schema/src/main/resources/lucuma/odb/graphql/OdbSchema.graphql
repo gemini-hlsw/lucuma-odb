@@ -18129,19 +18129,18 @@ type ScorpioImaging {
   z: ExposureTimeMode!
 
   """
-  Offset generator for the science object datasets.
+  Where the telescope is positioned for each step, and in which order object
+  and sky positions are taken.
   """
-  offsets: TelescopeConfigGenerator!
+  pattern: ImagingPattern!
 
   """
-  Number of sky positions to collect before and after the object datasets.
+  When true every repetition of the pattern is completed, so more object steps
+  than `stepCount` may be collected.  When false the object steps stop at
+  `stepCount`, and the sky positions of the repetition that is under way are
+  still taken.
   """
-  skyCount: NonNegInt!
-
-  """
-  Offset generator for the sky positions.
-  """
-  skyOffsets: TelescopeConfigGenerator!
+  roundUp: Boolean!
 
 }
 
@@ -18188,22 +18187,19 @@ input ScorpioImagingInput {
   z: ExposureTimeModeInput
 
   """
-  Offset generator for the science object datasets.  If not specified, no
-  offsets are used.  May be unset by assigning a null value.
+  Where the telescope is positioned for each step, and in which order object
+  and sky positions are taken.  The pattern is replaced as a whole.  Defaults
+  to object steps with no offsets on creation.  If absent on update, the
+  current pattern is kept.  It cannot be unset with a null value.
   """
-  offsets: TelescopeConfigGeneratorInput
+  pattern: ImagingPatternInput
 
   """
-  Number of sky positions to collect before and after the object datasets.
-  Defaults to 0 on create.  It cannot be unset with a null value.
+  Whether every repetition of the pattern is completed.  Defaults to false on
+  creation.  If absent on update, the current value is kept.  It cannot be
+  unset with a null value.
   """
-  skyCount: NonNegInt
-
-  """
-  Offset generator for the sky positions.  If not specified, no offsets are
-  used.  May be unset by assigning a null value.
-  """
-  skyOffsets: TelescopeConfigGeneratorInput
+  roundUp: Boolean
 
 }
 

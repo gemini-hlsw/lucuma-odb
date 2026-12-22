@@ -19,7 +19,7 @@ import lucuma.odb.graphql.table.*
 trait ScorpioImagingMapping[F[_]]
   extends ScorpioImagingView[F]
      with ExposureTimeModeMapping[F]
-     with TelescopeConfigGeneratorView[F]
+     with TelescopeConfigGeneratorMapping[F]
      with Predicates[F] { this: SkunkMapping[F] =>
 
   lazy val ScorpioImagingMapping: ObjectMapping =
@@ -36,10 +36,12 @@ trait ScorpioImagingMapping[F[_]]
       SqlObject("i", Join(ScorpioImagingView.ObservationId, ScorpioIExposureTimeModeView.ObservationId)),
       SqlObject("z", Join(ScorpioImagingView.ObservationId, ScorpioZExposureTimeModeView.ObservationId)),
 
-      SqlObject("offsets",    Join(ScorpioImagingView.ObservationId, TelescopeConfigGeneratorView.ObjectObservationId)),
-      SqlField("skyCount",    ScorpioImagingView.SkyCount),
-      SqlObject("skyOffsets", Join(ScorpioImagingView.ObservationId, TelescopeConfigGeneratorView.SkyObservationId))
+      SqlObject("pattern"),
+      SqlField("roundUp", ScorpioImagingView.RoundUp)
     )
+
+  lazy val ScorpioImagingPatternMapping: ObjectMapping =
+    imagingPatternMapping(ScorpioImagingType / "pattern", ScorpioImagingView.ObservationId, ScorpioImagingView.ObservationId)
 
   lazy val ScorpioImagingElaborator: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
     case (ScorpioImagingType, "g" | "r" | "i" | "z", Nil) =>

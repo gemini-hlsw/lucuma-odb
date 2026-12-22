@@ -6,7 +6,6 @@ package mutation
 
 import cats.effect.IO
 import cats.syntax.either.*
-import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import io.circe.Json
 import io.circe.literal.*
@@ -17,7 +16,7 @@ import lucuma.core.model.Program
 import lucuma.core.model.StandardUser
 import lucuma.core.model.User
 import lucuma.core.syntax.timespan.*
-import lucuma.odb.sequence.data.TelescopeConfigGenerator
+import lucuma.odb.sequence.imaging.OffsetPattern
 import lucuma.odb.sequence.scorpio.imaging.Config
 
 class createObservation_ScorpioImaging extends OdbSuite:
@@ -60,6 +59,15 @@ class createObservation_ScorpioImaging extends OdbSuite:
   private val NoGeneratorJson: Json =
     json"""{ "generatorType": "NONE", "spiral": null }"""
 
+  private val PatternQuery: String =
+    s"pattern { generators $GeneratorQuery segments { generator purpose count guiding } }"
+
+  private def segmentJson(generator: Int, purpose: String, count: Option[Int], guiding: Option[String]): Json =
+    json"""{ "generator": $generator, "purpose": $purpose, "count": $count, "guiding": $guiding }"""
+
+  private val AllJson: Json =
+    segmentJson(0, "OBJECT", None, Some("ENABLED"))
+
   private def createMutation(
     pid:          Program.Id,
     requirements: String,
@@ -94,9 +102,8 @@ class createObservation_ScorpioImaging extends OdbSuite:
           r $ChannelQuery
           i $ChannelQuery
           z $ChannelQuery
-          offsets $GeneratorQuery
-          skyCount
-          skyOffsets $GeneratorQuery
+          $PatternQuery
+          roundUp
         }
       }
     """
@@ -156,9 +163,8 @@ class createObservation_ScorpioImaging extends OdbSuite:
                       "r": ${channelJson(10, 2, 622)},
                       "i": ${channelJson(20, 1, 755)},
                       "z": ${channelJson(20, 1, 889)},
-                      "offsets": $NoGeneratorJson,
-                      "skyCount": 0,
-                      "skyOffsets": $NoGeneratorJson
+                      "pattern": { "generators": [ $NoGeneratorJson ], "segments": [ $AllJson ] },
+                      "roundUp": false
                     }
                   }
                 }
@@ -208,78 +214,109 @@ class createObservation_ScorpioImaging extends OdbSuite:
       json"""{ "stepCount": 5 }"""
     )
 
-  test("null offsets mean no dither"):
+  test("explicit round up"):
     expectMode(
       scienceRequirementsObject(GhostIfu),
-      "offsets: null",
-      s"observingMode { scorpioImaging { offsets $GeneratorQuery } }",
-      json"""{ "offsets": $NoGeneratorJson }"""
+      "roundUp: true",
+      "observingMode { scorpioImaging { roundUp } }",
+      json"""{ "roundUp": true }"""
     )
 
-  test("explicit object and sky offsets"):
+  test("sky before and after the object steps"):
     expectMode(
       scienceRequirementsObject(GhostIfu),
       """
-        offsets: { spiral: { size: { arcseconds: 8 } } }
-        skyCount: 2
-        skyOffsets: { spiral: { size: { arcseconds: 120 } } }
+        pattern: {
+          generators: [
+            { spiral: { size: { arcseconds: 8 } } },
+            { spiral: { size: { arcseconds: 120 }, seed: 1 } },
+            { spiral: { size: { arcseconds: 120 }, seed: 1 } }
+          ]
+          segments: [
+            { generator: 1, purpose: SKY, count: 2 },
+            { generator: 0, purpose: OBJECT },
+            { generator: 2, purpose: SKY, count: 2 }
+          ]
+        }
       """,
-      s"observingMode { scorpioImaging { offsets $GeneratorQuery skyCount skyOffsets $GeneratorQuery } }",
+      s"observingMode { scorpioImaging { $PatternQuery } }",
       json"""
         {
-          "offsets": ${spiralJson(8)},
-          "skyCount": 2,
-          "skyOffsets": ${spiralJson(120)}
+          "pattern": {
+            "generators": [ ${spiralJson(8)}, ${spiralJson(120)}, ${spiralJson(120)} ],
+            "segments": [
+              ${segmentJson(1, "SKY", Some(2), Some("DISABLED"))},
+              $AllJson,
+              ${segmentJson(2, "SKY", Some(2), Some("DISABLED"))}
+            ]
+          }
         }
       """
     )
 
-  test("enumerated object and sky offsets"):
+  test("alternating enumerated object and sky offsets"):
     val values = "values { offset { p { microarcseconds } q { microarcseconds } } purpose }"
     expectMode(
       scienceRequirementsObject(GhostIfu),
       """
-        offsets: {
-          enumerated: {
-            values: [
-              { offset: { p: { microarcseconds: 10000000 }, q: { microarcseconds:         0 } } },
-              { offset: { p: { microarcseconds:        0 }, q: { microarcseconds: -10000000 } } }
-            ]
-          }
-        }
-        skyCount: 1
-        skyOffsets: {
-          enumerated: {
-            values: [ { offset: { p: { microarcseconds: 0 }, q: { microarcseconds: 300000000 } }, guiding: DISABLED } ]
-          }
+        pattern: {
+          generators: [
+            {
+              enumerated: {
+                values: [
+                  { offset: { p: { microarcseconds: 10000000 }, q: { microarcseconds:         0 } } },
+                  { offset: { p: { microarcseconds:        0 }, q: { microarcseconds: -10000000 } } }
+                ]
+              }
+            },
+            {
+              enumerated: {
+                values: [ { offset: { p: { microarcseconds: 0 }, q: { microarcseconds: 300000000 } }, guiding: DISABLED } ]
+              }
+            }
+          ]
+          segments: [
+            { generator: 0, purpose: OBJECT, count: 1 },
+            { generator: 1, purpose: SKY, count: 1 }
+          ]
         }
       """,
       s"""
         observingMode {
           scorpioImaging {
-            offsets { generatorType enumerated { $values } }
-            skyOffsets { generatorType enumerated { $values } }
+            pattern {
+              generators { generatorType enumerated { $values } }
+              segments { generator purpose count guiding }
+            }
           }
         }
       """,
       json"""
         {
-          "offsets": {
-            "generatorType": "ENUMERATED",
-            "enumerated": {
-              "values": [
-                { "offset": { "p": { "microarcseconds": 10000000 }, "q": { "microarcseconds": 0 } }, "purpose": "OBJECT" },
-                { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": -10000000 } }, "purpose": "OBJECT" }
-              ]
-            }
-          },
-          "skyOffsets": {
-            "generatorType": "ENUMERATED",
-            "enumerated": {
-              "values": [
-                { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": 300000000 } }, "purpose": "SKY" }
-              ]
-            }
+          "pattern": {
+            "generators": [
+              {
+                "generatorType": "ENUMERATED",
+                "enumerated": {
+                  "values": [
+                    { "offset": { "p": { "microarcseconds": 10000000 }, "q": { "microarcseconds": 0 } }, "purpose": "OBJECT" },
+                    { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": -10000000 } }, "purpose": "OBJECT" }
+                  ]
+                }
+              },
+              {
+                "generatorType": "ENUMERATED",
+                "enumerated": {
+                  "values": [
+                    { "offset": { "p": { "microarcseconds": 0 }, "q": { "microarcseconds": 300000000 } }, "purpose": "SKY" }
+                  ]
+                }
+              }
+            ],
+            "segments": [
+              ${segmentJson(0, "OBJECT", Some(1), None)},
+              ${segmentJson(1, "SKY", Some(1), None)}
+            ]
           }
         }
       """
@@ -298,9 +335,11 @@ class createObservation_ScorpioImaging extends OdbSuite:
                services.transactionally:
                  services.scorpioImagingService.select(List(oid)).map(_.get(oid))
     yield cfg match
-      case Some(Config(stepCount, `g`, `r`, `i`, `z`, TelescopeConfigGenerator.NoGenerator, skyCount, TelescopeConfigGenerator.NoGenerator)) =>
+      case Some(Config(stepCount, `g`, `r`, `i`, `z`, pattern, roundUp)) =>
         assertEquals(stepCount, PosInt.MinValue)
-        assertEquals(skyCount, NonNegInt.MinValue)
+        assertEquals(pattern.generators, OffsetPattern.Default.generators)
+        assertEquals(pattern.segments.map(_.copy(guiding = None)), OffsetPattern.Default.segments)
+        assertEquals(roundUp, false)
       case other =>
         fail(s"Unexpected config: $other")
 

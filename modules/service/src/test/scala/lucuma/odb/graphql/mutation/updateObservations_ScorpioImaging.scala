@@ -15,8 +15,19 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
   private def timeAndCount(seconds: Int, count: Int, nm: Int): String =
     s"{ timeAndCount: { time: { seconds: $seconds }, count: $count, at: { nanometers: $nm } } }"
 
-  private def spiral(arcsec: Int): String =
-    s"{ spiral: { size: { arcseconds: $arcsec } } }"
+  // Sky positions before and after every object step.
+  private def pattern(size: Int = 8, skyCount: Int = 2, skySize: Int = 120): String =
+    val sky = s"{ spiral: { size: { arcseconds: $skySize }, seed: 1 } }"
+    s"""
+      pattern: {
+        generators: [ { spiral: { size: { arcseconds: $size } } }, $sky, $sky ]
+        segments: [
+          { generator: 1, purpose: SKY, count: $skyCount },
+          { generator: 0, purpose: OBJECT },
+          { generator: 2, purpose: SKY, count: $skyCount }
+        ]
+      }
+    """
 
   private val ScorpioInput: String =
     s"""
@@ -26,9 +37,7 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
         r: ${timeAndCount(10, 2, 622)}
         i: ${timeAndCount(20, 1, 755)}
         z: ${timeAndCount(20, 1, 889)}
-        offsets: ${spiral(8)}
-        skyCount: 2
-        skyOffsets: ${spiral(120)}
+        ${pattern()}
       }
     """
 
@@ -57,9 +66,6 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
       }
     """
 
-  private val NoGeneratorJson: Json =
-    json"""{ "generatorType": "NONE", "spiral": null }"""
-
   private val ModeQuery: String =
     s"""
       observations {
@@ -71,11 +77,30 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
             r $ChannelQuery
             i $ChannelQuery
             z $ChannelQuery
-            offsets $GeneratorQuery
-            skyCount
-            skyOffsets $GeneratorQuery
+            pattern { generators $GeneratorQuery segments { generator purpose count } }
+            roundUp
           }
         }
+      }
+    """
+
+  private def bracketJson(size: Int = 8, skyCount: Int = 2, skySize: Int = 120): Json =
+    json"""
+      {
+        "generators": [ ${spiralJson(size)}, ${spiralJson(skySize)}, ${spiralJson(skySize)} ],
+        "segments": [
+          { "generator": 1, "purpose": "SKY", "count": $skyCount },
+          { "generator": 0, "purpose": "OBJECT", "count": null },
+          { "generator": 2, "purpose": "SKY", "count": $skyCount }
+        ]
+      }
+    """
+
+  private val DefaultPatternJson: Json =
+    json"""
+      {
+        "generators": [ { "generatorType": "NONE", "spiral": null } ],
+        "segments": [ { "generator": 0, "purpose": "OBJECT", "count": null } ]
       }
     """
 
@@ -84,10 +109,9 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
     r:          Json = channelJson(10, 2, 622),
     i:          Json = channelJson(20, 1, 755),
     z:          Json = channelJson(20, 1, 889),
-    offsets:    Json = spiralJson(8),
-    skyCount:   Int  = 2,
-    skyOffsets: Json = spiralJson(120),
-    stepCount:  Int  = 3
+    pattern:    Json    = bracketJson(),
+    roundUp:    Boolean = false,
+    stepCount:  Int     = 3
   ): Either[String, Json] =
     json"""
       {
@@ -102,9 +126,8 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
                   "r": $r,
                   "i": $i,
                   "z": $z,
-                  "offsets": $offsets,
-                  "skyCount": $skyCount,
-                  "skyOffsets": $skyOffsets
+                  "pattern": $pattern,
+                  "roundUp": $roundUp
                 }
               }
             }
@@ -177,20 +200,15 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
     createScorpio.flatMap: o =>
       updateObservation(pi, o, edit(""), ModeQuery, expectedMode())
 
-  test("update the sky count"):
+  test("replace the pattern"):
     createScorpio.flatMap: o =>
-      updateObservation(pi, o, edit("skyCount: 5"), ModeQuery, expectedMode(skyCount = 5))
+      updateObservation(pi, o, edit(pattern(10, 5, 90)), ModeQuery, expectedMode(pattern = bracketJson(10, 5, 90)))
 
-  test("other edits leave the sky count unchanged"):
+  test("other edits leave the pattern and round up unchanged"):
     for
       o <- createScorpio
-      _ <- updateObservation(pi, o, edit("skyCount: 5"), ModeQuery, expectedMode(skyCount = 5))
-      _ <- updateObservation(
-             pi, o,
-             edit(s"offsets: ${spiral(10)}"),
-             ModeQuery,
-             expectedMode(offsets = spiralJson(10), skyCount = 5)
-           )
+      _ <- updateObservation(pi, o, edit(s"${pattern(skyCount = 5)} roundUp: true"), ModeQuery, expectedMode(pattern = bracketJson(skyCount = 5), roundUp = true))
+      _ <- updateObservation(pi, o, edit("stepCount: 7"), ModeQuery, expectedMode(pattern = bracketJson(skyCount = 5), roundUp = true, stepCount = 7))
     yield ()
 
   test("update the step count"):
@@ -206,30 +224,14 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
         "Argument 'input.SET.observingMode.scorpioImaging.stepCount' is invalid: cannot be null".asLeft
       )
 
-  test("cannot unset the sky count"):
+  test("cannot unset the pattern"):
     createScorpio.flatMap: o =>
       updateObservation(
         pi, o,
-        edit("skyCount: null"),
+        edit("pattern: null"),
         ModeQuery,
-        "Argument 'input.SET.observingMode.scorpioImaging.skyCount' is invalid: cannot be null".asLeft
+        "Argument 'input.SET.observingMode.scorpioImaging.pattern' is invalid: cannot be null".asLeft
       )
-
-  test("replace and clear the object offsets"):
-    for
-      o <- createScorpio
-      _ <- updateObservation(pi, o, edit(s"offsets: ${spiral(10)}"), ModeQuery, expectedMode(offsets = spiralJson(10)))
-      _ <- updateObservation(pi, o, edit("offsets: null"), ModeQuery, expectedMode(offsets = NoGeneratorJson))
-      _ <- updateObservation(pi, o, edit(s"offsets: ${spiral(12)}"), ModeQuery, expectedMode(offsets = spiralJson(12)))
-    yield ()
-
-  test("replace and clear the sky offsets"):
-    for
-      o <- createScorpio
-      _ <- updateObservation(pi, o, edit(s"skyOffsets: ${spiral(90)}"), ModeQuery, expectedMode(skyOffsets = spiralJson(90)))
-      _ <- updateObservation(pi, o, edit("skyOffsets: null"), ModeQuery, expectedMode(skyOffsets = NoGeneratorJson))
-      _ <- updateObservation(pi, o, edit(s"skyOffsets: ${spiral(60)}"), ModeQuery, expectedMode(skyOffsets = spiralJson(60)))
-    yield ()
 
   test("switch an observation from another mode to SCORPIO imaging"):
     for
@@ -266,6 +268,6 @@ class updateObservations_ScorpioImaging extends query.ExecutionTestSupportForGmo
              pi, o,
              edit(""),
              ModeQuery,
-             expectedMode(req, req, req, req, NoGeneratorJson, 0, NoGeneratorJson, stepCount = 1)
+             expectedMode(req, req, req, req, DefaultPatternJson, stepCount = 1)
            )
     yield ()
