@@ -281,7 +281,7 @@ object GnirsImagingService:
     val acquisition: Decoder[AcquisitionConfig] =
       (gnirs_acquisition_type.opt *: // c_acq_type (None => AUTO mode)
        int4_pos                   *: // c_acq_coadds
-       gnirs_filter.opt           *: // c_acq_filter (explicit override; None => first science filter)
+       gnirs_filter.opt           *: // c_acq_filter (explicit override; None => automatic)
        angle_µas.opt              *: // c_acq_sky_offset_p
        angle_µas.opt              *: // c_acq_sky_offset_q
        exposure_time_mode         *: // acquisition ETM (effective)

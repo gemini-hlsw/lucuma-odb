@@ -4,12 +4,16 @@
 package lucuma.odb.sequence.gnirs.imaging
 
 import cats.Eq
+import cats.Order
 import cats.data.NonEmptyList
 import cats.derived.*
+import cats.syntax.eq.*
 import lucuma.core.enums.GnirsCamera
+import lucuma.core.enums.GnirsFilter
 import lucuma.core.enums.GnirsWellDepth
 import lucuma.core.model.sequence.gnirs.GnirsStaticConfig
 import lucuma.odb.sequence.gnirs.AcquisitionConfig
+import lucuma.odb.sequence.imaging.ImagingSequence
 import lucuma.odb.sequence.imaging.Variant
 import lucuma.odb.sequence.syntax.all.*
 
@@ -32,6 +36,17 @@ case class Config(
 
   def wellDepth: GnirsWellDepth =
     explicitWellDepth.getOrElse(defaultWellDepth)
+
+  /**
+   * The acquisition filter when none is chosen explicitly (and the target is not Very
+   * Bright, which images in H2): the first science filter under the variant's ordering.
+   * PAH is never automatic.  Its bright sky limits the exposures so much that a faint
+   * target would need thousands of them, so K stands in for it (sc-11430).
+   */
+  def automaticAcquisitionFilter: GnirsFilter =
+    given Order[GnirsFilter] = ImagingSequence.wavelengthOrder(variant)(_.centralWavelength)
+    val first: GnirsFilter = filters.map(_.filter).sorted.head
+    if first === GnirsFilter.PAH then GnirsFilter.K else first
 
   def staticConfig: GnirsStaticConfig =
     GnirsStaticConfig(wellDepth)

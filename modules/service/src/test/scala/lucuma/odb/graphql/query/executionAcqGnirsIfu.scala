@@ -207,6 +207,48 @@ class executionAcqGnirsIfu extends ExecutionTestSupportForGnirs:
         """.asRight
       )
 
+  // An acquisition in PAH stays on the red camera throughout, where the offset IFU image
+  // is in K; otherwise thermal-IR science is acquired with the blue camera, where it is in H.
+  List(
+    ("PAH",    "SHORT_RED",  "ORDER3"),
+    ("ORDER4", "SHORT_BLUE", "ORDER4")
+  ).foreach: (acqFilter, acqCamera, ifuImageFilter) =>
+    test(s"LR-IFU acquisition in $acqFilter for SHORT_RED thermal-IR science uses $acqCamera"):
+      val setup: IO[Observation.Id] =
+        for
+          p <- createProgram
+          t <- createTargetWithProfileAs(pi, p)
+          o <- createGnirsIfuObservationAs(pi, p, t)
+          _ <- setCamera(o, "SHORT_RED")
+          _ <- setFilterAndCentralWavelength(o, "ORDER2", BigDecimal(3500))
+          _ <- setAcquisitionTimeAndCount(o, 5.0, 1, 1645)
+          _ <- setAcquisitionFilter(o, acqFilter)
+        yield o
+
+      def step(filter: String): Json =
+        json"""{ "instrumentConfig": { "filter": $filter, "camera": $acqCamera } }"""
+
+      setup.flatMap: oid =>
+        expect(
+          user     = pi,
+          query    = s"""
+            query {
+              executionConfig(observationId: "$oid") {
+                gnirs { acquisition { nextAtom { steps { instrumentConfig { filter camera } } } } }
+              }
+            }
+          """,
+          expected = json"""
+            {
+              "executionConfig": { "gnirs": { "acquisition": { "nextAtom": { "steps": [
+                ${step(acqFilter)},
+                ${step(ifuImageFilter)},
+                ${step(acqFilter)}
+              ] } } } }
+            }
+          """.asRight
+        )
+
   // 300_000 µs = 0.3 s → integration < 0.5s ⇒ acquisition mode VeryBright.  The field
   // image (0.3s) is VERY_BRIGHT but the through-IFU steps (0.6s) reach the BRIGHT read
   // mode, and the offset IFU image stays in H (Order4) despite the selected H2 filter.

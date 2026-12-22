@@ -6,7 +6,6 @@ package gnirs
 package imaging
 
 import cats.Monad
-import cats.Order
 import cats.data.NonEmptyList
 import cats.data.State
 import cats.syntax.applicative.*
@@ -41,7 +40,6 @@ import lucuma.core.util.TimeSpan
 import lucuma.itc.IntegrationTime
 import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.data.ProtoStep
-import lucuma.odb.sequence.imaging.ImagingSequence
 import lucuma.odb.sequence.util.AtomBuilder
 import lucuma.refined.*
 
@@ -58,14 +56,14 @@ import java.util.UUID
  *     single-coadd exposure from `firstStepFilterAndExposure` (the same per-camera table
  *     the spectroscopy slit image uses), then an on-target (0,0) image in the selected
  *     filter with the ITC exposure.  Very Bright differs only in defaulting the selected
- *     filter to the narrow-band H2, which the table images in H.
+ *     filter to the narrow-band H2, which the table images in H (K on the red cameras).
  *   - Faint: sky-offset field image (for keyhole measurement and sky subtraction) and
  *     an on-target (0,0) image, both in the selected filter, both with the ITC
  *     exposure.
  *
  * The brightness classification, the selected filter, the coadds and the Faint sky offset
  * may all be customized (see [[AcquisitionConfig]]); when they are not, they default to
- * the ITC classification, the first science filter, the ITC exposure count and
+ * the ITC classification, `Config.automaticAcquisitionFilter`, the ITC exposure count and
  * `GnirsAcquisitionMode.Faint.DefaultImagingSkyOffset` respectively.
  *
  * As with spectroscopy, an "Initial Acquisition" atom (field image + on-target image) is
@@ -174,12 +172,6 @@ object Acquisition:
     val builder: AtomBuilder[GnirsDynamicConfig] =
       AtomBuilder.instantiate(estimator, static, namespace, SequenceType.Acquisition)
 
-    // The first filter in the sequence: the wavelength-first filter under the variant's
-    // ordering — the same ordering GeneratorParamsService used for the ITC classification.
-    // It is the automatic acquisition filter when none was explicitly chosen.
-    given Order[GnirsFilter] = ImagingSequence.wavelengthOrder(config.variant)(_.centralWavelength)
-    val firstFilter: GnirsFilter = config.filters.map(_.filter).sorted.head
-
     val generator: Either[OdbError, SequenceGenerator[GnirsDynamicConfig]] =
       time
         .filterOrElse(
@@ -187,16 +179,12 @@ object Acquisition:
           sequenceError("GNIRS Imaging requires a positive acquisition exposure time.")
         )
         .flatMap(t => itcReadMode(t).bimap(sequenceError, (t, _)))
-        .flatMap: (t, acqReadMode) =>
+        .map: (t, acqReadMode) =>
           val mode           = config.acquisition.resolvedMode(t, GnirsAcquisitionMode.Faint.DefaultImagingSkyOffset, pinnedAcqType)
-          val selFilter      = config.acquisition.selectedFilter(mode, firstFilter)
+          val selFilter      = config.acquisition.selectedFilter(mode, config.automaticAcquisitionFilter)
           val coadds: PosInt = config.acquisition.resolvedCoadds(t)
-          // PAH on the short camera is rejected whatever the brightness type, as in
-          // spectroscopy, even though only Very Bright / Bright image through the table.
-          firstStepFilterAndExposure(config.camera, selFilter)
-            .leftMap(sequenceError)
-            .map: (keyholeFilter, keyholeExposure) =>
-              val steps: Steps = StepComputer.compute(config.camera, mode, selFilter, keyholeFilter, keyholeExposure, coadds, t, acqReadMode)
-              Generator(builder, steps.initialAtom, steps.repeatingAtom)
+          val (keyholeFilter, keyholeExposure) = firstStepFilterAndExposure(config.camera, selFilter)
+          val steps: Steps = StepComputer.compute(config.camera, mode, selFilter, keyholeFilter, keyholeExposure, coadds, t, acqReadMode)
+          Generator(builder, steps.initialAtom, steps.repeatingAtom)
 
     generator.pure[F]

@@ -5,9 +5,9 @@ FLAMINGOS2	366	J,H,K-short,K-blue,K-red	no		s
 GSAOI	85	Z,J,H,K,K(prime),K(short),K	yes		s
 GPI	2.8	Y,J,H,K1,K2	yes		s
 GNIRS SC	16	Y, J, K	yes		n
-GNIRS SC	20	X, H	yes		n
+GNIRS SC	20	X, H, H2, PAH	yes		n
 GNIRS LC	16	Y, J, K	yes		n
-GNIRS LC	20	X, H	yes		n
+GNIRS LC	20	X, H, H2, PAH	yes		n
 ALOPEKE	3	u,g,r,i,z,EO466,EO562,EO716,EO832,Halpha	no	speckle	n
 ZORRO	3	u,g,r,i,z,EO466,EO562,EO716,EO832,Halpha	no	speckle	s
 ALOPEKE	35	u,g,r,i,z,EO466,EO562,EO716,EO832,Halpha	no	wide field	n

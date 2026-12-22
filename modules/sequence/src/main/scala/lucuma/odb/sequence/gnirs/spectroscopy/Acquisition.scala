@@ -60,10 +60,9 @@ object Acquisition:
 
   /**
    * The offset IFU image (Very Bright / Bright) is a fixed short single-coadd
-   * exposure, always in H (Order4).
+   * exposure, whatever the acquisition filter, in the `fpuImageFilter`.
    */
   val IfuImageExposureTime: TimeSpan = 6.secTimeSpan
-  val IfuImageFilter: GnirsFilter    = GnirsFilter.Order4
 
   private val SingleCoadd: PosInt = 1.refined
 
@@ -200,7 +199,7 @@ object Acquisition:
      * The unexpanded smart flat leading an HR-IFU acquisition, taken at the science
      * configuration to check the alignment of the spectrograph. Exposure, lamp and
      * coadds come from the SmartGcal lookup.  Being a science configuration, it keeps the
-     * science camera rather than the blue acquisition camera.
+     * science camera rather than the acquisition camera.
      */
     def ifuAlignmentFlat(config: Config): ProtoStep[GnirsDynamicConfig] =
       eval:
@@ -259,14 +258,14 @@ object Acquisition:
                            scienceStep(TelescopeConfig(sky, Enabled, OffsetPurpose.Sky), ObserveClass.Acquisition)
           field       <- scienceStep(0.arcsec, 0.arcsec, ObserveClass.Acquisition)
           // Very Bright / Bright image the sky through the IFU with a fixed short
-          // single-coadd exposure in H; Faint takes a full through-IFU sky instead.
+          // single-coadd exposure in H or K; Faint takes a full through-IFU sky instead.
           ifuImageOpt <- Option.when(skyOffsetOpt.isEmpty)(()).traverse: _ =>
                            for
                              _ <- State.modify[GnirsDynamicConfig]:
                                     _.copy(
                                       exposure = IfuImageExposureTime,
                                       coadds   = SingleCoadd,
-                                      filter   = IfuImageFilter,
+                                      filter   = fpuImageFilter(config.acquisitionCamera),
                                       readMode = GnirsReadMode.forExposureTime(IfuImageExposureTime),
                                       decker   = ifuDecker,
                                       fpu      = config.fpu
@@ -344,14 +343,12 @@ object Acquisition:
 
     config.fpu match
       case GnirsFpu.Spectroscopy.Slit(_)  =>
-        (for
-          (t, readMode, mode, selFilter) <- checked
-          fpuStep                        <- firstStepFilterAndExposure(config.acquisitionCamera, selFilter).leftMap(sequenceError)
-        yield
-          val (fpuStepFilter: GnirsFilter, fpuStepExposureTime: TimeSpan) = fpuStep
-          val steps: Steps = StepComputer.compute(config, mode, fpuStepFilter, fpuStepExposureTime, selFilter, t, readMode)
-          Generator(builder, steps.initialAtom, steps.repeatingAtom): SequenceGenerator[GnirsDynamicConfig]
-        ).pure[F]
+        val generator: Either[OdbError, SequenceGenerator[GnirsDynamicConfig]] =
+          checked.map: (t, readMode, mode, selFilter) =>
+            val (fpuStepFilter, fpuStepExposureTime) = firstStepFilterAndExposure(config.acquisitionCamera, selFilter)
+            val steps: Steps = StepComputer.compute(config, mode, fpuStepFilter, fpuStepExposureTime, selFilter, t, readMode)
+            Generator(builder, steps.initialAtom, steps.repeatingAtom)
+        generator.pure[F]
 
       case GnirsFpu.Spectroscopy.Ifu(ifu) =>
         // HR-IFU acquisitions lead with a smart flat that checks the alignment of the

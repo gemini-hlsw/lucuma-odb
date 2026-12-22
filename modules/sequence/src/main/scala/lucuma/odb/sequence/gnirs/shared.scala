@@ -3,7 +3,6 @@
 
 package lucuma.odb.sequence.gnirs
 
-import cats.syntax.either.*
 import cats.syntax.eq.*
 import cats.syntax.option.*
 import lucuma.core.enums.GnirsAcquisitionType
@@ -37,8 +36,8 @@ def itcReadMode(time: IntegrationTime): Either[String, GnirsReadMode] =
 
 // The fixed, single-coadd exposure time for the initial "keyhole"/field image of an
 // acquisition, as a function of the camera: 15s for the long cameras (0.05"/pix) and
-// 3s for the short cameras (0.15"/pix). This is the H-band value the spectroscopy
-// acquisition falls back to, reused as-is for imaging acquisitions.
+// 3s for the short cameras (0.15"/pix). This is the value, the same in H and K, that the
+// spectroscopy acquisition falls back to, reused as-is for imaging acquisitions.
 def keyholeExposureTime(camera: GnirsCamera): TimeSpan =
   if camera.pixelScale === GnirsPixelScale.PixelScale_0_05 then 15.secTimeSpan else 3.secTimeSpan
 
@@ -98,39 +97,51 @@ def withOccurrence(label: String, occurrence: Option[Int]): String =
   occurrence.fold(label)(n => s"$label #$n")
 
 /**
+ * The filter that images the FPU or keyhole when the selected filter is not itself used
+ * for it: H (Order4), or K (Order3) on the red cameras, which transmit little in H
+ * (sc-11430).  These order filters cover the full keyhole, unlike the photometric K.
+ */
+def fpuImageFilter(camera: GnirsCamera): GnirsFilter =
+  if camera === camera.red then GnirsFilter.Order3 else GnirsFilter.Order4
+
+/**
  * The filter and (fixed, single-coadd) exposure time for the first acquisition image —
  * the slit image in spectroscopy, the keyhole image in imaging — as a function of the
  * camera (short = 0.15"/pix, long = 0.05"/pix) and the selected acquisition filter.
  *
- * PAH can never be used on the short camera (the sky is too bright) — that yields an
- * error. Otherwise the values come from a per-camera table, whatever the acquisition
- * mode: VeryBright only changes the *default* selected filter (H2, which maps to H
- * here), an explicit filter is honoured like any other:
+ * The values come from a per-camera table, whatever the acquisition mode: VeryBright
+ * only changes the *default* selected filter (H2, which maps to H here), an explicit
+ * filter is honored like any other:
  *
- *   Short:  X=10s, J=15s, H=3s, K=3s, H2→H(3s), PAH→error (sky too bright)
+ *   Short:  X=10s, J=15s, H=3s, K=3s, H2→H(3s), PAH=0.2s
  *   Long:   X→H, J→H, H=15s, K=15s, H2→H(15s), PAH=0.5s
  *
+ * On the red cameras "→H" is instead "→K" at the same exposure (see `fpuImageFilter`); H
+ * itself, when selected, stays H.
+ *
  * See https://app.shortcut.com/lucuma/story/8880/gnirs-acquisition-initial-slit-image
+ *
+ * PAH on the short camera was once rejected as too bright a sky.  On-sky data show the
+ * minimum exposure (0.2s, which takes the Very Bright read mode) is fine (sc-11430).
  *
  * The table is keyed on the *band*, not on a single filter, because GNIRS has two J and
  * two K filters: the spectroscopy order filters (Order5, Order3) that automatic
  * spectroscopic selection produces, and the photometric ones (J, K) that an imaging
  * science sequence uses. A matched row keeps the selected filter and only fixes the
- * exposure; every other filter (H2, L/M orders, Y, …) falls back to H.
+ * exposure; every other filter (H2, L/M orders, Y, …) falls back to `fpuImageFilter`.
  */
 def firstStepFilterAndExposure(
   camera:         GnirsCamera,
   selectedFilter: GnirsFilter
-): Either[String, (GnirsFilter, TimeSpan)] =
-  // "Use H": image in H (Order4) at the camera's H exposure (short 3s, long 15s).
-  val useH: (GnirsFilter, TimeSpan) =
-    (GnirsFilter.Order4, keyholeExposureTime(camera))
+): (GnirsFilter, TimeSpan) =
+  // The H and K exposures are the same (short 3s, long 15s).
+  val exposure: TimeSpan = keyholeExposureTime(camera)
   (selectedFilter, camera.pixelScale) match
-    case (GnirsFilter.PAH, GnirsPixelScale.PixelScale_0_15)                    =>
-      s"PAH acquisition filter cannot be used with short camera".asLeft
-    case (GnirsFilter.Order6,                 GnirsPixelScale.PixelScale_0_15) => (selectedFilter, 10.secTimeSpan).asRight // X, short
-    case (GnirsFilter.Order5 | GnirsFilter.J, GnirsPixelScale.PixelScale_0_15) => (selectedFilter, 15.secTimeSpan).asRight // J, short
-    case (GnirsFilter.Order3 | GnirsFilter.K, GnirsPixelScale.PixelScale_0_15) => (selectedFilter,  3.secTimeSpan).asRight // K, short
-    case (GnirsFilter.Order3 | GnirsFilter.K, GnirsPixelScale.PixelScale_0_05) => (selectedFilter, 15.secTimeSpan).asRight // K, long
-    case (GnirsFilter.PAH,                    GnirsPixelScale.PixelScale_0_05) => (selectedFilter, 500.msTimeSpan).asRight // PAH, long
-    case _                                                                     => useH.asRight // H, H2, long-camera X/J, L/M orders, Y, …
+    case (GnirsFilter.Order6,                 GnirsPixelScale.PixelScale_0_15) => (selectedFilter, 10.secTimeSpan)              // X, short
+    case (GnirsFilter.Order5 | GnirsFilter.J, GnirsPixelScale.PixelScale_0_15) => (selectedFilter, 15.secTimeSpan)              // J, short
+    case (GnirsFilter.Order3 | GnirsFilter.K, GnirsPixelScale.PixelScale_0_15) => (selectedFilter,  3.secTimeSpan)              // K, short
+    case (GnirsFilter.PAH,                    GnirsPixelScale.PixelScale_0_15) => (selectedFilter, MinAcquisitionExposureTime)  // PAH, short (0.2s)
+    case (GnirsFilter.Order3 | GnirsFilter.K, GnirsPixelScale.PixelScale_0_05) => (selectedFilter, 15.secTimeSpan)              // K, long
+    case (GnirsFilter.PAH,                    GnirsPixelScale.PixelScale_0_05) => (selectedFilter, 500.msTimeSpan)              // PAH, long
+    case (GnirsFilter.Order4,                 _)                               => (selectedFilter, exposure)                    // H
+    case _                                                                     => (fpuImageFilter(camera), exposure)            // H2, long-camera X/J, L/M orders, Y, …

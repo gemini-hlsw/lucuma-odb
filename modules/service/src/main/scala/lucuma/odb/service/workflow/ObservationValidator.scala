@@ -76,6 +76,7 @@ object ObservationValidator:
       BandValidator                            |+|
       ExplicitReadModeValidator                |+|
       GhostVMagnitudeValidator                 |+|
+      GnirsImagingValidator.configuration      |+|
       GnirsSpectroscopyValidator.configuration |+|
       GmosNodAndShuffleValidator               |+|
       GuideProbeValidator                      |+|

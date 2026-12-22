@@ -54,6 +54,7 @@ class executionAcqGnirsImaging extends ExecutionTestSupportForGnirs:
           case GnirsFilter.Y      => IntegrationTime(300.msTimeSpan, 1.refined, readMode = ItcResultReadMode.Gnirs(GnirsReadMode.Bright).some).some
           case GnirsFilter.H2     => IntegrationTime(2.secTimeSpan,  3.refined, readMode = ItcResultReadMode.Gnirs(GnirsReadMode.Faint).some).some
           case GnirsFilter.Order4 => IntegrationTime(5.secTimeSpan,  1.refined, readMode = ItcResultReadMode.Gnirs(GnirsReadMode.Faint).some).some
+          case GnirsFilter.PAH    => IntegrationTime(2.secTimeSpan,  3.refined, readMode = ItcResultReadMode.Gnirs(GnirsReadMode.Faint).some).some
           case _                  => none
       // Time-and-count echoes the user's request, as the real ITC does (OdbSuite adds
       // the requested read mode).
@@ -271,6 +272,43 @@ class executionAcqGnirsImaging extends ExecutionTestSupportForGnirs:
     imagingObs("LONG_BLUE", "Y").flatMap: oid =>
       setImagingAcquisition(oid, "{ explicitAcquisitionType: VERY_BRIGHT, explicitFilter: K }") *>
         expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
+
+  test("PAH science acquires in K"):
+    // PAH is never an automatic acquisition filter, so K stands in for it.  K classifies as
+    // Faint (30s).  Field image: (0,10), K, 30s (ITC). On-target: (0,0), K, 30s.
+    val field                     = acqStep(30.secTimeSpan, 1, GnirsFilter.K, "SHORT_RED", 0, 10, StepGuideState.Disabled, GnirsReadMode.VeryFaint)
+    val (onTargetBreak, onTarget) = onTargetSteps(30.secTimeSpan, 1, GnirsFilter.K, "SHORT_RED", GnirsReadMode.VeryFaint)
+    imagingObs("SHORT_RED", "PAH").flatMap: oid =>
+      expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
+
+  test("Very Bright on the red camera: field image in K (Order3), on-target in H2"):
+    // As on the blue camera, except that the table images H2 in K (3s) rather than H.
+    val field                     = acqStep(3.secTimeSpan, 1, GnirsFilter.Order3, "SHORT_RED", 10, 0, StepGuideState.Disabled)
+    val (onTargetBreak, onTarget) = onTargetSteps(2.secTimeSpan, 3, GnirsFilter.H2, "SHORT_RED", GnirsReadMode.Faint)
+    imagingObs("SHORT_RED", "Y").flatMap: oid =>
+      expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
+
+  test("an explicit H acquisition filter is honored on the red camera"):
+    // H classifies as Bright (5s). Field image: (10,0), H, 3s. On-target: (0,0), H, 5s (ITC).
+    val field                     = acqStep(3.secTimeSpan, 1, GnirsFilter.Order4, "SHORT_RED", 10, 0, StepGuideState.Disabled)
+    val (onTargetBreak, onTarget) = onTargetSteps(5.secTimeSpan, 1, GnirsFilter.Order4, "SHORT_RED", GnirsReadMode.Faint)
+    imagingObs("SHORT_RED", "PAH").flatMap: oid =>
+      setImagingAcquisition(oid, "{ explicitFilter: ORDER4 }") *>
+        expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
+
+  // An explicit PAH filter classifies as Bright (6s). Field image: (10,0), PAH, at the
+  // table's exposure for the camera (the 0.2s minimum on the short one), 1 coadd.
+  // On-target: (0,0), PAH, 2s (ITC), 3 coadds.
+  List(
+    ("LONG_RED",  500.msTimeSpan),
+    ("SHORT_RED", 200.msTimeSpan)
+  ).foreach: (camera, keyhole) =>
+    test(s"explicit PAH acquisition filter on $camera"):
+      val field                     = acqStep(keyhole, 1, GnirsFilter.PAH, camera, 10, 0, StepGuideState.Disabled, GnirsReadMode.VeryBright)
+      val (onTargetBreak, onTarget) = onTargetSteps(2.secTimeSpan, 3, GnirsFilter.PAH, camera, GnirsReadMode.Faint)
+      imagingObs(camera, "PAH").flatMap: oid =>
+        setImagingAcquisition(oid, "{ explicitFilter: PAH }") *>
+          expect(pi, gnirsAcqImagingQuery(oid), expectedAcquisition(field, onTargetBreak, onTarget).asRight)
 
   test("Acquisition coadds come from the acquisition config in time-and-count mode"):
     // In time-and-count mode the ITC echoes the requested exposure and the explicit
