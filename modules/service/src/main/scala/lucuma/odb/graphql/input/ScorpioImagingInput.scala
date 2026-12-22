@@ -6,14 +6,12 @@ package input
 
 import cats.data.NonEmptyList
 import cats.syntax.parallel.*
-import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.ScorpioChannelSelection
 import lucuma.core.enums.ScorpioFilter
 import lucuma.core.model.ExposureTimeMode
-import lucuma.odb.data.Nullable
 import lucuma.odb.graphql.binding.*
 
 object ScorpioImagingInput:
@@ -24,18 +22,14 @@ object ScorpioImagingInput:
   private def checkChannelSelection(channelSelection: Option[ScorpioChannelSelection]): Result[Unit] =
     ScorpioChannelInput.checkChannelSelection(ModeName, channelSelection)
 
-  private def createOffsets(offsets: Nullable[TelescopeConfigGeneratorInput]): TelescopeConfigGeneratorInput =
-    offsets.toOption.getOrElse(TelescopeConfigGeneratorInput.NoGeneratorInput)
-
   case class Create(
     stepCount:  PosInt,
     g:          Option[ExposureTimeMode],
     r:          Option[ExposureTimeMode],
     i:          Option[ExposureTimeMode],
     z:          Option[ExposureTimeMode],
-    offsets:    TelescopeConfigGeneratorInput = TelescopeConfigGeneratorInput.NoGeneratorInput,
-    skyCount:   NonNegInt                     = NonNegInt.MinValue,
-    skyOffsets: TelescopeConfigGeneratorInput = TelescopeConfigGeneratorInput.NoGeneratorInput
+    pattern:    ImagingPatternInput = ImagingPatternInput.Default,
+    roundUp:    Boolean             = false
   ):
     def observingModeType: ObservingModeType =
       ObservingModeType.ScorpioImaging
@@ -54,18 +48,16 @@ object ScorpioImagingInput:
           ExposureTimeModeInput.Binding.NonNullable("r", rR),
           ExposureTimeModeInput.Binding.NonNullable("i", rI),
           ExposureTimeModeInput.Binding.NonNullable("z", rZ),
-          TelescopeConfigGeneratorInput.Binding.Nullable("offsets", rOffsets),
-          NonNegIntBinding.NonNullable("skyCount", rSkyCount),
-          TelescopeConfigGeneratorInput.Binding.Nullable("skyOffsets", rSkyOffsets)
+          ImagingPatternInput.Binding.NonNullable("pattern", rPattern),
+          BooleanBinding.NonNullable("roundUp", rRoundUp)
         ) =>
           val rChannelSelectionʹ = rChannelSelection.flatMap(checkChannelSelection)
-          (rChannelSelectionʹ, rStepCount, rG, rR, rI, rZ, rOffsets, rSkyCount, rSkyOffsets).parMapN: (_, c, g, r, i, z, o, n, s) =>
+          (rChannelSelectionʹ, rStepCount, rG, rR, rI, rZ, rPattern, rRoundUp).parMapN: (_, c, g, r, i, z, p, u) =>
             Create(
               c.getOrElse(PosInt.MinValue),
               g, r, i, z,
-              createOffsets(o),
-              n.getOrElse(NonNegInt.MinValue),
-              createOffsets(s)
+              p.getOrElse(ImagingPatternInput.Default),
+              u.getOrElse(false)
             )
 
   case class Edit(
@@ -74,9 +66,8 @@ object ScorpioImagingInput:
     r:          Option[ExposureTimeMode],
     i:          Option[ExposureTimeMode],
     z:          Option[ExposureTimeMode],
-    offsets:    Nullable[TelescopeConfigGeneratorInput],
-    skyCount:   Option[NonNegInt],
-    skyOffsets: Nullable[TelescopeConfigGeneratorInput]
+    pattern:    Option[ImagingPatternInput],
+    roundUp:    Option[Boolean]
   ):
     def observingModeType: ObservingModeType =
       ObservingModeType.ScorpioImaging
@@ -89,9 +80,8 @@ object ScorpioImagingInput:
         Create(
           stepCount.getOrElse(PosInt.MinValue),
           g, r, i, z,
-          createOffsets(offsets),
-          skyCount.getOrElse(NonNegInt.MinValue),
-          createOffsets(skyOffsets)
+          pattern.getOrElse(ImagingPatternInput.Default),
+          roundUp.getOrElse(false)
         )
       )
 
@@ -106,10 +96,9 @@ object ScorpioImagingInput:
           ExposureTimeModeInput.Binding.NonNullable("r", rR),
           ExposureTimeModeInput.Binding.NonNullable("i", rI),
           ExposureTimeModeInput.Binding.NonNullable("z", rZ),
-          TelescopeConfigGeneratorInput.Binding.Nullable("offsets", rOffsets),
-          NonNegIntBinding.NonNullable("skyCount", rSkyCount),
-          TelescopeConfigGeneratorInput.Binding.Nullable("skyOffsets", rSkyOffsets)
+          ImagingPatternInput.Binding.NonNullable("pattern", rPattern),
+          BooleanBinding.NonNullable("roundUp", rRoundUp)
         ) =>
           val rChannelSelectionʹ = rChannelSelection.flatMap(checkChannelSelection)
-          (rChannelSelectionʹ, rStepCount, rG, rR, rI, rZ, rOffsets, rSkyCount, rSkyOffsets).parMapN: (_, c, g, r, i, z, o, n, s) =>
-            Edit(c, g, r, i, z, o, n, s)
+          (rChannelSelectionʹ, rStepCount, rG, rR, rI, rZ, rPattern, rRoundUp).parMapN: (_, c, g, r, i, z, p, u) =>
+            Edit(c, g, r, i, z, p, u)

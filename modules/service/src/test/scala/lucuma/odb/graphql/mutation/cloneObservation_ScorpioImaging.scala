@@ -20,6 +20,20 @@ class cloneObservation_ScorpioImaging extends OdbSuite with UpdateObservationsOp
   private def timeAndCount(seconds: Int, count: Int, nm: Int): String =
     s"{ timeAndCount: { time: { seconds: $seconds }, count: $count, at: { nanometers: $nm } } }"
 
+  // Sky positions before and after every object step.
+  private def pattern(spiralSize: Int, skyCount: Int): String =
+    val sky = "{ enumerated: { values: [ { offset: { p: { microarcseconds: 0 }, q: { microarcseconds: 300000000 } }, guiding: DISABLED } ] } }"
+    s"""
+      pattern: {
+        generators: [ { spiral: { size: { arcseconds: $spiralSize } } }, $sky, $sky ]
+        segments: [
+          { generator: 1, purpose: SKY, count: $skyCount },
+          { generator: 0, purpose: OBJECT },
+          { generator: 2, purpose: SKY, count: $skyCount }
+        ]
+      }
+    """
+
   private val ScorpioInput: String =
     s"""
       scorpioImaging: {
@@ -28,13 +42,7 @@ class cloneObservation_ScorpioImaging extends OdbSuite with UpdateObservationsOp
         r: ${timeAndCount(10, 2, 622)}
         i: ${timeAndCount(20, 1, 755)}
         z: ${timeAndCount(20, 1, 889)}
-        offsets: { spiral: { size: { arcseconds: 8 } } }
-        skyCount: 2
-        skyOffsets: {
-          enumerated: {
-            values: [ { offset: { p: { microarcseconds: 0 }, q: { microarcseconds: 300000000 } }, guiding: DISABLED } ]
-          }
-        }
+        ${pattern(8, 2)}
       }
     """
 
@@ -62,14 +70,27 @@ class cloneObservation_ScorpioImaging extends OdbSuite with UpdateObservationsOp
           r $ChannelQuery
           i $ChannelQuery
           z $ChannelQuery
-          offsets { generatorType spiral { size { arcseconds } } }
-          skyCount
-          skyOffsets { generatorType enumerated { values { offset { q { microarcseconds } } } } }
+          pattern {
+            generators {
+              generatorType
+              spiral { size { arcseconds } }
+              enumerated { values { offset { q { microarcseconds } } } }
+            }
+            segments { generator purpose count }
+          }
         }
       }
     """
 
   private def modeJson(g: Json, r: Json, spiralSize: Int, skyCount: Int): Json =
+    val sky =
+      json"""
+        {
+          "generatorType": "ENUMERATED",
+          "spiral": null,
+          "enumerated": { "values": [ { "offset": { "q": { "microarcseconds": 300000000 } } } ] }
+        }
+      """
     json"""
       {
         "observingMode": {
@@ -80,16 +101,17 @@ class cloneObservation_ScorpioImaging extends OdbSuite with UpdateObservationsOp
             "r": $r,
             "i": ${channelJson(20, 1, 755)},
             "z": ${channelJson(20, 1, 889)},
-            "offsets": {
-              "generatorType": "SPIRAL",
-              "spiral": { "size": { "arcseconds": $spiralSize } }
-            },
-            "skyCount": $skyCount,
-            "skyOffsets": {
-              "generatorType": "ENUMERATED",
-              "enumerated": {
-                "values": [ { "offset": { "q": { "microarcseconds": 300000000 } } } ]
-              }
+            "pattern": {
+              "generators": [
+                { "generatorType": "SPIRAL", "spiral": { "size": { "arcseconds": $spiralSize } }, "enumerated": null },
+                $sky,
+                $sky
+              ],
+              "segments": [
+                { "generator": 1, "purpose": "SKY", "count": $skyCount },
+                { "generator": 0, "purpose": "OBJECT", "count": null },
+                { "generator": 2, "purpose": "SKY", "count": $skyCount }
+              ]
             }
           }
         }
@@ -114,7 +136,7 @@ class cloneObservation_ScorpioImaging extends OdbSuite with UpdateObservationsOp
       o1 <- cloneObservationAs(pi, o0)
     yield (o0, o1)
 
-  test("a clone has the same channels, offsets and sky count"):
+  test("a clone has the same channels and pattern"):
     createAndClone.flatMap: (_, clone) =>
       expectMode(clone, OriginalMode)
 
@@ -129,8 +151,7 @@ class cloneObservation_ScorpioImaging extends OdbSuite with UpdateObservationsOp
                observingMode: {
                  scorpioImaging: {
                    g: ${timeAndCount(30, 3, 469)}
-                   offsets: { spiral: { size: { arcseconds: 12 } } }
-                   skyCount: 4
+                   ${pattern(12, 4)}
                  }
                }
              """,

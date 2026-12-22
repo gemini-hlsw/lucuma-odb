@@ -5,6 +5,7 @@ package lucuma.odb.graphql
 package table
 
 import lucuma.odb.util.Codecs.*
+import skunk.codec.boolean.bool
 
 trait ScorpioImagingView[F[_]] extends BaseMapping[F]:
 
@@ -13,4 +14,4 @@ trait ScorpioImagingView[F[_]] extends BaseMapping[F]:
     val ObservationId: ColumnRef = col("c_observation_id", observation_id)
 
     val StepCount: ColumnRef     = col("c_step_count", int4_pos)
-    val SkyCount: ColumnRef      = col("c_sky_count", int4_nonneg)
+    val RoundUp: ColumnRef       = col("c_round_up", bool)

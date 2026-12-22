@@ -170,6 +170,9 @@ class imagingSegments extends OdbSuite:
       assertEquals(v.hcursor.downFields("pattern", "generators").require[List[Json]].map(_.hcursor.downField("generatorType").require[String]), List("RANDOM"))
       assertEquals(v.hcursor.downField("roundUp").require[Boolean], true)
 
+  // A drawn seed must be one that a browser reads exactly.
+  private val SeedLimit: Long = 1L << 48
+
   test("an edit uses the given seed, or draws a new one"):
     def seed(oid: Observation.Id): IO[Long] =
       variant(oid).map(_.hcursor.downFields("pattern", "generators").downArray.downFields("random", "seed").require[Long])
@@ -187,7 +190,9 @@ class imagingSegments extends OdbSuite:
       s1  <- seed(oid)
       _   <- update(oid, pattern(s0.some))
       _   <- assertIO(seed(oid), s0)
-    yield assertNotEquals(s1, s0)
+    yield
+      assertNotEquals(s1, s0)
+      assert(List(s0, s1).forall(s => s >= 0L && s < SeedLimit))
 
   test("the pattern survives edits that do not mention it"):
     for
@@ -237,6 +242,7 @@ class imagingSegments extends OdbSuite:
           assertEquals(a, b)
           assertNotEquals(a, d)
           assertNotEquals(a, 7L)
+          assert(List(a, d).forall(s => s >= 0L && s < SeedLimit))
         case other         => fail(s"unexpected seeds: $other")
 
   test("a listed position has the purpose of the segment that takes it"):

@@ -33,8 +33,38 @@ class ImagingSequenceSuite extends munit.FunSuite:
   private val filters: NonEmptyList[(Int, PosInt)] =
     NonEmptyList.of(1, 2, 3, 4).map(_ -> p(1000))
 
+  test("a stored pattern that is not valid is an error, not the default"):
+    val broken = Variant.Grouped(
+      lucuma.core.enums.WavelengthOrder.Increasing,
+      OffsetPattern(List(TelescopeConfigGenerator.NoGenerator), NonEmptyList.one(Segment(5, OffsetPurpose.Object, None, None))),
+      false,
+      p(1)
+    )
+    assert(ImagingSequence.exposures(broken, filters).isLeft)
+
   test("a pattern that takes too many positions is not expanded"):
     assertEquals(ImagingSequence.exposures(variant(999), filters), Left(ImagingSequence.TooManyStopsMessage))
+
+  // The migration that shortens the stored seeds depends on this.
+  test("only the low 48 bits of a seed are used"):
+    def positions(seed: Long) =
+      val size = Angle.fromMicroarcseconds(30_000_000L)
+      val gens = List(
+        TelescopeConfigGenerator.Random(lucuma.core.geom.OffsetGenerator.Random(size, Offset.Zero), seed, None),
+        TelescopeConfigGenerator.Spiral(lucuma.core.geom.OffsetGenerator.Spiral(size, Offset.Zero), seed)
+      )
+      val segs = NonEmptyList.of(Segment(0, OffsetPurpose.Object, None, Some(p(5))), Segment(1, OffsetPurpose.Object, None, Some(p(5))))
+      ImagingSequence.exposures(
+        Variant.Grouped(lucuma.core.enums.WavelengthOrder.Increasing, OffsetPattern(gens, segs), false, p(1)),
+        NonEmptyList.one(1 -> p(20))
+      )
+
+    val seeds = List(Long.MaxValue, Long.MinValue, -1L, 9007199254740993L, 0x7fff000000000001L)
+    seeds.foreach: s =>
+      val masked = s & ((1L << 48) - 1)
+      assertNotEquals(masked, s)
+      assert(positions(s).exists(_.nonEmpty))
+      assertEquals(positions(masked), positions(s))
 
   test("alternating object and sky for the most exposures fits"):
     assertEquals(ImagingSequence.exposures(variant(1), filters).map(_.map(_.size).sum), Right(8000))

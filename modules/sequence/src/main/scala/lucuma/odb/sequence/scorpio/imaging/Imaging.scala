@@ -7,14 +7,13 @@ package scorpio.imaging
 import cats.data.NonEmptyList
 import cats.effect.Sync
 import cats.syntax.all.*
-import eu.timepit.refined.types.numeric.NonNegInt
+import eu.timepit.refined.types.numeric.PosInt
 import fs2.Pure
 import fs2.Stream
 import lucuma.core.enums.CalibrationRole
-import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.ScorpioDisperser
 import lucuma.core.enums.SequenceType
-import lucuma.core.enums.StepGuideState
+import lucuma.core.enums.WavelengthOrder
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.StepConfig
 import lucuma.core.model.sequence.TelescopeConfig
@@ -25,18 +24,21 @@ import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.data.ProtoAtom
 import lucuma.odb.sequence.data.ProtoStep
 import lucuma.odb.sequence.data.StreamingExecutionConfig
-import lucuma.odb.sequence.data.TelescopeConfigGenerator
+import lucuma.odb.sequence.data.UnsplittableAtom
+import lucuma.odb.sequence.imaging.ImagingSequence
+import lucuma.odb.sequence.imaging.Variant
 import lucuma.odb.sequence.scorpio.VisOnlyStatic
 import lucuma.odb.sequence.scorpio.visDynamic
 import lucuma.odb.sequence.util.AtomBuilder
+import lucuma.odb.sequence.util.definitionError
 
 import java.util.UUID
 
 /**
  * SCORPIO imaging sequence generation.  Science only: `stepCount` object
- * steps, one per offset, with `skyCount` unguided sky steps before and after.
- * Without sky steps each step is its own atom.  With them the whole sequence
- * is one atom, as the object steps are of no use without their skies.
+ * steps at the positions of the offset pattern.  Without sky steps each step
+ * is its own atom.  With them each cycle of the pattern is one atom, as the
+ * object steps are of no use without their skies.
  */
 object Imaging:
 
@@ -49,36 +51,39 @@ object Imaging:
   ): Either[OdbError, ScorpioDynamicConfig] =
     visDynamic(observationId, config.g, config.r, config.i, config.z, ScorpioFpuMask.Imaging, ScorpioDisperser.Out)
 
+  /** The telescope positions of the science steps, grouped in atoms. */
+  def atoms(
+    observationId: Observation.Id,
+    config:        Config
+  ): Either[OdbError, List[NonEmptyList[TelescopeConfig]]] =
+    // All the channels are exposed at once, so there is one "filter".
+    ImagingSequence
+      .exposures(
+        Variant.Grouped(WavelengthOrder.Increasing, config.pattern, config.roundUp, PosInt.MinValue),
+        NonEmptyList.one(() -> config.stepCount)
+      )
+      .leftMap(definitionError(observationId, _))
+      // An atom with sky cannot be split.
+      .ensure(UnsplittableAtom.tooManySteps(observationId))(_.forall(_.size <= UnsplittableAtom.StepLimit.value))
+      .map(_.map(_.map(_._2)))
+
   def instantiate[F[_]: Sync](
     observationId: Observation.Id,
     estimator:     StepTimeEstimateCalculator[ScorpioStaticConfig, ScorpioDynamicConfig],
     namespace:     UUID,
     config:        Config,
-    calRole:       Option[CalibrationRole]
+    calRole:       Option[CalibrationRole],
+    atoms:         List[NonEmptyList[TelescopeConfig]]
   ): F[Either[OdbError, StreamingExecutionConfig[Pure, ScorpioStaticConfig, ScorpioDynamicConfig]]] =
-    dynamicFrom(observationId, config).traverse: dynamic =>
-      // An enumerated list cycles, so one position covers every step.
-      val objects = config.offsets match
-        case TelescopeConfigGenerator.NoGenerator =>
-          TelescopeConfigGenerator.Enumerated(NonEmptyList.one(TelescopeConfig.Default))
-        case g                                    =>
-          g
-
-      def step(tc: TelescopeConfig): ProtoStep[ScorpioDynamicConfig] =
-        ProtoStep(dynamic, StepConfig.Science, tc, calRole.sciClass)
-
-      for
-        o <- objects.generate(NonNegInt.unsafeFrom(config.stepCount.value), OffsetPurpose.Object)
-        s <- config.skyOffsets.generate(config.skyCount, OffsetPurpose.Sky, StepGuideState.Disabled)
-      yield
-        val obj   = o.map(step)
-        val sky   = s.map(step)
-        val atoms = NonEmptyList.fromList(sky ++ obj ++ sky).filter(_ => sky.nonEmpty).fold(obj.map(ProtoAtom.one(none, _))): all =>
-          List(ProtoAtom(none, all))
-
+    dynamicFrom(observationId, config)
+      .map: dynamic =>
         val science =
           AtomBuilder
             .instantiate(estimator, Static, namespace, SequenceType.Science)
-            .buildStream(Stream.emits(atoms))
+            .buildStream:
+              Stream.emits:
+                atoms.map: atom =>
+                  ProtoAtom(none, atom.map(tc => ProtoStep(dynamic, StepConfig.Science, tc, calRole.sciClass)))
 
         StreamingExecutionConfig(Static, Stream.empty, science)
+      .pure[F]
