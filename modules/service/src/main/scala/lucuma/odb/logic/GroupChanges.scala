@@ -101,8 +101,12 @@ object GroupChanges:
         (!becameUnschedulable || after.blockingViolations.forall(isSubgroup)) &&
         (!leftUnschedulable || before.blockingViolations.forall(isSubgroup))
 
+    // The subgroups whose change caused it: those that newly block it while it
+    // is unschedulable, else those that stopped blocking it.  So it is told
+    // with a subgroup that moved the same way, never with one that recovered
+    // while another sank it.
     private[GroupChanges] def subgroups: List[Group.Id] =
-      (newMisses ++ resolved).collect:
+      (if isUnschedulable(after) then newMisses else resolved).collect:
         case GroupConstraintViolation.Unwaivable.SubgroupUnschedulable(g) => g
 
   private def isUnschedulable(p: GroupProgress): Boolean =

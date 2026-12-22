@@ -172,6 +172,20 @@ class GroupChangesSuite extends FunSuite:
     assertEquals(cs.map(_.groupId), List(gid(1), gid(2)))
     assertEquals(cs.flatMap(_.ancestors), Nil)
 
+  test("a parent still blocked, by a new subgroup, isn't listed with one that recovered"):
+    val subA = Unwaivable.SubgroupUnschedulable(gid(2))
+    val subB = Unwaivable.SubgroupUnschedulable(gid(3))
+    val w    = waiver(1, maximum, group = 3)
+    val cs   =
+      changes(1L -> unschedulable(subB)(), 3L -> unschedulable(maximum)())(
+        1L -> unschedulable(subA)(),
+        2L -> unschedulable(maximum)(),
+        3L -> ongoing(waived = List(w))
+      )
+    assertEquals(cs.map(_.groupId), List(gid(1), gid(3)))
+    assertEquals(cs.flatMap(_.ancestors), Nil)
+    assertEquals(cs.head.newMisses, List(subA))
+
   test("a parent whose subgroup has nothing stored before is told about on its own"):
     val sub = Unwaivable.SubgroupUnschedulable(gid(2))
     val cs  = changes(1L -> ongoing())(1L -> unschedulable(sub)(), 2L -> unschedulable(maximum)())

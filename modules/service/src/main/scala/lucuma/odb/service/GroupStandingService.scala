@@ -57,6 +57,14 @@ trait GroupStandingService[F[_]]:
 
 object GroupStandingService:
 
+  // The changes found recalculating a tree of the program, kept to email once
+  // the recalculation commits.
+  private final case class Changes(
+    programId: Program.Id,
+    tree:      GroupTree,
+    changes:   List[GroupChanges.Change]
+  )
+
   def instantiate[F[_]: Concurrent: Logger](using Services[F]): GroupStandingService[F] =
     new GroupStandingService[F]:
 
@@ -83,12 +91,12 @@ object GroupStandingService:
       // refresher isn't a failure of the tree, though: the rollback brings its
       // claimed marks back, so it is simply recalculated by the next refresh.
       private def refreshTree(root: Group.Id)(using ServiceAccess, NoTransaction[F]): F[Option[Boolean]] =
-        (Ref.of[F, Option[Long]](None), Ref.of[F, List[GroupNotificationService.Notification]](Nil)).flatMapN: (claimed, pending) =>
+        (Ref.of[F, Option[Long]](None), Ref.of[F, Option[Changes]](None)).flatMapN: (claimed, pending) =>
           services
             .transactionally(recalculate(root, claimed, pending))
             .flatTap: _ =>
               pending.get
-                .flatMap(groupNotificationService.send)
+                .flatMap(_.traverse_(notify))
                 .handleErrorWith(Logger[F].warn(_)(s"Failed to email the changes of $root's tree"))
             .map(_.some)
             .handleErrorWith:
@@ -100,6 +108,13 @@ object GroupStandingService:
                 claimed.get.flatMap(retry(root, _)).flatMap:
                   case true  => false.some.pure[F]
                   case false => sessionAnswers.map(Option.when(_)(false))
+
+      // Prepares the emails telling about the changes, in a transaction of
+      // their own, and sends them.
+      private def notify(cs: Changes)(using NoTransaction[F]): F[Unit] =
+        services
+          .transactionally(groupNotificationService.prepare(cs.programId, cs.tree, cs.changes))
+          .flatMap(groupNotificationService.send)
 
       // A deadlock or serialization failure, which Postgres raises against one
       // of two transactions that conflict, and which trying again resolves.
@@ -123,7 +138,7 @@ object GroupStandingService:
       // the tree afterwards sees their effects.  Marks committed later are
       // left for the next refresh.  `claimed` keeps the last mark claimed
       // for `retry`, since a failure rolls the claim back.  `pending` keeps the
-      // emails telling about the tree's changes, to send once it commits.
+      // tree's changes, to email once it commits.
       //
       // A tree with no marks to claim may still be due, for its retry or
       // re-evaluation time, but if it no longer is, another refresher has
@@ -132,7 +147,7 @@ object GroupStandingService:
       private def recalculate(
         root:    Group.Id,
         claimed: Ref[F, Option[Long]],
-        pending: Ref[F, List[GroupNotificationService.Notification]]
+        pending: Ref[F, Option[Changes]]
       )(using Transaction[F]): F[Boolean] =
         session.unique(Statements.TryLock)(root).flatMap:
           case false => false.pure[F]
@@ -168,12 +183,12 @@ object GroupStandingService:
 
       // Loads only the tree, not the rest of its program.  If the root has
       // just become a subgroup, it isn't found and its tree is removed.  The
-      // progress stored before is compared with the new, and the emails
-      // telling about the changes are left in `pending`.
+      // progress stored before is compared with the new, and the changes are
+      // left in `pending`.
       private def calculate(
         pid:     Program.Id,
         root:    Group.Id,
-        pending: Ref[F, List[GroupNotificationService.Notification]]
+        pending: Ref[F, Option[Changes]]
       )(using Transaction[F]): F[Unit] =
         val inTree = Statements.inTree(root)
         groupService.selectGroups(pid, inTree, inTree).flatMap: tree =>
@@ -183,22 +198,24 @@ object GroupStandingService:
                 evs    <- groupProgressService.selectEvaluations(List(GroupService.ProgramTree(pid, tree, b.allGroupIds)))
                 prog    = evs.view.mapValues(_.progress).toMap
                 ss      = GroupProgressEvaluator.standings(List(b), prog)
-                before <- selectStoredProgress(evs.keys.toList)
-                notes  <- groupNotificationService.prepare(pid, b, GroupChanges.changes(before, evs))
-                _      <- pending.set(notes)
+                before <- selectStoredProgress(root, evs.keys.toList)
+                _      <- pending.set(Changes(pid, b, GroupChanges.changes(before, evs)).some)
                 _      <- store(root, ss, prog, evs.values.flatMap(_.reevaluateAt).minOption)
               yield ()
             case _                         =>
               deleteTree(root)
 
-      // The progress last stored for each of the groups, if any.  One that
-      // no longer decodes, stored by an earlier version, is left out, so that
-      // it can't fail the recalculation that replaces it.
-      private def selectStoredProgress(gids: List[Group.Id]): F[Map[Group.Id, GroupProgress]] =
+      // The progress last stored for each of the groups, if any, as part of
+      // this tree.  One stored with another tree is left out: a refresher
+      // that read the tree before a group moved out of it would otherwise
+      // compare its stale progress with what the group's new tree stored.  One
+      // that no longer decodes, stored by an earlier version, is left out too,
+      // so that it can't fail the recalculation that replaces it.
+      private def selectStoredProgress(root: Group.Id, gids: List[Group.Id]): F[Map[Group.Id, GroupProgress]] =
         import lucuma.odb.json.groupprogress.given
         if gids.isEmpty then Map.empty.pure[F]
         else
-          session.execute(Statements.selectStoredProgress(gids.length))(gids).map: rows =>
+          session.execute(Statements.selectStoredProgress(gids.length))((root, gids)).map: rows =>
             rows.flatMap((gid, json) => json.as[GroupProgress].toOption.tupleLeft(gid)).toMap
 
       // Removes what was stored for a tree whose root is no longer a present
@@ -382,11 +399,12 @@ object GroupStandingService:
           AND r.c_root <> $group_id
       """.command
 
-    def selectStoredProgress(n: Int): Query[List[Group.Id], (Group.Id, Json)] =
+    def selectStoredProgress(n: Int): Query[(Group.Id, List[Group.Id]), (Group.Id, Json)] =
       sql"""
         SELECT c_group_id, c_progress
         FROM t_group_standing
-        WHERE c_group_id IN (${group_id.list(n)})
+        WHERE c_root_group_id = $group_id
+          AND c_group_id IN (${group_id.list(n)})
           AND c_progress IS NOT NULL
       """.query(group_id *: jsonb)
 

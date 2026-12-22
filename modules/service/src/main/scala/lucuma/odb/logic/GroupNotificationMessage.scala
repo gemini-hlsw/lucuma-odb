@@ -11,6 +11,7 @@ import lucuma.core.model.Attribution
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
+import lucuma.core.model.User
 import lucuma.core.model.group.GroupConstraintViolation
 import lucuma.core.model.group.GroupConstraintViolation.Waivable
 import lucuma.core.model.group.GroupConstraintWaiver
@@ -47,8 +48,9 @@ object GroupNotificationMessage:
   /**
    * What the email needs to know beyond the change: the program, named by
    * `label` (its program reference, else its proposal reference, else its id),
-   * the groups and observations it names, and who withdrew each waiver that
-   * was withdrawn, and why.
+   * the groups and observations it names, who withdrew each waiver that was
+   * withdrawn, and why, and the display names of the users who granted or
+   * withdrew waivers.  A user without one is named by id.
    */
   final case class Context(
     programId:    Program.Id,
@@ -57,7 +59,8 @@ object GroupNotificationMessage:
     exploreUrl:   Uri,
     groups:       Map[Group.Id, GroupInfo],
     observations: Map[Observation.Id, ObservationInfo],
-    revocations:  Map[GroupConstraintWaiver.Id, Attribution]
+    revocations:  Map[GroupConstraintWaiver.Id, Attribution],
+    users:        Map[User.Id, String]
   )
 
   final case class Message(subject: NonEmptyString, text: NonEmptyString, html: NonEmptyString)
@@ -132,7 +135,7 @@ object GroupNotificationMessage:
         text(s"It can't be waived. $f")
 
     private def attribution(verb: String, a: Attribution): Line =
-      text(s"$verb by ${a.by} on ${formatTimestamp(a.at)}${a.reason.fold("")(r => s". Reason: ${r.value}")}")
+      text(s"$verb by ${ctx.users.getOrElse(a.by, a.by.toString)} on ${formatTimestamp(a.at)}${a.reason.fold("")(r => s". Reason: ${r.value}")}")
 
     private def detail(v: GroupConstraintViolation): List[Line] =
       v match

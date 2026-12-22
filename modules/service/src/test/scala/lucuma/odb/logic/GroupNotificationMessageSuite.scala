@@ -41,6 +41,7 @@ class GroupNotificationMessageSuite extends FunSuite:
 
   val pid: Program.Id  = Program.Id.fromLong(5).get
   val staff: User.Id   = User.Id.fromLong(7).get
+  val pi: User.Id      = User.Id.fromLong(8).get
   val One: NonNegInt   = NonNegInt.unsafeFrom(1)
   val Two: PosInt      = PosInt.unsafeFrom(2)
 
@@ -63,7 +64,8 @@ class GroupNotificationMessageSuite extends FunSuite:
       exploreUrl   = uri"https://explore.example",
       groups       = Map(gid(1) -> GroupInfo("Pairs".some, and), gid(2) -> GroupInfo(None, and)),
       observations = Map(oid(1) -> ObservationInfo("G-2026B-0001-Q-0001".some, "NGC 1".some, ObservationQaState.Fail.some)),
-      revocations  = Map.empty
+      revocations  = Map.empty,
+      users        = Map(staff -> "Ada Lovelace")
     )
 
   val minimum: Waivable = Waivable.MinimumInterval(oid(1).asRight)
@@ -120,8 +122,17 @@ class GroupNotificationMessageSuite extends FunSuite:
     assertEquals(m.subject.value, "[G-2026B-0001-Q] Group Pairs can be completed again")
     val text = m.text.value
     assert(text.contains("Waiver granted: The next observation didn't complete within 2 d of G-2026B-0001-Q-0001 (NGC 1)."), text)
-    assert(text.contains(s"Granted by $staff on 2026 Nov 14 09:20 UTC. Reason: Data usable"), text)
+    assert(text.contains("Granted by Ada Lovelace on 2026 Nov 14 09:20 UTC. Reason: Data usable"), text)
     assert(text.contains("The group can be completed again. Its status is now In progress."), text)
+
+  test("a withdrawn waiver names who withdrew it, by id when they have no display name"):
+    val w   = waiver(maximum, None)
+    val rev = Attribution(pi, ts("2026-11-15T12:00:00Z"), NonEmptyString.unsafeFrom("Data unusable").some)
+    val m   = build(change(ongoing(waived = List(w)), unschedulable(maximum)), ctx.copy(revocations = Map(w.id -> rev)))
+    assertEquals(m.subject.value, "[G-2026B-0001-Q] Group Pairs can no longer be completed")
+    val text = m.text.value
+    assert(text.contains("Waiver withdrawn: The next observation didn't complete within 2 d of G-2026B-0001-Q-0001 (NGC 1)."), text)
+    assert(text.contains(s"Withdrawn by $pi on 2026 Nov 15 12:00 UTC. Reason: Data unusable"), text)
 
   test("a group with no name is named by its id"):
     val m = build(change(ongoing(), ongoing(permitted = List(minimum)), group = 2), ctx)

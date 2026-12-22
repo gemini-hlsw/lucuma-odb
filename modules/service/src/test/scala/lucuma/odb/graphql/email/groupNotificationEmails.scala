@@ -13,8 +13,12 @@ import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.PartnerLink
 import lucuma.core.model.Program
+import lucuma.core.model.StandardRole
+import lucuma.core.model.User
 import lucuma.core.model.UserProfile
 import lucuma.core.syntax.timespan.*
+import lucuma.odb.graphql.ACursorOps
+import lucuma.odb.graphql.TestUsers
 import lucuma.odb.graphql.query.GroupTestSupport
 import org.http4s.Request
 import org.http4s.Response
@@ -26,6 +30,13 @@ class groupNotificationEmails extends GroupTestSupport:
 
   override val httpRequestHandler: Request[IO] => Resource[IO, Response[IO]] =
     invitationEmailRequestHandler
+
+  // Staff who aren't users of the program, named by their ORCID profile.
+  val namedStaff: User =
+    TestUsers.Standard(5, StandardRole.Staff(StandardRole.Id.fromLong(34).get), givenName = "Grace".some, familyName = "Hopper".some)
+
+  override val validUsers: List[User] =
+    List(pi, pi2, serviceUser, staff, namedStaff)
 
   val PiEmail: EmailAddress        = EmailAddress.unsafeFrom("pi@example.com")
   val PrimaryEmail: EmailAddress   = EmailAddress.unsafeFrom("primary@example.com")
@@ -52,7 +63,7 @@ class groupNotificationEmails extends GroupTestSupport:
   def texts(pid: Program.Id): IO[List[String]] =
     getEmailMessages(pid, PiEmail).map(_.map(_._2))
 
-  def waive(gid: Group.Id, oid: Observation.Id, reason: String): IO[Unit] =
+  def waive(gid: Group.Id, oid: Observation.Id, reason: String): IO[String] =
     query(
       pi,
       s"""
@@ -62,6 +73,18 @@ class groupNotificationEmails extends GroupTestSupport:
             violation: { code: MINIMUM_INTERVAL, element: { observationId: "$oid" } },
             reason: "$reason"
           }) {
+            waiver { id }
+          }
+        }
+      """
+    ).map(_.hcursor.downFields("waiveGroupConstraint", "waiver", "id").require[String])
+
+  def revoke(user: User, waiverId: String, reason: String): IO[Unit] =
+    query(
+      user,
+      s"""
+        mutation {
+          revokeGroupConstraintWaiver(input: { waiverId: "$waiverId", reason: "$reason" }) {
             waiver { id }
           }
         }
@@ -127,8 +150,25 @@ class groupNotificationEmails extends GroupTestSupport:
           s"[$pid] Group $g can be completed again"
         )
       )
-      assert(ts(1).contains(s"Granted by ${pi.id}"), ts(1))
+      assert(ts(1).contains("Granted by Test Investigator"), ts(1))
       assert(ts(1).contains("Reason: Data usable"), ts(1))
+
+  test("withdrawing the waiver: the group can no longer be completed, naming who withdrew it and why"):
+    for
+      pid     <- programWithRecipients
+      (g, o1) <- startedTooSoon(pid, strict = true)
+      wid     <- waive(g, o1, "Data usable")
+      _       <- refresh(pid)
+      _       <- revoke(namedStaff, wid, "Not usable after all")
+      _       <- refresh(pid)
+      ss      <- subjects(pid)
+      ts      <- texts(pid)
+    yield
+      assertEquals(ss.length, 3, ss)
+      assertEquals(ss(2), s"[$pid] Group $g can no longer be completed")
+      assert(ts(2).contains("Waiver withdrawn: "), ts(2))
+      assert(ts(2).contains("Withdrawn by Grace Hopper on "), ts(2))
+      assert(ts(2).contains("Reason: Not usable after all"), ts(2))
 
   test("a subgroup that makes its parent unschedulable: one email, listing the parent"):
     for
