@@ -16,6 +16,7 @@ import lucuma.core.enums.SequenceType
 import lucuma.core.enums.WavelengthOrder
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.StepConfig
+import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.scorpio.ScorpioDynamicConfig
 import lucuma.core.model.sequence.scorpio.ScorpioFpuMask
 import lucuma.core.model.sequence.scorpio.ScorpioStaticConfig
@@ -23,6 +24,7 @@ import lucuma.odb.data.OdbError
 import lucuma.odb.sequence.data.ProtoAtom
 import lucuma.odb.sequence.data.ProtoStep
 import lucuma.odb.sequence.data.StreamingExecutionConfig
+import lucuma.odb.sequence.data.UnsplittableAtom
 import lucuma.odb.sequence.imaging.ImagingSequence
 import lucuma.odb.sequence.imaging.Variant
 import lucuma.odb.sequence.scorpio.VisOnlyStatic
@@ -49,32 +51,39 @@ object Imaging:
   ): Either[OdbError, ScorpioDynamicConfig] =
     visDynamic(observationId, config.g, config.r, config.i, config.z, ScorpioFpuMask.Imaging, ScorpioDisperser.Out)
 
+  /** The telescope positions of the science steps, grouped in atoms. */
+  def atoms(
+    observationId: Observation.Id,
+    config:        Config
+  ): Either[OdbError, List[NonEmptyList[TelescopeConfig]]] =
+    // All the channels are exposed at once, so there is one "filter".
+    ImagingSequence
+      .exposures(
+        Variant.Grouped(WavelengthOrder.Increasing, config.pattern, config.roundUp, PosInt.MinValue),
+        NonEmptyList.one(() -> config.stepCount)
+      )
+      .leftMap(definitionError(observationId, _))
+      // An atom with sky cannot be split.
+      .ensure(UnsplittableAtom.tooManySteps(observationId))(_.forall(_.size <= UnsplittableAtom.StepLimit.value))
+      .map(_.map(_.map(_._2)))
+
   def instantiate[F[_]: Sync](
     observationId: Observation.Id,
     estimator:     StepTimeEstimateCalculator[ScorpioStaticConfig, ScorpioDynamicConfig],
     namespace:     UUID,
     config:        Config,
-    calRole:       Option[CalibrationRole]
+    calRole:       Option[CalibrationRole],
+    atoms:         List[NonEmptyList[TelescopeConfig]]
   ): F[Either[OdbError, StreamingExecutionConfig[Pure, ScorpioStaticConfig, ScorpioDynamicConfig]]] =
     dynamicFrom(observationId, config)
-      .flatMap: dynamic =>
-        // All the channels are exposed at once, so there is one "filter".
-        ImagingSequence
-          .exposures(
-            Variant.Grouped(WavelengthOrder.Increasing, config.pattern, config.roundUp, PosInt.MinValue),
-            NonEmptyList.one(() -> config.stepCount)
-          )
-          .bimap(
-            definitionError(observationId, _),
-            atoms =>
-              val science =
-                AtomBuilder
-                  .instantiate(estimator, Static, namespace, SequenceType.Science)
-                  .buildStream:
-                    Stream.emits:
-                      atoms.map: atom =>
-                        ProtoAtom(none, atom.map((_, tc) => ProtoStep(dynamic, StepConfig.Science, tc, calRole.sciClass)))
+      .map: dynamic =>
+        val science =
+          AtomBuilder
+            .instantiate(estimator, Static, namespace, SequenceType.Science)
+            .buildStream:
+              Stream.emits:
+                atoms.map: atom =>
+                  ProtoAtom(none, atom.map(tc => ProtoStep(dynamic, StepConfig.Science, tc, calRole.sciClass)))
 
-              StreamingExecutionConfig(Static, Stream.empty, science)
-          )
+        StreamingExecutionConfig(Static, Stream.empty, science)
       .pure[F]

@@ -239,6 +239,20 @@ class executionSciScorpioImaging extends ExecutionTestSupport:
     createScorpio(scorpioInput(SequenceAtomLimit + 1)).flatMap: (_, o) =>
       expect(pi, scienceQuery(o), List(s"Could not generate a sequence for $o: The generated sequence is too long (more than $SequenceAtomLimit atoms).").asLeft)
 
+  test("generation - too many atoms after rounding up"):
+    val input = scorpioInput(
+      601,
+      """
+        pattern: {
+          generators: [ { spiral: { size: { arcseconds: 8 } } } ]
+          segments: [ { generator: 0, purpose: OBJECT, count: 600 } ]
+        }
+        roundUp: true
+      """
+    )
+    createScorpio(input).flatMap: (_, o) =>
+      expect(pi, scienceQuery(o), List(s"Could not generate a sequence for $o: The generated sequence is too long (more than $SequenceAtomLimit atoms).").asLeft)
+
   test("execution - the recorded step is read back"):
     for
       (_, o) <- createScorpio(scorpioInput(3))

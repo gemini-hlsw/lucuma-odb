@@ -566,7 +566,10 @@ object GeneratorStreaming:
           rol  = context.params.calibrationRole
           _   <- EitherT.cond[F](cfg.stepCount.value <= Generator.SequenceAtomLimit, (), GeneratorError.sequenceTooLong(context.oid))
           _   <- EitherT.fromEither(Imaging.dynamicFrom(context.oid, cfg).flatMap(scorpioSupported(context, Imaging.Static, _)))
-          gen <- EitherT(Imaging.instantiate(context.oid, calculator.scorpioStep, context.namespace, cfg, rol))
+          ats <- EitherT.fromEither(Imaging.atoms(context.oid, cfg))
+          // Rounding up may add atoms beyond the step count.
+          _   <- EitherT.cond[F](ats.sizeIs <= Generator.SequenceAtomLimit, (), GeneratorError.sequenceTooLong(context.oid))
+          gen <- EitherT(Imaging.instantiate(context.oid, calculator.scorpioStep, context.namespace, cfg, rol, ats))
           res <- collapseIfNecessary(context, gen)
         yield res).value
 

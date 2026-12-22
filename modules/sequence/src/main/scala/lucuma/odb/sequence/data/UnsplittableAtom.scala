@@ -3,8 +3,11 @@
 
 package lucuma.odb.sequence.data
 
+import cats.syntax.option.*
 import eu.timepit.refined.types.numeric.PosInt
 import eu.timepit.refined.types.string.NonEmptyString
+import lucuma.core.model.Observation
+import lucuma.odb.data.OdbError
 
 object UnsplittableAtom:
 
@@ -21,3 +24,6 @@ object UnsplittableAtom:
    */
   val StepLimit: PosInt =
     PosInt.unsafeFrom(2048)
+
+  def tooManySteps(observationId: Observation.Id, stepLimit: PosInt = StepLimit): OdbError =
+    OdbError.SequenceUnavailable(observationId, s"Unsplittable observation contains too many (> ${stepLimit.value}) steps.".some)

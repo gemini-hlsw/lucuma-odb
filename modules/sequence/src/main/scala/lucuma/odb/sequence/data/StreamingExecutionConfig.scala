@@ -90,5 +90,5 @@ object StreamingExecutionConfig:
           Either.cond(
             allSteps.sizeIs <= stepLimit.value,
             self.copy(science = Stream.emit(Atom(head.id, description.some, NonEmptyList.fromListUnsafe(allSteps)))),
-            OdbError.SequenceUnavailable(observationId, s"Unsplittable observation contains too many (> ${stepLimit.value}) steps.".some)
+            UnsplittableAtom.tooManySteps(observationId, stepLimit)
           )
