@@ -533,7 +533,7 @@ object TelescopeConfigGeneratorService:
           s.c_new_seed
         FROM t_offset_generator
         JOIN (
-          SELECT d.c_seed, floor(random() * 9223372036854775807)::bigint AS c_new_seed
+          SELECT d.c_seed, floor(random() * 281474976710656)::bigint AS c_new_seed
             FROM (SELECT DISTINCT c_seed FROM t_offset_generator WHERE c_observation_id = $observation_id) d
         ) s USING (c_seed)
         WHERE c_observation_id = $observation_id
