@@ -88,7 +88,7 @@ trait GnirsImagingMapping[F[_]]
       SqlField("coadds",                  GnirsImagingView.AcqCoadds),
 
       // Acquisition filter: explicit override only. The effective/default filter is
-      // determined in code (the first science filter) at sequence-generation time.
+      // determined in code (`Config.automaticAcquisitionFilter`) at sequence-generation time.
       SqlField("explicitFilter", GnirsImagingView.AcqFilter),
 
       SqlField("acqSkyOffPRaw", GnirsImagingView.AcqSkyOffsetP, hidden = true),

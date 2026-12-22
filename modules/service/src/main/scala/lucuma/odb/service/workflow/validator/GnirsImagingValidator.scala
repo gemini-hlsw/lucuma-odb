@@ -17,9 +17,9 @@ import lucuma.odb.service.workflow.ObservationValidator
  * GNIRS imaging configuration checks.  One camera images every filter of the
  * observation, acquisition included, and the blue cameras do not take the
  * thermal-IR PAH filter (as in spectroscopy, where acquisitions in PAH are taken
- * with the red camera).  The automatic acquisition filter is PAH only when PAH is
- * a science filter, so checking the science filters and an explicit acquisition
- * filter covers every way PAH can reach a blue camera.
+ * with the red camera).  The automatic acquisition filter is never PAH, so checking
+ * the science filters and an explicit acquisition filter covers every way PAH can
+ * reach a blue camera.
  */
 object GnirsImagingValidator:
 

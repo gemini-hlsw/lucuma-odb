@@ -60,10 +60,9 @@ object Acquisition:
 
   /**
    * The offset IFU image (Very Bright / Bright) is a fixed short single-coadd
-   * exposure, always in H (Order4).
+   * exposure, whatever the acquisition filter, in the `fpuImageFilter`.
    */
   val IfuImageExposureTime: TimeSpan = 6.secTimeSpan
-  val IfuImageFilter: GnirsFilter    = GnirsFilter.Order4
 
   private val SingleCoadd: PosInt = 1.refined
 
@@ -259,14 +258,14 @@ object Acquisition:
                            scienceStep(TelescopeConfig(sky, Enabled, OffsetPurpose.Sky), ObserveClass.Acquisition)
           field       <- scienceStep(0.arcsec, 0.arcsec, ObserveClass.Acquisition)
           // Very Bright / Bright image the sky through the IFU with a fixed short
-          // single-coadd exposure in H; Faint takes a full through-IFU sky instead.
+          // single-coadd exposure in H or K; Faint takes a full through-IFU sky instead.
           ifuImageOpt <- Option.when(skyOffsetOpt.isEmpty)(()).traverse: _ =>
                            for
                              _ <- State.modify[GnirsDynamicConfig]:
                                     _.copy(
                                       exposure = IfuImageExposureTime,
                                       coadds   = SingleCoadd,
-                                      filter   = IfuImageFilter,
+                                      filter   = fpuImageFilter(config.acquisitionCamera),
                                       readMode = GnirsReadMode.forExposureTime(IfuImageExposureTime),
                                       decker   = ifuDecker,
                                       fpu      = config.fpu

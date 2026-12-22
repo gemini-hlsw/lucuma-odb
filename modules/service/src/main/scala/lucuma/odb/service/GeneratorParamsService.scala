@@ -73,7 +73,6 @@ import lucuma.odb.sequence.flamingos2
 import lucuma.odb.sequence.ghost
 import lucuma.odb.sequence.gnirs
 import lucuma.odb.sequence.igrins2
-import lucuma.odb.sequence.imaging.ImagingSequence
 import lucuma.odb.sequence.isDayCalibration
 import lucuma.odb.sequence.scorpio
 import lucuma.odb.sequence.visitor
@@ -550,16 +549,12 @@ object GeneratorParamsService {
                 )
               )
 
-            // The acquisition images the field in the first (wavelength-ordered) science
-            // filter — or in the explicitly chosen acquisition filter — to classify the
+            // The acquisition images the field in the automatic filter (usually the first
+            // science filter) — or in the explicitly chosen acquisition filter — to classify the
             // target brightness; the two-pass acquisition ITC then resolves the type
             // (Very Bright / Bright / Faint) and re-images through H2 for Very Bright.
-            val firstFilter: GnirsFilter =
-              given Order[GnirsFilter] = ImagingSequence.wavelengthOrder(gnm.variant)(_.centralWavelength)
-              fs.map(_.filter).sorted.head
-
             val acqFilter: GnirsFilter =
-              gnm.acquisition.explicitFilter.getOrElse(firstFilter)
+              gnm.acquisition.explicitFilter.getOrElse(gnm.automaticAcquisitionFilter)
 
             val acquisition =
               ImagingParameters(

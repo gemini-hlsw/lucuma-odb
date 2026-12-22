@@ -12976,7 +12976,7 @@ type GnirsImagingAcquisition {
   "An explicitly specified acquisition type.  When null, the type is determined by the ITC brightness classification at sequence-generation time."
   explicitAcquisitionType: GnirsAcquisitionType
 
-  "An explicitly specified acquisition filter. When null, the filter is determined automatically from the acquisition mode and the first science filter at sequence-generation time."
+  "An explicitly specified acquisition filter. When null, the filter is determined automatically from the acquisition mode and the first science filter (K, if that is PAH) at sequence-generation time."
   explicitFilter: GnirsFilter
 
   "The sky offset of the field image, which doubles as the sky frame.  Set only when the acquisition type is FAINT."

@@ -207,12 +207,12 @@ class executionAcqGnirsIfu extends ExecutionTestSupportForGnirs:
         """.asRight
       )
 
-  // An acquisition in PAH stays on the red camera throughout, the H offset IFU image
-  // included; otherwise thermal-IR science is acquired with the blue camera.
+  // An acquisition in PAH stays on the red camera throughout, where the offset IFU image
+  // is in K; otherwise thermal-IR science is acquired with the blue camera, where it is in H.
   List(
-    ("PAH",    "SHORT_RED"),
-    ("ORDER4", "SHORT_BLUE")
-  ).foreach: (acqFilter, acqCamera) =>
+    ("PAH",    "SHORT_RED",  "ORDER3"),
+    ("ORDER4", "SHORT_BLUE", "ORDER4")
+  ).foreach: (acqFilter, acqCamera, ifuImageFilter) =>
     test(s"LR-IFU acquisition in $acqFilter for SHORT_RED thermal-IR science uses $acqCamera"):
       val setup: IO[Observation.Id] =
         for
@@ -242,7 +242,7 @@ class executionAcqGnirsIfu extends ExecutionTestSupportForGnirs:
             {
               "executionConfig": { "gnirs": { "acquisition": { "nextAtom": { "steps": [
                 ${step(acqFilter)},
-                ${step("ORDER4")},
+                ${step(ifuImageFilter)},
                 ${step(acqFilter)}
               ] } } } }
             }
