@@ -41,17 +41,6 @@ import Services.Syntax.*
 
 sealed trait TelescopeConfigGeneratorService[F[_]]:
 
-  def select(
-    oids: NonEmptyList[Observation.Id],
-    role: OffsetPurpose
-  ): F[Map[Observation.Id, TelescopeConfigGenerator]]
-
-  def insert(
-    oids:  NonEmptyList[Observation.Id],
-    input: TelescopeConfigGeneratorInput,
-    role:  OffsetPurpose,
-  ): F[Unit]
-
   /** The pattern of each observation that has one. */
   def selectPatterns(
     oids: NonEmptyList[Observation.Id]
@@ -90,12 +79,6 @@ sealed trait TelescopeConfigGeneratorService[F[_]]:
   ): F[Unit] =
     ImagingVariantInput.pattern.getOption(variant).fold(deletePattern(oids)): p =>
       p.fold(insertDefaultPatternWhereMissing(oids))(replacePattern(oids, _))
-
-  def replace(
-    oids:  NonEmptyList[Observation.Id],
-    input: Option[TelescopeConfigGeneratorInput],
-    role:  OffsetPurpose
-  ): F[Unit]
 
   def clone(
     originalId: Observation.Id,
@@ -138,16 +121,6 @@ object TelescopeConfigGeneratorService:
           .mapValues(_.toMap)
           .toMap
 
-      override def select(
-        oids: NonEmptyList[Observation.Id],
-        role: OffsetPurpose
-      ): F[Map[Observation.Id, TelescopeConfigGenerator]] =
-        val index = Statements.generatorIndex(role)
-        selectGenerators(
-          Statements.select(oids) |+| sql" AND c_generator_index = $int4"(index),
-          Statements.selectEnumeratedOffsets(oids, role)
-        ).map(_.view.mapValues(_.getOrElse(index, TelescopeConfigGenerator.NoGenerator)).toMap)
-
       override def selectPatterns(
         oids: NonEmptyList[Observation.Id]
       ): F[Map[Observation.Id, OffsetPattern]] =
@@ -157,7 +130,7 @@ object TelescopeConfigGeneratorService:
             pq.stream(af.argument, chunkSize = 1024).compile.toList.map(_.groupMap(_._1)(_._2))
 
         for
-          g <- selectGenerators(Statements.select(oids), Statements.selectEnumeratedOffsets(oids, OffsetPurpose.Object, none))
+          g <- selectGenerators(Statements.select(oids), Statements.selectEnumeratedOffsets(oids, OffsetPurpose.Object))
           s <- segments
         yield
           s.flatMap: (oid, segs) =>
@@ -199,21 +172,6 @@ object TelescopeConfigGeneratorService:
 
         session.exec(Statements.insert(oids, input, index)) *> insertOffsetsIfEnumerated
 
-      override def insert(
-        oids:  NonEmptyList[Observation.Id],
-        input: TelescopeConfigGeneratorInput,
-        role:  OffsetPurpose,
-      ): F[Unit] =
-        insertAt(oids, input, Statements.generatorIndex(role))
-
-      override def replace(
-        oids:  NonEmptyList[Observation.Id],
-        input: Option[TelescopeConfigGeneratorInput],
-        role:  OffsetPurpose
-      ): F[Unit] =
-        session.exec(Statements.deleteGenerator(oids, Statements.generatorIndex(role))) *>
-        insert(oids, input.getOrElse(TelescopeConfigGeneratorInput.NoGeneratorInput), role)
-
       override def clone(
         originalId: Observation.Id,
         newId:      Observation.Id
@@ -223,12 +181,6 @@ object TelescopeConfigGeneratorService:
         session.execute(Statements.CloneSegments)(newId, originalId).void
 
   object Statements:
-
-    // The object generator is the first in an observation's list, sky the second.
-    def generatorIndex(role: OffsetPurpose): Int =
-      role match
-        case OffsetPurpose.Object => 0
-        case OffsetPurpose.Sky    => 1
 
     val offset_generator: Codec[Either[Unit, TelescopeConfigGenerator]] =
       (
@@ -306,11 +258,10 @@ object TelescopeConfigGeneratorService:
         WHERE
       """ |+| observationIdIn(oids)
 
-    // The positions take the given purpose.  Every generator when no index.
+    // The positions take the given purpose.
     def selectEnumeratedOffsets(
       oids:    NonEmptyList[Observation.Id],
-      purpose: OffsetPurpose,
-      index:   Option[Int]
+      purpose: OffsetPurpose
     ): AppliedFragment =
       sql"""
         SELECT
@@ -323,14 +274,7 @@ object TelescopeConfigGeneratorService:
         FROM t_enumerated_offset
         WHERE
        """.apply(purpose) |+| observationIdIn(oids) |+|
-       index.foldMap(sql" AND c_generator_index = $int4") |+|
        void" ORDER BY c_observation_id, c_generator_index, c_index"
-
-    def selectEnumeratedOffsets(
-      oids: NonEmptyList[Observation.Id],
-      role: OffsetPurpose
-    ): AppliedFragment =
-      selectEnumeratedOffsets(oids, role, generatorIndex(role).some)
 
     def selectSegments(
       oids: NonEmptyList[Observation.Id]
@@ -487,13 +431,6 @@ object TelescopeConfigGeneratorService:
           c_guide_state
         ) VALUES
       """ |+| values.intercalate(void", ")
-
-    // Listed positions go with their generator.
-    def deleteGenerator(
-      which: NonEmptyList[Observation.Id],
-      index: Int
-    ): AppliedFragment =
-      sql"DELETE FROM t_offset_generator WHERE c_generator_index = $int4 AND "(index) |+| observationIdIn(which)
 
     // New, Old, Old.  The clone draws new seeds; generators that share a seed still share one.
     val CloneOffsetGenerator: Command[(Observation.Id, Observation.Id, Observation.Id)] =

@@ -17,10 +17,8 @@ trait TelescopeConfigGeneratorView[F[_]] extends BaseMapping[F]:
 
   object TelescopeConfigGeneratorView extends TableDef("v_offset_generator"):
 
-    val ObservationId: ColumnRef       = col("c_observation_id", observation_id)
-    val ObjectObservationId: ColumnRef = col("c_object_observation_id", observation_id.embedded)
-    val SkyObservationId: ColumnRef    = col("c_sky_observation_id", observation_id.embedded)
-    val GeneratorIndex: ColumnRef      = col("c_generator_index", int4)
+    val ObservationId: ColumnRef  = col("c_observation_id", observation_id)
+    val GeneratorIndex: ColumnRef = col("c_generator_index", int4)
 
     object Enumerated:
       val ObservationId: ColumnRef = col("c_enumerated_observation_id", observation_id.embedded)

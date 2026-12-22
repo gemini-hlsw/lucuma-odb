@@ -33,6 +33,15 @@ class ImagingSequenceSuite extends munit.FunSuite:
   private val filters: NonEmptyList[(Int, PosInt)] =
     NonEmptyList.of(1, 2, 3, 4).map(_ -> p(1000))
 
+  test("a stored pattern that is not valid is an error, not the default"):
+    val broken = Variant.Grouped(
+      lucuma.core.enums.WavelengthOrder.Increasing,
+      OffsetPattern(List(TelescopeConfigGenerator.NoGenerator), NonEmptyList.one(Segment(5, OffsetPurpose.Object, None, None))),
+      false,
+      p(1)
+    )
+    assert(ImagingSequence.exposures(broken, filters).isLeft)
+
   test("a pattern that takes too many positions is not expanded"):
     assertEquals(ImagingSequence.exposures(variant(999), filters), Left(ImagingSequence.TooManyStopsMessage))
 

@@ -103,8 +103,7 @@ object ImagingSequence:
     variant: Variant,
     filters: NonEmptyList[(A, PosInt)]
   ): Either[String, List[NonEmptyList[(A, TelescopeConfig)]]] =
-    val in = variant.expansionInput(filters)
-    Either.raiseWhen(stopBound(in) > StopLimit)(TooManyStopsMessage).as:
+    variant.expansionInput(filters).ensure(TooManyStopsMessage)(stopBound(_) <= StopLimit).map: in =>
       Expansion
         .expand(in)
         .flatMap(s => List.fill(s.exposures)(s))

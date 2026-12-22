@@ -35,8 +35,8 @@ case class OffsetPattern(
   segments:   NonEmptyList[Segment]
 ) derives Eq:
 
-  def toPattern: Pattern =
-    Pattern.from(generators.map(_.toPatternGenerator), segments.toList).getOrElse(Pattern.Default)
+  def toPattern: Either[String, Pattern] =
+    Pattern.from(generators.map(_.toPatternGenerator), segments.toList)
 
   private def generator(index: Int): TelescopeConfigGenerator =
     generators.lift(index).getOrElse(TelescopeConfigGenerator.NoGenerator)
@@ -99,19 +99,19 @@ sealed trait Variant derives Eq:
     fold(_ => none, _ => none, _.some)
 
   /** Pre-imaging cycles through its four positions. */
-  def expansionInput[A](filters: NonEmptyList[(A, PosInt)]): Expansion.Input[A] =
+  def expansionInput[A](filters: NonEmptyList[(A, PosInt)]): Either[String, Expansion.Input[A]] =
     val (pattern, order, roundUp) = this match
       case g: Grouped     => (g.pattern.toPattern, Expansion.FilterOrder.Grouped, g.roundUp)
       case i: Interleaved => (i.pattern.toPattern, Expansion.FilterOrder.Interleaved, i.roundUp)
       case p: PreImaging  =>
         val positions = NonEmptyList.of(p.offset1, p.offset2, p.offset3, p.offset4).map(TelescopeConfig(_, StepGuideState.Enabled, OffsetPurpose.Object))
         (
-          Pattern.from(List(PatternGenerator.Enumerated(positions)), List(Segment(0, OffsetPurpose.Object, none, none))).getOrElse(Pattern.Default),
+          Pattern.from(List(PatternGenerator.Enumerated(positions)), List(Segment(0, OffsetPurpose.Object, none, none))),
           Expansion.FilterOrder.Grouped,
           false
         )
 
-    Expansion.Input(pattern, order, filters, Variant.exposuresPerOffset.get(this), roundUp)
+    pattern.map(Expansion.Input(_, order, filters, Variant.exposuresPerOffset.get(this), roundUp))
 
 object Variant:
 
