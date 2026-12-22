@@ -14,6 +14,7 @@ import lucuma.core.math.Wavelength
 import lucuma.core.model.Observation
 import lucuma.core.model.sequence.StepViolation
 import lucuma.odb.service.workflow.validator.ExplicitReadModeValidator
+import lucuma.odb.service.workflow.validator.GnirsImagingValidator
 import lucuma.odb.service.workflow.validator.GnirsSpectroscopyValidator
 import lucuma.odb.service.workflow.validator.StepViolationValidator
 
@@ -200,6 +201,41 @@ class observation_workflow_gnirs extends ExecutionTestSupportForGnirs:
     expectConfigurationValidations(
       gnirsLongSlit(camera = "SHORT_RED", filter = "ORDER2", nm = 3300, acqFilter = "ORDER4".some)
     )
+
+  // A GNIRS imaging configuration on the given camera, with the given science filters
+  // and optional explicit acquisition filter.
+  private def gnirsImaging(
+    camera:    String,
+    filters:   List[String],
+    acqFilter: Option[String] = None
+  ): String =
+    s"""
+      gnirsImaging: {
+        camera: $camera
+        filters: [ ${filters.map(f => s"{ filter: $f }").mkString(", ")} ]
+        ${acqFilter.foldMap(f => s"acquisition: { explicitFilter: $f }")}
+      }
+    """
+
+  // Other validations (the ITC, missing smart flats) depend on the filter, so these
+  // tests look for the PAH camera error alone.
+  private def hasBlueCameraPah(mode: String): IO[Boolean] =
+    configurationValidations(mode).map(_.contains(error(GnirsImagingValidator.BlueCameraPah)))
+
+  test("imaging PAH science filter on a blue camera is an error"):
+    assertIOBoolean(hasBlueCameraPah(gnirsImaging("SHORT_BLUE", List("PAH"))))
+
+  test("imaging PAH science filter alongside others on a blue camera is an error"):
+    assertIOBoolean(hasBlueCameraPah(gnirsImaging("LONG_BLUE", List("J", "PAH"))))
+
+  test("imaging explicit PAH acquisition filter on a blue camera is an error"):
+    assertIOBoolean(hasBlueCameraPah(gnirsImaging("SHORT_BLUE", List("J"), "PAH".some)))
+
+  test("imaging PAH on a red camera is fine, H2 alongside it included"):
+    assertIOBoolean(hasBlueCameraPah(gnirsImaging("SHORT_RED", List("H2", "PAH"))).map(!_))
+
+  test("imaging H2 on a blue camera is fine"):
+    assertIOBoolean(hasBlueCameraPah(gnirsImaging("SHORT_BLUE", List("H2"))).map(!_))
 
   test("explicit read mode with an exposure below its minimum is an error"):
     expectConfigurationValidations(

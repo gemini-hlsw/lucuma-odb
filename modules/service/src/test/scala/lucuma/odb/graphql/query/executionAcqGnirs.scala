@@ -673,12 +673,12 @@ class executionAcqGnirs extends ExecutionTestSupportForGnirs:
         )
 
   // PAH is never selected automatically, but may be chosen explicitly for thermal-IR
-  // science.  Like any other spectroscopic acquisition it is taken with the blue camera.
+  // science.  Unlike the other acquisition filters it needs the red camera.
   List(
-    ("SHORT_RED", "SHORT_BLUE", PahShortµs),
-    ("LONG_RED",  "LONG_BLUE",  PahLongµs)
-  ).foreach: (camera, acqCamera, fpuµs) =>
-    test(s"$camera Bright acquisition for thermal-IR science with an explicit PAH filter uses PAH on $acqCamera"):
+    ("SHORT_RED", PahShortµs),
+    ("LONG_RED",  PahLongµs)
+  ).foreach: (camera, fpuµs) =>
+    test(s"$camera Bright acquisition for thermal-IR science with an explicit PAH filter stays on the red camera"):
       val setup: IO[Observation.Id] =
         for
           p <- createProgram
@@ -698,10 +698,10 @@ class executionAcqGnirs extends ExecutionTestSupportForGnirs:
           expected = json"""
             {
               "executionConfig": { "gnirs": { "acquisition": { "nextAtom": { "steps": [
-                ${firstAtomCameraConfig(fpuµs,    1, "PAH", "VERY_BRIGHT", acqCamera)},
-                ${firstAtomCameraConfig(Brightµs, 1, "PAH", "BRIGHT",      acqCamera)},
-                ${firstAtomCameraConfig(Brightµs, 1, "PAH", "BRIGHT",      acqCamera)},
-                ${firstAtomCameraConfig(Brightµs, 1, "PAH", "BRIGHT",      acqCamera)}
+                ${firstAtomCameraConfig(fpuµs,    1, "PAH", "VERY_BRIGHT", camera)},
+                ${firstAtomCameraConfig(Brightµs, 1, "PAH", "BRIGHT",      camera)},
+                ${firstAtomCameraConfig(Brightµs, 1, "PAH", "BRIGHT",      camera)},
+                ${firstAtomCameraConfig(Brightµs, 1, "PAH", "BRIGHT",      camera)}
               ] } } } }
             }
           """.asRight

@@ -55,15 +55,16 @@ case class Config(
     primaryWavelength.centralWavelength
 
   /**
-   * The camera the acquisition images are taken with: always the blue one.  For blue-camera
-   * science this is just the science camera; red-camera (thermal-IR) science is acquired
-   * with the blue camera at the same pixel scale, as the GNIRS instrument scientists
-   * prescribe and as the OCS did.  Every automatic acquisition filter is short of the
-   * blue/red boundary; PAH (3.3µm) is not, but is used only when chosen explicitly.  The
-   * pixel scale is never mixed within an observation.
+   * The camera the acquisition images are taken with.  The pixel scale is always that of
+   * the science camera, since short and long are never mixed within an observation, but
+   * the color depends on the acquisition filter.  Normally it is blue, for red-camera
+   * (thermal-IR) science too, because the automatic acquisition filters are all short of
+   * the blue/red boundary.  PAH (3.3µm) is not, so acquisitions in PAH use the red camera,
+   * as the GNIRS instrument scientists confirmed (sc-11430).  PAH is never selected
+   * automatically, so only an explicit filter needs checking.
    */
   def acquisitionCamera: GnirsCamera =
-    camera.blue
+    if acquisition.explicitFilter.contains(GnirsFilter.PAH) then camera.red else camera.blue
 
   def hashBytes: Array[Byte] =
     val bao = new ByteArrayOutputStream(512)

@@ -200,7 +200,7 @@ object Acquisition:
      * The unexpanded smart flat leading an HR-IFU acquisition, taken at the science
      * configuration to check the alignment of the spectrograph. Exposure, lamp and
      * coadds come from the SmartGcal lookup.  Being a science configuration, it keeps the
-     * science camera rather than the blue acquisition camera.
+     * science camera rather than the acquisition camera.
      */
     def ifuAlignmentFlat(config: Config): ProtoStep[GnirsDynamicConfig] =
       eval:
