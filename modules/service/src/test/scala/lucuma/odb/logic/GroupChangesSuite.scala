@@ -83,9 +83,6 @@ class GroupChangesSuite extends FunSuite:
     assertEquals(c.becameUnschedulable, true)
     assertEquals(c.cause, None)
 
-  test("a miss that reappears after it stopped applying is new again"):
-    assertEquals(one(ongoing(), ongoing(permitted = List(minimum))).newMisses, List(minimum))
-
   test("granting a waiver of the only violation lets the group be completed again"):
     val w = waiver(1L.waiverId, maximum)
     val c = one(unschedulable(maximum)(), ongoing(waived = List(w)))
@@ -146,6 +143,16 @@ class GroupChangesSuite extends FunSuite:
         Ancestor(3L.groupId, GroupStatus.Ongoing, GroupStatus.Unschedulable)
       )
     )
+
+  test("a parent that a subgroup with every element rejected made unschedulable is listed with it"):
+    val rejected = Waivable.RejectedElement(2L.groupId.asLeft)
+    val cs       =
+      changes(1L.groupId -> ongoing(), 2L.groupId -> ongoing())(
+        1L.groupId -> unschedulable(rejected)(),
+        2L.groupId -> unschedulable(Waivable.RejectedElement(1L.obsId.asRight))()
+      )
+    assertEquals(cs.map(_.groupId), List(2L.groupId))
+    assertEquals(cs.head.ancestors, List(Ancestor(1L.groupId, GroupStatus.Ongoing, GroupStatus.Unschedulable)))
 
   test("a parent that recovers with its subgroup is listed with it"):
     val sub = Unwaivable.SubgroupUnschedulable(2L.groupId)

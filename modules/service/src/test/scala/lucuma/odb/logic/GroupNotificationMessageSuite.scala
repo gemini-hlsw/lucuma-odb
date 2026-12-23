@@ -93,6 +93,19 @@ class GroupNotificationMessageSuite extends FunSuite:
     assert(text.contains("New miss: G-2026B-0001-Q-0001 (NGC 1) was rejected in QA (Fail), so it can't count toward this group."), text)
     assert(text.contains("It can be waived. Waive this if the group no longer needs it."), text)
 
+  test("a telluric rejected with its science, or an observation since passed, isn't said to be Pass"):
+    val passed = ctx.copy(observations = Map(1L.obsId -> ObservationInfo("G-2026B-0001-Q-0001".some, "NGC 1".some, ObservationQaState.Pass.some)))
+    val text   = build(change(ongoing(), unschedulable(Waivable.RejectedElement(1L.obsId.asRight))), passed).text.value
+    assert(text.contains("New miss: G-2026B-0001-Q-0001 (NGC 1) was rejected in QA, so it can't count toward this group."), text)
+    assert(!text.contains("(Pass)"), text)
+
+  test("a violation that no longer applies isn't described with the group's current limits"):
+    val text = build(change(unschedulable(minimum), ongoing()), ctx).text.value
+    assert(text.contains("The group can be completed again."), text)
+    assert(text.contains("These violations no longer apply:"), text)
+    assert(text.contains("The next observation started less than the minimum interval after G-2026B-0001-Q-0001 (NGC 1) completed."), text)
+    assert(!text.contains("1 h"), text)
+
   test("a non-strict minimum interval miss: an update saying the group isn't blocked"):
     val m = build(
       change(ongoing(), ongoing(permitted = List(minimum)), Map(minimum -> ViolationDetail.StartedTooSoon(2L.obsId.asRight, ts("2026-11-14T10:00:00Z")))),

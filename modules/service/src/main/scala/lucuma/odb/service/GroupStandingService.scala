@@ -183,8 +183,8 @@ object GroupStandingService:
 
       // Loads only the tree, not the rest of its program.  If the root has
       // just become a subgroup, it isn't found and its tree is removed.  The
-      // progress stored before is compared with the new, and the changes are
-      // left in `pending`.
+      // progress stored before is compared with the new, and the changes, if
+      // any, are left in `pending`.
       private def calculate(
         pid:     Program.Id,
         root:    Group.Id,
@@ -199,7 +199,8 @@ object GroupStandingService:
                 prog    = evs.view.mapValues(_.progress).toMap
                 ss      = GroupProgressEvaluator.standings(List(b), prog)
                 before <- selectStoredProgress(root, evs.keys.toList)
-                _      <- pending.set(Changes(pid, b, GroupChanges.changes(before, evs)).some)
+                cs      = GroupChanges.changes(before, evs)
+                _      <- pending.set(Option.when(cs.nonEmpty)(Changes(pid, b, cs)))
                 _      <- store(root, ss, prog, evs.values.flatMap(_.reevaluateAt).minOption)
               yield ()
             case _                         =>

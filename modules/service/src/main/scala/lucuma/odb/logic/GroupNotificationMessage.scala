@@ -121,8 +121,16 @@ object GroupNotificationMessage:
         o => ctx.observations.get(o).flatMap(_.qaState)
       )
 
+    // A violation that no longer applies, described without the group's
+    // constraints or its observations' QA states, which may have changed since
+    // it applied: a limit lowered to clear it, or an observation that passed.
+    private def neutralView(v: GroupConstraintViolation): GroupViolationView =
+      GroupViolationView.of(v, GroupConstraints.And.Default, _ => none)
+
     private def violation(v: GroupConstraintViolation): Line =
-      val w = view(v)
+      line(view(v))
+
+    private def line(w: GroupViolationView): Line =
       (Part.Text(w.before) :: w.element.map(element).toList ++ List(Part.Text(w.after)))
         .filter:
           case Part.Text(s) => s.nonEmpty
@@ -170,7 +178,7 @@ object GroupNotificationMessage:
       change.cause.toList.flatMap:
         case Cause.IntervalsStrict(true)  => List(text("The interval constraint was made strict, so its misses now block the group."))
         case Cause.IntervalsStrict(false) => List(text("The interval constraint is no longer strict, so its misses no longer block the group."))
-        case Cause.NoLongerApply(vs)      => text("These violations no longer apply:") :: vs.toList.map(violation)
+        case Cause.NoLongerApply(vs)      => text("These violations no longer apply:") :: vs.toList.map(v => line(neutralView(v)))
         case Cause.Other                  => List(text("The group or its observations changed."))
 
     private val status: List[(Line, List[Line])] =

@@ -4,8 +4,9 @@
 package lucuma.odb.service
 
 import cats.data.NonEmptyList
-import cats.effect.Concurrent
+import cats.effect.Temporal
 import cats.effect.syntax.concurrent.*
+import cats.effect.syntax.temporal.*
 import cats.syntax.all.*
 import grackle.Result
 import lucuma.core.data.EmailAddress
@@ -33,6 +34,8 @@ import skunk.codec.text.text
 import skunk.codec.text.varchar
 import skunk.implicits.*
 
+import scala.concurrent.duration.*
+
 /**
  * Emails a program's PI and contact scientists about changes of its groups'
  * progress (`GroupChanges`): new misses, waivers granted or withdrawn, and
@@ -58,7 +61,9 @@ trait GroupNotificationService[F[_]]:
   /**
    * Sends the emails, several at once, then records those that were sent.
    * Failures are logged rather than raised: the emails are a courtesy, and the
-   * change they tell about has been committed regardless.
+   * change they tell about has been committed regardless.  A send that takes
+   * longer than a few seconds is given up as failed, and not recorded, so
+   * that a slow mail provider can't hold up the group standing refresh.
    */
   def send(notifications: List[GroupNotificationService.Notification])(using NoTransaction[F]): F[Unit]
 
@@ -77,6 +82,9 @@ object GroupNotificationService:
 
   // How many emails are sent at once.
   private val ParallelSends: Int = 8
+
+  // How long a send may take before it is given up.
+  private val SendTimeout: FiniteDuration = 5.seconds
 
   // The users a change names: those who granted the waivers it reports, and
   // who withdrew those it withdrew.
@@ -108,7 +116,7 @@ object GroupNotificationService:
       case GroupTree.Root(_, cs) => cs.flatMap(branches)
       case GroupTree.Leaf(_)     => Nil
 
-  def instantiate[F[_]: Concurrent: Logger](emailConfig: Config.Email)(using Services[F]): GroupNotificationService[F] =
+  def instantiate[F[_]: Temporal: Logger](emailConfig: Config.Email)(using Services[F]): GroupNotificationService[F] =
     new GroupNotificationService[F]:
 
       override def prepare(
@@ -160,6 +168,7 @@ object GroupNotificationService:
         val failure = s"Could not send the email about group ${n.groupId} of ${n.programId} to ${to.value.value}"
         emailService
           .sendToProvider(emailConfig.invitationFrom, to, n.message.subject, n.message.text, n.message.html.some)
+          .timeout(SendTimeout)
           .flatMap:
             case Result.Success(id)       => id.some.pure[F]
             case Result.Warning(_, id)    => id.some.pure[F]
