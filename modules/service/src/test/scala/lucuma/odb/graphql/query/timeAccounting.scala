@@ -1899,6 +1899,71 @@ class timeAccounting extends OdbSuite with DatabaseOperations with TimeAccountin
       _           <- assertIO(runVisitorSweep, 0)
     yield ()
 
+  test("visitor: charged until the visit is ended"):
+    for
+      _           <- cleanup
+      (p, o, v)   <- recordVisitorVisit(futureTime)
+      _           <- insertSlew(p, o, v, future(0), future(10))
+      _           <- runTimeAccounting(o)
+      _           <- assertIO(visitFinalProgramTime(v), 10.sec)
+
+      // Ending the visit doesn't touch it, but the sweep notices.
+      _           <- endObservingAt(Site.GS, future(30))
+      _           <- assertIO(runVisitorSweep, 1)
+      _           <- runTimeAccounting(o)
+      _           <- expect(pi, invoiceQuery(o), invoiceExected(simpleInvoice(30.sec), Nil))
+      _           <- assertIO(runVisitorSweep, 0)
+
+      // Neither a later end nor a later visit makes a difference.
+      _           <- endObservingAt(Site.GS, future(40))
+      next        <- recordVisit(pi, serviceUser, mode, future(45), 1, 1, 1, 4600)
+      _           <- insertSequence(next, future(50), future(60))
+      _           <- assertIO(runVisitorSweep, 0)
+    yield ()
+
+  test("visitor: an ended visit isn't charged until dawn"):
+    for
+      _           <- cleanup
+      (p, o, v)   <- recordVisitorVisit(visitTime)
+      _           <- insertSlew(p, o, v, (-100).fromNightEnd, (-90).fromNightEnd)
+      _           <- endObservingAt(Site.GS, (-70).fromNightEnd)
+      _           <- runTimeAccounting(o)
+      _           <- expect(pi, invoiceQuery(o), invoiceExected(simpleInvoice(30.sec), Nil))
+    yield ()
+
+  test("visitor: a visit ended after dawn is charged until dawn"):
+    for
+      _           <- cleanup
+      (p, o, v)   <- recordVisitorVisit(visitTime)
+      _           <- insertSlew(p, o, v, (-20).fromNightEnd, (-10).fromNightEnd)
+      _           <- endObservingAt(Site.GS, 60.fromNightEnd)
+      _           <- runTimeAccounting(o)
+      _           <- expect(pi, invoiceQuery(o), invoiceExected(simpleInvoice(20.sec), Nil))
+    yield ()
+
+  test("visitor: an end at the other site, or before the last event, is ignored"):
+    for
+      _           <- cleanup
+      (p, o, v)   <- recordVisitorVisit(futureTime)
+      _           <- insertSlew(p, o, v, future(0), future(10))
+      _           <- runTimeAccounting(o)
+      _           <- endObservingAt(Site.GN, future(30))
+      _           <- endObservingAt(Site.GS, future(5))
+      _           <- assertIO(runVisitorSweep, 0)
+      _           <- assertIO(visitFinalProgramTime(v), 10.sec)
+    yield ()
+
+  test("ending a facility instrument visit doesn't change its charge"):
+    for
+      _           <- cleanup
+      v           <- recordVisit(pi, serviceUser, mode, visitTime, 1, 1, 1, 4700)
+      _           <- insertSequence(v, t00, t30)
+      _           <- endObservingAt(Site.GS, t10)
+      _           <- endObservingAt(Site.GS, t50)
+      _           <- runTimeAccounting(v.oid)
+      _           <- assertIO(visitFinalProgramTime(v.vid), 30.sec)
+    yield ()
+
   test("visitor: an earlier next visit shortens the charge"):
     for
       _           <- cleanup

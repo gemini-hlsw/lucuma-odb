@@ -1578,6 +1578,40 @@ type DeleteProposalResult {
   result: Boolean!
 }
 
+"Input for ending observing at a site for now."
+input EndObservingInput {
+  "The site where observing ended."
+  site: Site!
+
+  """
+  Time observing ended, if the client wishes to supply it.  When omitted, the
+  time the request is received by the ODB is used instead.  A supplied time that
+  is more than a day old, or in the future, is rejected.
+
+  This is where the charge of a visit made with a visitor instrument stops.  It
+  doesn't determine which visit is ended: that is the one in progress when the
+  ODB receives the request.
+  """
+  clientTime: Timestamp
+
+  """
+  Idempotency key, if any.  The IdempotencyKey may be provided by clients and is
+  used to enable problem-free retry in the case of failure.
+  """
+  idempotencyKey: IdempotencyKey
+}
+
+"The result of ending observing at a site for now."
+type EndObservingResult {
+  site: Site!
+
+  """
+  Time at which observing ended.  This is the client-supplied time when one was
+  provided, otherwise the time the request was received.
+  """
+  effectiveTime: Timestamp!
+}
+
 """
 Add or delete targets in an asterism
 """
@@ -4098,6 +4132,13 @@ type Mutation {
   Adds a new step event associated with the given step. Multiple events
   will be produced during the execution of a single step as it
   transitions through configure and observe stages.
+
+  The first event for a step fails with a `visit_ended` error if the ODB receives
+  it after the visit was ended (see `endObserving`), whatever its `clientTime`.
+  Record a new visit and use it to start the step.
+
+  A step that is already under way when its visit is ended can still finish: once
+  the ODB has received any event for the step, its later events are accepted.
   """
   addStepEvent(
     """
@@ -4257,6 +4298,29 @@ type Mutation {
   Deletes a materialized sequence, if any.
   """
   deleteSequence(input: DeleteSequenceInput!): DeleteSequenceResult!
+
+  """
+  Records that observing at a site is over for now, for example because the
+  telescope slewed to zenith or was parked.  This ends whatever visit is in
+  progress there.  Observing resumes with the next slew to an observation or
+  `recordVisit`; nothing has to be reopened.  Requires service access.
+
+  Ordinary observing doesn't need this, even with visitor instruments: moving on
+  to another observation is enough.  A visit made with a visitor instrument,
+  which records only slew events, is charged until it is ended, the next
+  chargeable visit at the site starts or the night is over.  Any other visit is
+  charged until its last event, whether it is ended or not.
+
+  Continuing the same observation after `endObserving` requires a new visit,
+  which is opened by the next slew to it or by `recordVisit`.  Starting a step in
+  the ended visit fails with a `visit_ended` error, but a step that is already
+  under way can finish.  A client that executes sequences must therefore record a
+  new visit before it continues one (see `Visit.isCurrent`).
+
+  Visits for daytime calibrations aren't ended.  It is not an error if there is no
+  visit in progress.
+  """
+  endObserving(input: EndObservingInput!): EndObservingResult!
 
   """
   Inserts the GCAL steps corresponding to one or more smart GCAL types (e.g.,
@@ -16841,8 +16905,9 @@ execution event other than a slew, and completes with its last event, as in
 slews, is instead timed by its time charge: it starts with its first slew and
 completes where its charge ends, as in its visits'
 `timeChargeInvoice.interval`.  The charge end is recorded some time after the
-fact (the charge runs until the next chargeable visit at the site starts or the
-night ends), and until then the observation completes at its slew.
+fact (the charge runs until the visit is ended with `endObserving`, the next
+chargeable visit at the site starts or the night ends), and until then the
+observation completes at its slew.
 
 A complete observation whose QA state (see `ObservationQa.state`) is `USABLE`
 or `FAIL` is rejected: it never counts as complete, and it isn't checked
@@ -21557,6 +21622,9 @@ type Query {
     """
     includeDeleted: Boolean! = false
   ): TargetSelectResult!
+
+  "Selects the visit with the given id, if found and readable."
+  visit(visitId: VisitId!): Visit
 }
 
 type RadialVelocity {
@@ -24247,10 +24315,10 @@ type TimeChargeInvoice {
   The interval over which the raw 'executionTime' was measured, before any
   discounts.  For most visits this is the same as the visit's own 'interval',
   from its first execution event to its last.  Visitor instrument visits,
-  which record only slew events, are charged from the slew until the next
-  chargeable visit at the site starts or, once the night is over, until
-  nautical dawn, so for them it extends to that point.  Null if the visit has
-  no events.
+  which record only slew events, are charged from the slew until the visit is
+  ended with `endObserving`, the next chargeable visit at the site starts or,
+  once the night is over, until nautical dawn, so for them it extends to that
+  point.  Null if the visit has no events.
   """
   interval: TimestampInterval
 
@@ -24430,7 +24498,7 @@ interface UnchargedTime {
 """
 Time between the end of one visit's charge and the start of the next visit.  A
 visit made with a visitor instrument is charged until the next one starts, so it
-is never followed by a gap.
+is followed by a gap only if it was ended first with `endObserving`.
 """
 type UnchargedGap implements UnchargedTime {
   category: UnchargedTimeCategory!
@@ -24441,7 +24509,10 @@ type UnchargedGap implements UnchargedTime {
   "When it was.  Never overlaps any other uncharged time at the site."
   interval: TimestampInterval!
 
-  "The last event of the visit before the gap."
+  """
+  The last event of the visit before the gap.  The gap starts with it, unless the
+  visit was made with a visitor instrument.
+  """
   precedingEvent: ExecutionEvent!
 
   "The first event of the visit after the gap."
@@ -24476,7 +24547,10 @@ type UnchargedEndOfNight implements UnchargedTime {
   "When it was.  Never overlaps any other uncharged time at the site."
   interval: TimestampInterval!
 
-  "The last event of the last visit."
+  """
+  The last event of the last visit.  The interval starts with it, unless the visit
+  was made with a visitor instrument.
+  """
   precedingEvent: ExecutionEvent!
 }
 
@@ -24662,6 +24736,22 @@ type Visit {
 
   "Site of the visit."
   site: Site!
+
+  """
+  Whether the observation can continue in this visit.  If not, it requires a new
+  one, so a client that executes sequences should check this before it starts or
+  continues a sequence and call `recordVisit` if it is false.
+
+  A visit that uses the telescope is current if it is the site's most recent such
+  visit of the current observing night, which runs from 14:00 to 14:00 local time,
+  and it hasn't been ended with `endObserving`.  A daytime calibration's visit
+  is current if it is the observation's most recent visit of the current observing
+  night.
+
+  The value can change at any time, for example when the telescope slews to
+  another observation.
+  """
+  isCurrent: Boolean!
 
   """
   Time interval from the visit's first execution event to its last.  For the

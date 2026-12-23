@@ -67,11 +67,11 @@ trait TimeAccountingService[F[_]] {
 
   /**
    * A visitor instrument visit's charge depends on when the next chargeable
-   * visit at the site starts and on whether its night is over (see
-   * `VisitInfo.visitorEnd`), neither of which touches the visit itself.  This
-   * finds up to `limit` recent visitor visits whose charge would now end
-   * differently than when it was last computed, and marks them as needing an
-   * update.  Visits with a time charge correction are left alone: staff have
+   * visit at the site starts, on when the visit is ended and on whether its
+   * night is over (see `VisitInfo.visitorEnd`), none of which touches the visit
+   * itself.  This finds up to `limit` recent visitor visits whose charge would
+   * now end differently than when it was last computed, and marks them as needing
+   * an update.  Visits with a time charge correction are left alone: staff have
    * taken them over.  Each visit is marked in a transaction of its own so that
    * only one observation is ever locked at a time.  A failure to mark one visit
    * does not keep the others from being marked; the first failure is raised
@@ -199,6 +199,8 @@ object TimeAccountingService {
    * @param lastEvent time of the visit's last execution event, if any
    * @param nextVisitStart start of the next chargeable visit at the same site,
    *                       if any (only looked up for visitor visits)
+   * @param endedAt when the visit was ended (see `VisitService.endObserving`), if
+   *                it was (only looked up for visitor visits)
    * @param version version of the time accounting rules that produced the
    *                visit's stored charge (see `TimeAccounting.version`)
    */
@@ -207,16 +209,18 @@ object TimeAccountingService {
     night:          ObservingNight,
     lastEvent:      Option[Timestamp],
     nextVisitStart: Option[Timestamp],
+    endedAt:        Option[Timestamp],
     version:        Short
   ) {
 
     /**
      * Visitor instruments are not executed with Observe, so their visits have
      * only the slew event(s) recorded by Navigate.  They are charged from the
-     * slew until the next chargeable visit at the site starts or, once the
-     * night is over, until nautical dawn, whichever comes first.  While the
-     * night is in progress and no other visit has started, nothing beyond the
-     * recorded events is charged.
+     * slew until the visit is ended, the next chargeable visit at the site
+     * starts or, once the night is over, until nautical dawn, whichever comes
+     * first.  While the night is in progress, the visit hasn't been ended and
+     * no other visit has started, nothing beyond the recorded events is
+     * charged.
      *
      * @param now the current time
      * @return the end of the charged interval, when it extends past the last
@@ -226,7 +230,7 @@ object TimeAccountingService {
       val dawn = night.nauticalTwilight.end
       for {
         last <- lastEvent.filter(_ => isVisitor)
-        end  <- nextVisitStart.map(_.min(dawn)).orElse(Option.when(now >= dawn)(dawn))
+        end  <- (nextVisitStart.toList ++ endedAt).minimumOption.map(_.min(dawn)).orElse(Option.when(now >= dawn)(dawn))
         if end > last
       } yield end
     }
@@ -701,13 +705,17 @@ object TimeAccountingService {
         )
       """
 
-    private val visit_info: Decoder[VisitInfo] =
-      (bool *: site *: core_timestamp *: core_timestamp.opt *: core_timestamp.opt *: int2).map:
-        case (isVisitor, site, time, last, next, version) =>
-          VisitInfo(isVisitor, ObservingNight.fromSiteAndInstant(site, time.toInstant), last, next, version)
+    // When visit `v` was ended, if it was.
+    private val EndedAt: Fragment[Void] =
+      sql"visit_ended_at(v.c_site, v.c_end)"
 
-    // The next visit only matters for visitor visits, so it isn't looked up
-    // for the others.
+    private val visit_info: Decoder[VisitInfo] =
+      (bool *: site *: core_timestamp *: core_timestamp.opt *: core_timestamp.opt *: core_timestamp.opt *: int2).map:
+        case (isVisitor, site, time, last, next, ended, version) =>
+          VisitInfo(isVisitor, ObservingNight.fromSiteAndInstant(site, time.toInstant), last, next, ended, version)
+
+    // The next visit and the visit's end only matter for visitor visits, so they
+    // aren't looked up for the others.
     val SelectVisitInfo: Query[Visit.Id, VisitInfo] =
       sql"""
         SELECT
@@ -716,6 +724,7 @@ object TimeAccountingService {
           v.c_effective_time,
           v.c_end,
           CASE WHEN i.c_is_visitor THEN $NextVisitStart END,
+          CASE WHEN i.c_is_visitor THEN $EndedAt END,
           v.c_ta_version
         FROM
           t_visit v
@@ -740,6 +749,7 @@ object TimeAccountingService {
           v.c_effective_time,
           v.c_end,
           $NextVisitStart,
+          $EndedAt,
           v.c_ta_version,
           v.c_ta_visitor_end
         FROM

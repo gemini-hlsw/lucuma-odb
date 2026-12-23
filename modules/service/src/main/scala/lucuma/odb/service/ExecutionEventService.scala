@@ -193,11 +193,15 @@ object ExecutionEventService:
         def invalidStep: OdbError.InvalidStep =
           OdbError.InvalidStep(input.stepId, Some(s"Step '${input.stepId}' not found"))
 
+        def visitEnded: OdbError.VisitEnded =
+          OdbError.VisitEnded(input.visitId, Some(s"Step '${input.stepId}' cannot be started because visit '${input.visitId}' has ended. Record a new visit to continue."))
+
         val insert: F[Result[(Id, Boolean)]] =
           session
             .option(Statements.InsertStepEvent)(input)
             .map(_.toResult(invalidStep.asProblem))
             .recoverWith:
+              case VisitEndedError()               => visitEnded.asFailureF
               case ClientTimeError()               => invalidEventTime.asFailureF
               case SqlState.CheckViolation(_)      => invalidVisit.asFailureF
               case SqlState.ForeignKeyViolation(_) => invalidStep.asFailureF

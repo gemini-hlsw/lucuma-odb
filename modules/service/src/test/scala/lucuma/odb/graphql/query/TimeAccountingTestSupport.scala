@@ -12,6 +12,7 @@ import lucuma.core.enums.AtomStage
 import lucuma.core.enums.DatasetStage
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.SequenceCommand
+import lucuma.core.enums.Site
 import lucuma.core.enums.SlewStage
 import lucuma.core.enums.StepStage
 import lucuma.core.enums.VisitorObservingModeType
@@ -294,7 +295,14 @@ trait TimeAccountingTestSupport extends ExecutionTestSupportForGmos:
   // are not overlapping.
   def cleanup: IO[Unit] =
     withSession: s =>
-      s.execute(sql"DELETE FROM t_execution_event".command).void
+      s.execute(sql"DELETE FROM t_execution_event".command) *>
+      s.execute(sql"DELETE FROM t_observing_end".command).void
+
+  // Ends observing at the site at the given time, which may be one that
+  // `endObserving` would reject.
+  def endObservingAt(s: Site, when: Timestamp): IO[Unit] =
+    withSession: session =>
+      session.execute(sql"INSERT INTO t_observing_end (c_site, c_recorded_time) VALUES ($site, $core_timestamp)".command)((s, when)).void
 
   def insertEvents(
     pid:    Program.Id,

@@ -244,6 +244,32 @@ class unchargedTimes extends OdbSuite with DatabaseOperations with TimeAccountin
            )
     yield ()
 
+  test("a visitor visit that was ended is followed by a gap or the end of the night"):
+    for
+      _  <- reset
+      a  <- visitorVisit(t(10), t(12))
+      _  <- endObservingAt(Site.GS, t(60))
+      b  <- facilityVisit(t(90), t(120))
+      c  <- visitorVisit(t(120), t(122))
+      _  <- endObservingAt(Site.GS, t(150))
+      // These intervals start where the visit was ended, not at an event.
+      es <- query(staff, unchargedTimesQuery("matches { category interval { start end } }"))
+      _   = assertEquals(
+              es.hcursor.downFields("unchargedTimes", "matches").values.toList.flatten.map: m =>
+                val i = m.hcursor
+                (
+                  i.downField("category").require[String],
+                  i.downFields("interval", "start").require[Timestamp],
+                  i.downFields("interval", "end").require[Timestamp]
+                ),
+              List(
+                ("START_OF_NIGHT", dusk,   t(10)),
+                ("GAP",            t(60),  t(90)),
+                ("END_OF_NIGHT",   t(150), dawn)
+              )
+            )
+    yield ()
+
   test("a visitor visit from before dusk"):
     for
       _ <- reset

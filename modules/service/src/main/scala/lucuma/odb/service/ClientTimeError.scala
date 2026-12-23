@@ -6,9 +6,9 @@ package lucuma.odb.service
 import skunk.exception.PostgresErrorException
 
 /**
- * The client-time validation triggers on t_execution_event and t_visit raise a
- * dedicated SQLSTATE when a client-supplied event/visit time is outside the
- * accepted range.  Matching on that exact code (rather than "any raised
+ * The client-time validation triggers on t_execution_event, t_visit and
+ * t_observing_end raise a dedicated SQLSTATE when a client-supplied time is
+ * outside the accepted range.  Matching on that exact code (rather than "any raised
  * exception") guarantees we only translate *this* error into a typed OdbError and
  * let every other database error propagate untouched.
  *

@@ -5,11 +5,14 @@ package lucuma.odb.graphql
 package mapping
 
 import cats.effect.Resource
+import cats.syntax.functor.*
 import eu.timepit.refined.cats.given
 import grackle.Query.Binding
 import grackle.Query.EffectHandler
 import grackle.QueryCompiler.Elab
+import grackle.Result
 import grackle.TypeRef
+import io.circe.syntax.*
 import lucuma.core.model.ExecutionEvent
 import lucuma.core.model.User
 import lucuma.core.model.Visit
@@ -39,6 +42,7 @@ trait VisitMapping[F[_]] extends VisitTable[F]
                             with GmosStaticTables[F]
                             with GnirsStaticTable[F]
                             with Igrins2StaticTable[F]
+                            with KeyValueEffectHandler[F]
                             with ScorpioStaticTable[F]
                             with ObservationView[F]
                             with Predicates[F]
@@ -56,6 +60,7 @@ trait VisitMapping[F[_]] extends VisitTable[F]
       SqlField("clientTime",    VisitTable.ClientTime),
       SqlField("effectiveTime", VisitTable.EffectiveTime),
       SqlField("site",          VisitTable.Site),
+      EffectField("isCurrent", isCurrentHandler, List("id")),
       EffectField("interval", intervalHandler, List("id")),
       SqlObject("atomRecords"),
       SqlObject("datasets"),
@@ -99,5 +104,15 @@ trait VisitMapping[F[_]] extends VisitTable[F]
 
   private lazy val intervalHandler: EffectHandler[F] =
     eventRangeEffectHandler[Visit.Id]("id", services, executionEventService.visitRange)
+
+  private lazy val isCurrentHandler: EffectHandler[F] =
+    keyedBatchEffectHandler[Visit.Id, Boolean](
+      readKey      = _.fieldAs[Visit.Id]("id"),
+      calculateAll = (vids, _) =>
+        services.useTransactionally:
+          visitService.filterCurrent(vids).map: current =>
+            vids.map(vid => vid -> Result(current(vid))).toMap,
+      encode       = (_, isCurrent) => Result(isCurrent.asJson)
+    )
 
 }

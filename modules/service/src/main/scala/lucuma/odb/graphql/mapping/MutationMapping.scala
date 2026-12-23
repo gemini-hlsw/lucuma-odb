@@ -104,6 +104,7 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
       DeleteProgramUser,
       DeleteProposal,
       DeleteSequence,
+      EndObserving,
       InsertSmartGcal,
       LinkUser,
       UnfreezeTimeAccounting,
@@ -621,6 +622,16 @@ trait MutationMapping[F[_]] extends AccessControl[F] with UserEnv {
         requireStaffAccess:
           proposalService.deleteProposal(input).nestMap: b =>
             Json.obj("result" -> b.asJson)
+
+  private lazy val EndObserving =
+    MutationField.json("endObserving", EndObservingInput.Binding): input =>
+      services.useTransactionally:
+        requireServiceAccess:
+          visitService.endObserving(input).nestMap: time =>
+            Json.obj(
+              "site"          -> input.site.tag.toUpperCase.asJson,
+              "effectiveTime" -> time.asJson
+            )
 
   private lazy val DeleteSequence =
     MutationField("deleteSequence", DeleteSequenceInput.Binding): (input, child) =>
