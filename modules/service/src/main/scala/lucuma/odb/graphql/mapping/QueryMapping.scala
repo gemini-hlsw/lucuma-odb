@@ -127,7 +127,8 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       SqlObject("tooTrigger"),
       SqlObject("tooTriggers"),
       SqlObject("tooTriggerChronicleEntries"),
-      RootEffect.computeChild("unchargedTimes")(unchargedTimes)
+      RootEffect.computeChild("unchargedTimes")(unchargedTimes),
+      SqlObject("visit")
     )
 
   lazy val QueryElaborator: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
@@ -158,7 +159,8 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
       TooTrigger_,
       TooTriggers,
       TooTriggerChronicleEntries,
-      UnchargedTimes
+      UnchargedTimes,
+      Visit
     ).combineAll
 
   import Services.Syntax.*
@@ -1061,5 +1063,17 @@ trait QueryMapping[F[_]] extends Predicates[F] with UserEnv {
           }
     }
   }
+
+  private lazy val Visit: PartialFunction[(TypeRef, String, List[Binding]), Elab[Unit]] =
+    case (QueryType, "visit", List(
+      VisitIdBinding("visitId", rVid)
+    )) =>
+      withUser:
+        Elab.transformChild: child =>
+          rVid.map: vid =>
+            Unique(Filter(And(
+              Predicates.visit.id.eql(vid),
+              Predicates.visit.observation.program.isVisibleTo(user)
+            ), child))
 
 }

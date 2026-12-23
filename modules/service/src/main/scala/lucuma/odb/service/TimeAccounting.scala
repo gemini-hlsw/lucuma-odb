@@ -47,7 +47,7 @@ object TimeAccounting {
      * description of the change.  A startup check requires it to match the
      * latest version in `t_time_accounting_version`.
      */
-    val Current: Short = 2
+    val Current: Short = 3
 
   }
 

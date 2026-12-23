@@ -74,6 +74,7 @@ enum OdbError:
   case InvalidConfiguration(detail: Option[String] = None)
   case InvalidWorkflowTransition(currentState: ObservationWorkflowState, requestedState: ObservationWorkflowState, detail: Option[String] = None)
   case RemoteServiceCallError(detail: Option[String] = None)
+  case VisitEnded(visitId: Visit.Id, detail: Option[String] = None)
 
 object OdbError:
 
@@ -110,6 +111,7 @@ object OdbError:
     case InvalidConfiguration         extends Tag("invalid_configuration")
     case InvalidWorkflowTransition    extends Tag("invalid_workflow_transition")
     case RemoteServiceCallError       extends Tag("remote_service_call_error")
+    case VisitEnded                   extends Tag("visit_ended")
 
   private[data]  object Tag:
 
@@ -147,6 +149,7 @@ object OdbError:
       case InvalidConfiguration(_)            => Tag.InvalidConfiguration
       case InvalidWorkflowTransition(_, _, _) => Tag.InvalidWorkflowTransition
       case RemoteServiceCallError(_)          => Tag.RemoteServiceCallError
+      case VisitEnded(_, _)                   => Tag.VisitEnded
 
   def defaultMessage(e: OdbError): String =
     e match
@@ -176,6 +179,7 @@ object OdbError:
       case InvalidConfiguration(_)            => "Observation configuration is incomplete."
       case InvalidWorkflowTransition(a, b, _) => s"Workflow state cannot be changed from $a to $b."
       case RemoteServiceCallError(_)          => "Error attempting to call a remote service."
+      case VisitEnded(v, _)                   => s"Visit $v has ended. Record a new visit to continue."
 
   private def data(e: OdbError): JsonObject =
     e match
@@ -205,6 +209,7 @@ object OdbError:
       case InvalidConfiguration(_)            => JsonObject()
       case InvalidWorkflowTransition(a, b, _) => JsonObject("currentState" -> a.asJson, "requestedState" -> b.asJson)
       case RemoteServiceCallError(_)          => JsonObject()
+      case VisitEnded(v, _)                   => JsonObject("visitId" -> v.asJson)
 
   private def decode(d: Tag, detail: Option[String], c: ACursor): Decoder.Result[OdbError] =
     d match
@@ -234,6 +239,7 @@ object OdbError:
       case Tag.InvalidConfiguration         => InvalidConfiguration(detail).asRight
       case Tag.InvalidWorkflowTransition    => (c.downField("currentState").as[ObservationWorkflowState], c.downField("requestedState").as[ObservationWorkflowState]).mapN(InvalidWorkflowTransition(_, _, detail))
       case Tag.RemoteServiceCallError       => RemoteServiceCallError(detail).asRight
+      case Tag.VisitEnded                   => c.downField("visitId").as[Visit.Id].map(VisitEnded(_, detail))
 
   private object Field:
     private val Prefix = "odb_error"

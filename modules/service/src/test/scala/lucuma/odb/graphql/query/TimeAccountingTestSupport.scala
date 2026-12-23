@@ -12,6 +12,7 @@ import lucuma.core.enums.AtomStage
 import lucuma.core.enums.DatasetStage
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.SequenceCommand
+import lucuma.core.enums.Site
 import lucuma.core.enums.SlewStage
 import lucuma.core.enums.StepStage
 import lucuma.core.enums.VisitorObservingModeType
@@ -28,6 +29,7 @@ import lucuma.core.util.Gid
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.odb.util.Codecs.*
+import skunk.codec.numeric.int8
 import skunk.codec.text.text
 import skunk.syntax.all.*
 
@@ -294,7 +296,18 @@ trait TimeAccountingTestSupport extends ExecutionTestSupportForGmos:
   // are not overlapping.
   def cleanup: IO[Unit] =
     withSession: s =>
-      s.execute(sql"DELETE FROM t_execution_event".command).void
+      s.execute(sql"DELETE FROM t_execution_event".command) *>
+      s.execute(sql"DELETE FROM t_observing_end".command).void
+
+  // Ends observing at the site at the given time, which may be one that
+  // `endObserving` would reject.  The client time is set afterwards because only
+  // inserts are checked.
+  def endObservingAt(s: Site, when: Timestamp, clientTime: Option[Timestamp] = none): IO[Unit] =
+    withSession: session =>
+      for
+        id <- session.unique(sql"INSERT INTO t_observing_end (c_site, c_recorded_time) VALUES ($site, $core_timestamp) RETURNING c_observing_end_id".query(int8))((s, when))
+        _  <- clientTime.traverse_(t => session.execute(sql"UPDATE t_observing_end SET c_client_time = $core_timestamp WHERE c_observing_end_id = $int8".command)((t, id)))
+      yield ()
 
   def insertEvents(
     pid:    Program.Id,
