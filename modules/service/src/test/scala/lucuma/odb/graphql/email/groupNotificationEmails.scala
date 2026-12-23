@@ -16,6 +16,7 @@ import lucuma.core.model.Program
 import lucuma.core.model.StandardRole
 import lucuma.core.model.User
 import lucuma.core.model.UserProfile
+import lucuma.core.syntax.ids.*
 import lucuma.core.syntax.timespan.*
 import lucuma.odb.graphql.ACursorOps
 import lucuma.odb.graphql.TestUsers
@@ -33,7 +34,7 @@ class groupNotificationEmails extends GroupTestSupport:
 
   // Staff who aren't users of the program, named by their ORCID profile.
   val namedStaff: User =
-    TestUsers.Standard(5, StandardRole.Staff(StandardRole.Id.fromLong(34).get), givenName = "Grace".some, familyName = "Hopper".some)
+    TestUsers.Standard(5, StandardRole.Staff(34L.roleId), givenName = "Grace".some, familyName = "Hopper".some)
 
   override val validUsers: List[User] =
     List(pi, pi2, serviceUser, staff, namedStaff)

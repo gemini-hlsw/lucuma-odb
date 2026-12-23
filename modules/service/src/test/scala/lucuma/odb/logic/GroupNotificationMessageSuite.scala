@@ -13,7 +13,6 @@ import lucuma.core.enums.GroupStatus
 import lucuma.core.enums.ObservationQaState
 import lucuma.core.model.Attribution
 import lucuma.core.model.Group
-import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.User
 import lucuma.core.model.group.GroupConstraintViolation
@@ -22,6 +21,7 @@ import lucuma.core.model.group.GroupConstraintViolation.Waivable
 import lucuma.core.model.group.GroupConstraintWaiver
 import lucuma.core.model.group.GroupConstraints
 import lucuma.core.model.group.GroupProgress
+import lucuma.core.syntax.ids.*
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.odb.logic.GroupChanges.Ancestor
@@ -35,13 +35,11 @@ import java.time.Instant
 
 class GroupNotificationMessageSuite extends FunSuite:
 
-  def gid(n: Long): Group.Id       = Group.Id.fromLong(n).get
-  def oid(n: Long): Observation.Id = Observation.Id.fromLong(n).get
   def ts(s: String): Timestamp     = Timestamp.unsafeFromInstant(Instant.parse(s))
 
-  val pid: Program.Id  = Program.Id.fromLong(5).get
-  val staff: User.Id   = User.Id.fromLong(7).get
-  val pi: User.Id      = User.Id.fromLong(8).get
+  val pid: Program.Id  = 5L.programId
+  val staff: User.Id   = 7L.userId
+  val pi: User.Id      = 8L.userId
   val One: NonNegInt   = NonNegInt.unsafeFrom(1)
   val Two: PosInt      = PosInt.unsafeFrom(2)
 
@@ -62,17 +60,17 @@ class GroupNotificationMessageSuite extends FunSuite:
       label        = "G-2026B-0001-Q",
       title        = "Spirals & <bars>".some,
       exploreUrl   = uri"https://explore.example",
-      groups       = Map(gid(1) -> GroupInfo("Pairs".some, and), gid(2) -> GroupInfo(None, and)),
-      observations = Map(oid(1) -> ObservationInfo("G-2026B-0001-Q-0001".some, "NGC 1".some, ObservationQaState.Fail.some)),
+      groups       = Map(1L.groupId -> GroupInfo("Pairs".some, and), 2L.groupId -> GroupInfo(None, and)),
+      observations = Map(1L.obsId -> ObservationInfo("G-2026B-0001-Q-0001".some, "NGC 1".some, ObservationQaState.Fail.some)),
       revocations  = Map.empty,
       users        = Map(staff -> "Ada Lovelace")
     )
 
-  val minimum: Waivable = Waivable.MinimumInterval(oid(1).asRight)
-  val maximum: Waivable = Waivable.MaximumInterval(oid(1).asRight)
+  val minimum: Waivable = Waivable.MinimumInterval(1L.obsId.asRight)
+  val maximum: Waivable = Waivable.MaximumInterval(1L.obsId.asRight)
 
-  def change(before: GroupProgress, after: GroupProgress, details: Map[Waivable, ViolationDetail] = Map.empty, group: Long = 1): GroupChanges.Change =
-    GroupChanges.change(gid(group), before, Evaluation(after, None, details)).getOrElse(fail("Expected a change"))
+  def change(before: GroupProgress, after: GroupProgress, details: Map[Waivable, ViolationDetail] = Map.empty, group: Group.Id = 1L.groupId): GroupChanges.Change =
+    GroupChanges.change(group, before, Evaluation(after, None, details)).getOrElse(fail("Expected a change"))
 
   def ongoing(waived: List[GroupConstraintWaiver] = Nil, permitted: List[Waivable] = Nil): GroupProgress =
     GroupProgress.Ongoing(One, Two, None, waived, permitted)
@@ -82,31 +80,31 @@ class GroupNotificationMessageSuite extends FunSuite:
 
   def waiver(v: Waivable, reason: Option[String]): GroupConstraintWaiver =
     GroupConstraintWaiver(
-      GroupConstraintWaiver.Id.fromLong(3).get,
-      gid(1),
+      3L.waiverId,
+      1L.groupId,
       v,
       Attribution(staff, ts("2026-11-14T09:20:00Z"), reason.map(NonEmptyString.unsafeFrom)),
       None
     )
 
   test("a rejected observation gives its QA state, and a waivable violation the advice Explore shows"):
-    val m = build(change(ongoing(), unschedulable(Waivable.RejectedElement(oid(1).asRight))), ctx)
+    val m = build(change(ongoing(), unschedulable(Waivable.RejectedElement(1L.obsId.asRight))), ctx)
     val text = m.text.value
     assert(text.contains("New miss: G-2026B-0001-Q-0001 (NGC 1) was rejected in QA (Fail), so it can't count toward this group."), text)
     assert(text.contains("It can be waived. Waive this if the group no longer needs it."), text)
 
   test("a non-strict minimum interval miss: an update saying the group isn't blocked"):
     val m = build(
-      change(ongoing(), ongoing(permitted = List(minimum)), Map(minimum -> ViolationDetail.StartedTooSoon(oid(2).asRight, ts("2026-11-14T10:00:00Z")))),
+      change(ongoing(), ongoing(permitted = List(minimum)), Map(minimum -> ViolationDetail.StartedTooSoon(2L.obsId.asRight, ts("2026-11-14T10:00:00Z")))),
       ctx
     )
     assertEquals(m.subject.value, "[G-2026B-0001-Q] Group Pairs: timing constraint update")
     val text = m.text.value
     assert(text.contains("New miss: The next observation started less than 1 h after G-2026B-0001-Q-0001 (NGC 1) completed."), text)
-    assert(text.contains(s"${oid(2)} started on 2026 Nov 14 10:00 UTC."), text)
+    assert(text.contains(s"${2L.obsId} started on 2026 Nov 14 10:00 UTC."), text)
     assert(text.contains("It doesn't block the group."), text)
     assert(text.contains("The group isn't blocked."), text)
-    assert(text.contains(s"https://explore.example/$pid/observation/${gid(1)}"), text)
+    assert(text.contains(s"https://explore.example/$pid/observation/${1L.groupId}"), text)
 
   test("a new blocking miss: the group can no longer be completed"):
     val m = build(change(ongoing(), unschedulable(maximum), Map(maximum -> ViolationDetail.DeadlinePassed(ts("2026-11-16T09:20:00Z")))), ctx)
@@ -135,15 +133,15 @@ class GroupNotificationMessageSuite extends FunSuite:
     assert(text.contains(s"Withdrawn by $pi on 2026 Nov 15 12:00 UTC. Reason: Data unusable"), text)
 
   test("a group with no name is named by its id"):
-    val m = build(change(ongoing(), ongoing(permitted = List(minimum)), group = 2), ctx)
-    assertEquals(m.subject.value, s"[G-2026B-0001-Q] Group ${gid(2)}: timing constraint update")
+    val m = build(change(ongoing(), ongoing(permitted = List(minimum)), group = 2L.groupId), ctx)
+    assertEquals(m.subject.value, s"[G-2026B-0001-Q] Group ${2L.groupId}: timing constraint update")
 
   test("an unwaivable violation says how to fix it"):
     val m = build(change(ongoing(), unschedulable(Unwaivable.SameNightMultipleSites)), ctx)
     assert(m.text.value.contains("It can't be waived. Move all observations to one site, or turn off “same night”."), m.text.value)
 
   test("the enclosing groups a subgroup's change affected are listed"):
-    val c = change(ongoing(), unschedulable(maximum), group = 2).copy(ancestors = List(Ancestor(gid(1), GroupStatus.Ongoing, GroupStatus.Unschedulable)))
+    val c = change(ongoing(), unschedulable(maximum), group = 2L.groupId).copy(ancestors = List(Ancestor(1L.groupId, GroupStatus.Ongoing, GroupStatus.Unschedulable)))
     assert(build(c, ctx).text.value.contains("Enclosing group Pairs can no longer be completed."))
 
   test("the html escapes the program title"):
