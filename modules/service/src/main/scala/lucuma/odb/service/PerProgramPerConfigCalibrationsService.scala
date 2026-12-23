@@ -476,7 +476,10 @@ object PerProgramPerConfigCalibrationsService:
           northLongSlit <- gmosLongSlitService.selectNorth(in(ObservingModeType.GmosNorthLongSlit))
           southLongSlit <- gmosLongSlitService.selectSouth(in(ObservingModeType.GmosSouthLongSlit))
           southIfu      <- gmosIfuService.selectSouth(in(ObservingModeType.GmosSouthIfu))
-        yield keys(Site.GN, northLongSlit) ++ keys(Site.GS, southLongSlit) ++ keys(Site.GS, southIfu)
+          northMos      <- gmosMosService.selectNorth(in(ObservingModeType.GmosNorthMos))
+          southMos      <- gmosMosService.selectSouth(in(ObservingModeType.GmosSouthMos))
+        yield keys(Site.GN, northLongSlit) ++ keys(Site.GS, southLongSlit) ++ keys(Site.GS, southIfu) ++
+          keys(Site.GN, northMos) ++ keys(Site.GS, southMos)
 
       // One dark observation per nod & shuffle configuration in use, with the
       // mode of the lowest-id observation that has it.  A dark whose
@@ -877,7 +880,9 @@ object PerProgramPerConfigCalibrationsService:
       Map(
         ObservingModeType.GmosNorthLongSlit -> "t_gmos_north_long_slit",
         ObservingModeType.GmosSouthLongSlit -> "t_gmos_south_long_slit",
-        ObservingModeType.GmosSouthIfu      -> "t_gmos_south_ifu"
+        ObservingModeType.GmosSouthIfu      -> "t_gmos_south_ifu",
+        ObservingModeType.GmosNorthMos      -> "t_gmos_north_mos",
+        ObservingModeType.GmosSouthMos      -> "t_gmos_south_mos"
       )
 
     def updateBinning(table: String): Command[(GmosBinning, GmosBinning, Observation.Id)] =

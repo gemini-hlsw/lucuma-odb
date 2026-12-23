@@ -285,3 +285,26 @@ class calibrations_gmosNodAndShuffleDark
       _             <- recalc(pid, oid)
       darks         <- darksOf(pid)
     yield assertEquals(darks.size, 1)
+
+  // Without a mask, as that is enough for the option to resolve: the dark
+  // takes the mode, and so the mask, of the observation it calibrates.
+  test("a GMOS North MOS nod & shuffle observation gets a dark, kept by a second pass"):
+    val mos: String =
+      """
+        gmosNorthMos: {
+          grating: R831_G5302
+          filter: R_PRIME
+          customMask: { slitWidth: CUSTOM_WIDTH_0_50 }
+          centralWavelength: { nanometers: 500 }
+          nodAndShuffle: { explicitShuffleCycles: 5 }
+        }
+      """
+    for
+      (pid, _, oid) <- withObservation(mos)
+      _             <- recalc(pid, oid)
+      first         <- darksOf(pid)
+      _             <- recalc(pid, oid)
+      second        <- darksOf(pid)
+    yield
+      assertEquals(first.size, 1)
+      assertEquals(second, first)

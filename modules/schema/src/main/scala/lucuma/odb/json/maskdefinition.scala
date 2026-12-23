@@ -3,9 +3,11 @@
 
 package lucuma.odb.json
 
+import cats.syntax.either.*
 import cats.syntax.eq.*
 import eu.timepit.refined.types.string.NonEmptyString
 import io.circe.Decoder
+import io.circe.DecodingFailure
 import io.circe.Encoder
 import io.circe.Json
 import io.circe.refined.given
@@ -20,6 +22,7 @@ import lucuma.core.math.HourAngle
 import lucuma.core.math.Redshift
 import lucuma.core.math.syntax.units.*
 import lucuma.core.model.mos.MosMaskProvenance
+import lucuma.core.model.mos.MosNodAndShuffle
 import lucuma.core.model.mos.MosObjectId
 import lucuma.core.util.Timestamp
 import lucuma.odb.data.MaskDefinition
@@ -163,6 +166,48 @@ trait MaskDefinitionCodec:
         z        <- c.downField("redshift").as[Option[Redshift]]
       yield MaskSlit(MosObjectId(id), coords, x, y, width, length, along, across, tilt, priority, mag, z)
 
+  // Null for a mask that was not designed for nod & shuffle.  The fields of
+  // the other design are null.
+  given Encoder[MosNodAndShuffle] =
+    Encoder.instance:
+      case MosNodAndShuffle.None                                       =>
+        Json.Null
+      case MosNodAndShuffle.MicroShuffle(distance, binning, slitLength) =>
+        Json.obj(
+          "shuffleDistance" -> distance.asJson,
+          "binning"         -> binning.asJson,
+          "slitLength"      -> slitLength.asJson,
+          "bandSize"        -> Json.Null,
+          "bandOffset"      -> Json.Null
+        )
+      case MosNodAndShuffle.BandShuffle(distance, binning, size, offset) =>
+        Json.obj(
+          "shuffleDistance" -> distance.asJson,
+          "binning"         -> binning.asJson,
+          "slitLength"      -> Json.Null,
+          "bandSize"        -> size.asJson,
+          "bandOffset"      -> offset.asJson
+        )
+
+  given Decoder[MosNodAndShuffle] =
+    Decoder.instance: c =>
+      if c.value.isNull then MosNodAndShuffle.None.asRight
+      else
+        for
+          distance   <- c.downField("shuffleDistance").as[Int]
+          binning    <- c.downField("binning").as[Int]
+          slitLength <- c.downField("slitLength").as[Option[Angle]]
+          bandSize   <- c.downField("bandSize").as[Option[Int]]
+          bandOffset <- c.downField("bandOffset").as[Option[Int]]
+          design     <- (slitLength, bandSize, bandOffset) match
+                          case (Some(length), None, None)     =>
+                            MosNodAndShuffle.MicroShuffle(distance, binning, length).asRight
+                          case (None, Some(size), Some(offset)) =>
+                            MosNodAndShuffle.BandShuffle(distance, binning, size, offset).asRight
+                          case _                                =>
+                            DecodingFailure("Could not parse the nod & shuffle design of a MOS mask", c.history).asLeft
+        yield design
+
   given Encoder[MaskDefinition] =
     Encoder.instance: d =>
       Json.obj(
@@ -174,6 +219,7 @@ trait MaskDefinitionCodec:
         "dispersionDirection"  -> d.dispersionDirection.asJson,
         "hasTiltedSlits"       -> d.hasTiltedSlits.asJson,
         "provenance"           -> d.provenance.asJson,
+        "nodAndShuffle"        -> d.nodAndShuffle.asJson,
         "slits"                -> d.slits.asJson,
         "scienceSlitCount"     -> d.scienceSlits.length.asJson,
         "acquisitionSlitCount" -> d.acquisitionSlits.length.asJson,
@@ -191,7 +237,9 @@ trait MaskDefinitionCodec:
         direction     <- c.downField("dispersionDirection").as[MosDispersionDirection]
         tilted        <- c.downField("hasTiltedSlits").as[Boolean]
         provenance    <- c.downField("provenance").as[MosMaskProvenance]
+        // Absent in definitions stored before the design was recorded.
+        nodAndShuffle <- c.downField("nodAndShuffle").as[Option[MosNodAndShuffle]]
         slits         <- c.downField("slits").as[List[MaskSlit]]
-      yield MaskDefinition(name, instrument, pixelScale.pixelScale, pointing, positionAngle, direction, tilted, provenance, slits)
+      yield MaskDefinition(name, instrument, pixelScale.pixelScale, pointing, positionAngle, direction, tilted, provenance, nodAndShuffle.getOrElse(MosNodAndShuffle.None), slits)
 
 object maskDefinition extends MaskDefinitionCodec

@@ -5,6 +5,7 @@ package lucuma.odb.graphql
 package table
 
 import lucuma.odb.util.Codecs.*
+import skunk.circe.codec.json.jsonb
 import skunk.codec.boolean.bool
 
 trait GmosNodAndShuffleConfigTable[F[_]] extends BaseMapping[F]:
@@ -16,6 +17,8 @@ trait GmosNodAndShuffleConfigTable[F[_]] extends BaseMapping[F]:
     val ObservationId: ColumnRef           = col("c_observation_id",            observation_id)
     val ObservingModeType: ColumnRef       = col("c_observing_mode_type",       observing_mode_type)
     val StepTime: ColumnRef                = col("c_step_time",                 time_span.opt)
+    val MaskAttached: ColumnRef            = col("c_mask_attached",             bool)
+    val MaskNodAndShuffle: ColumnRef       = col("c_mask_nod_and_shuffle",      jsonb.opt)
     val UseElectronicOffsetting: ColumnRef = col("c_use_electronic_offsetting", bool.opt)
     val ShuffleOffset: ColumnRef           = col("c_shuffle_offset",            int4_pos.opt)
     val TimePerPosition: ColumnRef         = col("c_time_per_position",         time_span.opt)

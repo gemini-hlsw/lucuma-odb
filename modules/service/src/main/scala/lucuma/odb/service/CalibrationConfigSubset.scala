@@ -241,7 +241,8 @@ object CalibrationConfigSubset:
       explicitAmpGain          = c.ampGain.some,
       explicitRoi              = c.roi.some,
       explicitλDithers         = none,
-      explicitTelescopeConfigs = none
+      explicitTelescopeConfigs = none,
+      nodAndShuffle            = none
     )
 
   private def ifuCommon(c: SpectroscopyConfig[?, ?, ?]): GmosIfuInput.Create.Common =

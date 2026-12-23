@@ -2319,8 +2319,10 @@ Each value is the explicit one, where set, or else a default.  The defaults are
 those of the preset the observing mode starts with (for long slit, nodding along
 the slit for a compact object) and the rest of the observation.
 
-This is the option of the long slit modes, whose presets have a default for
-every value.
+In MOS the defaults follow the design of the mask: micro shuffle before a mask
+is attached and for a micro shuffle mask, nod to sky for a band shuffle mask.
+A mask that was not designed for nod & shuffle, which is an error, has the
+defaults of an observation without a mask.
 """
 type GmosNodAndShuffleConfig {
   """
@@ -3571,6 +3573,12 @@ input GmosNorthMosInput {
   explicitTelescopeConfigs: [TelescopeConfigInput!]
 
   """
+  The nod & shuffle option.  It is turned off by assigning a null value, or
+  ignored by skipping it altogether.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfigInput
+
+  """
   Parameters that override acquisition defaults.
   """
   acquisition: GmosNorthMosAcquisitionInput
@@ -3669,6 +3677,12 @@ input GmosSouthMosInput {
   The explicitTelescopeConfigs field may be unset by assigning a null value, or ignored by skipping it altogether
   """
   explicitTelescopeConfigs: [TelescopeConfigInput!]
+
+  """
+  The nod & shuffle option.  It is turned off by assigning a null value, or
+  ignored by skipping it altogether.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfigInput
 
   """
   Parameters that override acquisition defaults.
@@ -9006,6 +9020,46 @@ type MaskDefinition {
   has no average.
   """
   averageSlitWidth: Angle
+
+  """
+  The nod & shuffle design of the mask, null when it was not designed for nod
+  & shuffle.  Also null for masks uploaded before the design was recorded.
+  """
+  nodAndShuffle: MaskNodAndShuffle
+}
+
+"""
+The nod & shuffle design of a MOS mask: micro shuffle, where every science
+slit has the same length, or band shuffle, where slits are confined to bands.
+"""
+type MaskNodAndShuffle {
+
+  """
+  Charge shuffle distance the mask was designed for, in unbinned pixels.
+  """
+  shuffleDistance: Int!
+
+  """
+  Detector binning the design assumes.
+  """
+  binning: Int!
+
+  """
+  Micro shuffle: the length of every science slit.  Null for band shuffle.
+  """
+  slitLength: Angle
+
+  """
+  Band shuffle: height of a science band, in unbinned pixels.  Null for micro
+  shuffle.
+  """
+  bandSize: Int
+
+  """
+  Band shuffle: offset of the band pattern, in unbinned pixels.  Null for
+  micro shuffle.
+  """
+  bandOffset: Int
 }
 
 """
@@ -16044,6 +16098,11 @@ type GmosNorthMos {
   initialCentralWavelength: Wavelength!
 
   """
+  The nod & shuffle option, null when the mode does not nod and shuffle.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfig
+
+  """
   Parameters that override acquisition defaults.
   """
   acquisition: GmosNorthMosAcquisition!
@@ -16264,6 +16323,11 @@ type GmosSouthMos {
   field for the wavelength that will be used in the observation.
   """
   initialCentralWavelength: Wavelength!
+
+  """
+  The nod & shuffle option, null when the mode does not nod and shuffle.
+  """
+  nodAndShuffle: GmosNodAndShuffleConfig
 
   """
   Parameters that override acquisition defaults.

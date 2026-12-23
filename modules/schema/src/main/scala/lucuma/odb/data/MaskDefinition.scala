@@ -20,6 +20,7 @@ import lucuma.core.math.units.PixelScale
 import lucuma.core.model.mos.MosMaskHeader
 import lucuma.core.model.mos.MosMaskProvenance
 import lucuma.core.model.mos.MosMaskSlit
+import lucuma.core.model.mos.MosNodAndShuffle
 import lucuma.core.model.mos.MosObjectId
 
 /**
@@ -78,6 +79,7 @@ case class MaskDefinition(
   dispersionDirection: MosDispersionDirection,
   hasTiltedSlits:      Boolean,
   provenance:          MosMaskProvenance,
+  nodAndShuffle:       MosNodAndShuffle,
   slits:               List[MaskSlit]
 ) derives Eq:
 
@@ -119,5 +121,6 @@ object MaskDefinition:
         dispersionDirection = header.dispersionDirection,
         hasTiltedSlits      = header.hasTiltedSlits,
         provenance          = header.provenance,
+        nodAndShuffle       = header.nodAndShuffle,
         slits               = slits.map(MaskSlit.fromMosMaskSlit)
       )

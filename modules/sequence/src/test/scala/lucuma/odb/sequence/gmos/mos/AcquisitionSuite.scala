@@ -83,7 +83,9 @@ class AcquisitionSuite extends FunSuite:
       acquisitionType,
       acq,
       common,
-      DefaultTelescopeConfigs.map(_.toTelescopeConfig(OffsetPurposeDefaults.AlwaysObject))
+      DefaultTelescopeConfigs.map(_.toTelescopeConfig(OffsetPurposeDefaults.AlwaysObject)),
+      none,
+      none
     )
 
   private val estimator: StepTimeEstimateCalculator[StaticConfig.GmosNorth, DynamicConfig.GmosNorth] =

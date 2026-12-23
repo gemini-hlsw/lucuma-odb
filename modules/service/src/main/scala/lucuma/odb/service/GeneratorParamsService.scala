@@ -658,7 +658,8 @@ object GeneratorParamsService {
               f,
               GmosFpu.North.customMask(GmosCustomMask(m.slitWidth)),
               gnm.ccdMode.some,
-              gnm.roi.some
+              gnm.roi.some,
+              nodAndShuffle = nodAndShuffleItcParameters(gnm, obsParams.calibrationRole)
             )
             spectroscopyGeneratorParams(
               obsMode = gnm,
@@ -678,7 +679,8 @@ object GeneratorParamsService {
               f,
               GmosFpu.South.customMask(GmosCustomMask(m.slitWidth)),
               gsm.ccdMode.some,
-              gsm.roi.some
+              gsm.roi.some,
+              nodAndShuffle = nodAndShuffleItcParameters(gsm, obsParams.calibrationRole)
             )
             spectroscopyGeneratorParams(
               obsMode = gsm,

@@ -9,6 +9,7 @@ import eu.timepit.refined.types.numeric.PosInt
 import grackle.Cursor
 import grackle.Result
 import io.circe.Encoder as JsonEncoder
+import io.circe.Json
 import io.circe.syntax.*
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.OffsetPurpose
@@ -16,10 +17,12 @@ import lucuma.core.enums.StepGuideState
 import lucuma.core.enums.UseElectronicOffsetting
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
+import lucuma.core.model.mos.MosNodAndShuffle
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.TelescopeConfigSpec
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.core.util.TimeSpan
+import lucuma.odb.json.maskDefinition.given
 import lucuma.odb.json.telescopeConfigSpec.query.given
 import lucuma.odb.json.time.query.given
 import lucuma.odb.sequence.gmos.NodAndShuffleContext
@@ -37,13 +40,15 @@ trait GmosNodAndShuffleConfigMapping[F[_]] extends GmosNodAndShuffleConfigTable[
   private val ObservingMode: String   = "observingModeType"
   private val StepTime: String        = "stepTime"
   private val TimePerPosition: String = "explicitTimePerPositionValue"
+  private val MaskAttached: String    = "maskAttached"
+  private val MaskDesign: String      = "maskNodAndShuffle"
 
   private def positionFields(position: String): List[String] =
     List("OffsetP", "OffsetQ", "GuideState", "OffsetPurpose").map(position + _)
 
   // What every computed field reads.
   private val Fields: List[String] =
-    ObservingMode :: StepTime :: TimePerPosition :: "explicitUseElectronicOffsetting" :: "explicitShuffleOffset" :: "explicitShuffleCycles" ::
+    ObservingMode :: StepTime :: TimePerPosition :: MaskAttached :: MaskDesign :: "explicitUseElectronicOffsetting" :: "explicitShuffleOffset" :: "explicitShuffleCycles" ::
       (positionFields("a") ++ positionFields("b"))
 
   private def explicitPosition(c: Cursor, position: String): Result[Option[TelescopeConfigSpec]] =
@@ -65,10 +70,20 @@ trait GmosNodAndShuffleConfigMapping[F[_]] extends GmosNodAndShuffleConfigTable[
       c.fieldAs[Option[PosInt]]("explicitShuffleCycles")
     ).parMapN(GmosNodAndShuffleConfig.apply)
 
+  // The design of the attached mask, empty before a mask is attached, which
+  // is always so outside MOS.
+  private def maskNodAndShuffle(c: Cursor): Result[Option[MosNodAndShuffle]] =
+    (c.fieldAs[Boolean](MaskAttached), c.fieldAs[Option[Json]](MaskDesign)).parTupled.flatMap: (attached, design) =>
+      if attached then
+        design
+          .traverse(json => Result.fromEither(json.as[MosNodAndShuffle].leftMap(_.message)))
+          .map(_.getOrElse(MosNodAndShuffle.None).some)
+      else Result(none)
+
   private def context(c: Cursor): Result[NodAndShuffleContext] =
-    c.fieldAs[ObservingModeType](ObservingMode).flatMap: mode =>
+    (c.fieldAs[ObservingModeType](ObservingMode), maskNodAndShuffle(c)).parTupled.flatMap: (mode, mask) =>
       Result.fromOption(
-        NodAndShuffleContext.forMode(mode),
+        NodAndShuffleContext.forMode(mode, mask),
         s"The ${mode.tag} observing mode has no nod & shuffle option."
       )
 
@@ -139,8 +154,7 @@ trait GmosNodAndShuffleConfigMapping[F[_]] extends GmosNodAndShuffleConfigTable[
   private def computed[A: JsonEncoder](name: String)(value: Values => A): FieldMapping =
     CursorFieldJson(name, values(_).map(value(_).asJson), Fields)
 
-  // A value that every preset of the modes served by this type has.  Only a
-  // MOS preset may lack one, and MOS has a type of its own.
+  // A value that every preset of every mode has (see `NodAndShuffleContext`).
   private def always[A: JsonEncoder](name: String)(value: Values => Option[A]): FieldMapping =
     CursorFieldJson(
       name,
@@ -153,6 +167,8 @@ trait GmosNodAndShuffleConfigMapping[F[_]] extends GmosNodAndShuffleConfigTable[
       SqlField("observationId", GmosNodAndShuffleConfigTable.ObservationId, key = true, hidden = true),
       SqlField(ObservingMode,   GmosNodAndShuffleConfigTable.ObservingModeType,       hidden = true),
       SqlField(StepTime,        GmosNodAndShuffleConfigTable.StepTime,                hidden = true),
+      SqlField(MaskAttached,    GmosNodAndShuffleConfigTable.MaskAttached,            hidden = true),
+      SqlField(MaskDesign,      GmosNodAndShuffleConfigTable.MaskNodAndShuffle,       hidden = true),
 
       SqlField("aOffsetP",       GmosNodAndShuffleConfigTable.A.OffsetP,       hidden = true),
       SqlField("aOffsetQ",       GmosNodAndShuffleConfigTable.A.OffsetQ,       hidden = true),

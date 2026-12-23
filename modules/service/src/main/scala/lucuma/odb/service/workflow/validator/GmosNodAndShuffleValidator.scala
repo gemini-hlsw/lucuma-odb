@@ -12,12 +12,14 @@ import lucuma.core.enums.GmosYBinning
 import lucuma.core.enums.TrackType
 import lucuma.core.model.ObservationValidation
 import lucuma.core.model.Target
+import lucuma.core.model.mos.MosNodAndShuffle
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffle
 import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.odb.data.ObservationValidationMap
 import lucuma.odb.sequence.ObservingMode
 import lucuma.odb.sequence.ObservingMode.Syntax.*
 import lucuma.odb.sequence.gmos.NodAndShuffleContext
+import lucuma.odb.sequence.gmos.spectroscopy.Config
 import lucuma.odb.sequence.gmos.spectroscopy.Science
 
 /**
@@ -53,6 +55,15 @@ object GmosNodAndShuffleValidator extends ObservationValidator:
   val IfuUnitMissing: String =
     "Nod & shuffle needs a nod & shuffle IFU unit."
 
+  val MaskWithoutNodAndShuffle: String =
+    "A mask designed for nod & shuffle needs nod & shuffle to be on."
+
+  val MaskNotForNodAndShuffle: String =
+    "Nod & shuffle needs a mask designed for nod & shuffle."
+
+  def maskMismatch(shuffleDistance: Int, binning: Int): String =
+    s"The nod & shuffle distance and the Y binning must be those the mask was designed for: $shuffleDistance rows, binned by $binning."
+
   val Nonsidereal: String =
     "Nod & shuffle is not available for nonsidereal targets: it guides with the GMOS OIWFS, which cannot follow them."
 
@@ -67,16 +78,30 @@ object GmosNodAndShuffleValidator extends ObservationValidator:
    * @param yBin                  the Y binning the detector reads out with
    * @param hasNodAndShuffleFpu   whether the slit or IFU unit is a nod & shuffle one
    * @param detectorShuffleOffset the shuffle distance a long slit must have;
-   *                              None for the IFU
+   *                              None for the IFU and MOS
+   * @param mosMask               in MOS, the design of the attached mask, if
+   *                              one is attached; None outside MOS
    */
   private final case class Setup(
     resolved:              Option[Either[String, GmosNodAndShuffleConfig.Resolved]],
     yBin:                  GmosYBinning,
     hasNodAndShuffleFpu:   Boolean,
-    detectorShuffleOffset: Option[PosInt]
+    detectorShuffleOffset: Option[PosInt],
+    mosMask:               Option[Option[MosNodAndShuffle]]
   ):
     def isLongSlit: Boolean =
       detectorShuffleOffset.isDefined
+
+    /** What is wrong with the option being off, if anything. */
+    def unused: Option[String] =
+      if isLongSlit && hasNodAndShuffleFpu then SlitWithoutNodAndShuffle.some
+      else if mosMask.flatten.exists(_.isNodAndShuffle) then MaskWithoutNodAndShuffle.some
+      else none
+
+    def missingFpu: String =
+      if isLongSlit then SlitMissing
+      else if mosMask.isDefined then MaskNotForNodAndShuffle
+      else IfuUnitMissing
 
   private def setup(info: ObservationValidationInfo): Option[Setup] =
     info.generatorParams.flatMap(_.toOption).map(_.observingMode).flatMap: (mode: ObservingMode) =>
@@ -86,7 +111,8 @@ object GmosNodAndShuffleValidator extends ObservationValidator:
             Science.nodAndShuffle(c, info.calibrationRole),
             c.yBin,
             c.fpu.fpuType === GmosFpuType.NodAndShuffle,
-            NodAndShuffleContext.GmosNorthLongSlit.detectorShuffleOffset.some
+            NodAndShuffleContext.GmosNorthLongSlit.detectorShuffleOffset.some,
+            none
           )
         .orElse:
           mode.asGmosSouthLongSlit.map: c =>
@@ -94,11 +120,22 @@ object GmosNodAndShuffleValidator extends ObservationValidator:
               Science.nodAndShuffle(c, info.calibrationRole),
               c.yBin,
               c.fpu.fpuType === GmosFpuType.NodAndShuffle,
-              NodAndShuffleContext.GmosSouthLongSlit.detectorShuffleOffset.some
+              NodAndShuffleContext.GmosSouthLongSlit.detectorShuffleOffset.some,
+              none
             )
         .orElse:
           mode.asGmosSouthIfu.map: c =>
-            Setup(Science.nodAndShuffle(c, info.calibrationRole), c.yBin, c.fpu.isNodAndShuffle, none)
+            Setup(Science.nodAndShuffle(c, info.calibrationRole), c.yBin, c.fpu.isNodAndShuffle, none, none)
+        .orElse(mode.asGmosNorthMos.map(c => mos(c, c.maskNodAndShuffle, info)))
+        .orElse(mode.asGmosSouthMos.map(c => mos(c, c.maskNodAndShuffle, info)))
+
+  // Before a mask is attached there is nothing to hold the option against.
+  private def mos(
+    config: Config[?, ?, ?],
+    mask:   Option[MosNodAndShuffle],
+    info:   ObservationValidationInfo
+  ): Setup =
+    Setup(Science.nodAndShuffle(config, info.calibrationRole), config.yBin, mask.forall(_.isNodAndShuffle), none, mask.some)
 
   private def error(msg: String): ObservationValidationMap =
     ObservationValidationMap.singleton(ObservationValidation.configuration(msg))
@@ -138,15 +175,22 @@ object GmosNodAndShuffleValidator extends ObservationValidator:
         .filter(expected => setup.hasNodAndShuffleFpu && nodAndShuffle.shuffleOffset =!= expected)
         .foldMap(expected => warning(longSlitShuffleOffset(expected)))
 
-    shuffleOffset |+| electronicOffsetting |+| timePerPosition |+| positions |+| longSlitShuffle
+    // A mask of another design is an error already.
+    val mask: ObservationValidationMap =
+      setup.mosMask.flatten
+        .filter(design => design.isNodAndShuffle && !nodAndShuffle.matchesMask(design, setup.yBin))
+        .flatMap(design => (design.designShuffleDistance, design.designBinning).mapN(maskMismatch))
+        .foldMap(error)
+
+    shuffleOffset |+| electronicOffsetting |+| timePerPosition |+| positions |+| longSlitShuffle |+| mask
 
   def apply(info: ObservationValidationInfo): ObservationValidationMap =
     setup(info).foldMap: s =>
       s.resolved.fold(
-        Option.when(s.isLongSlit && s.hasNodAndShuffleFpu)(error(SlitWithoutNodAndShuffle)).orEmpty
+        s.unused.foldMap(error)
       ): resolved =>
         val fpu: ObservationValidationMap =
-          Option.unless(s.hasNodAndShuffleFpu)(error(if s.isLongSlit then SlitMissing else IfuUnitMissing)).orEmpty
+          Option.unless(s.hasNodAndShuffleFpu)(error(s.missingFpu)).orEmpty
 
         val target: ObservationValidationMap =
           Option.unless(GmosNodAndShuffle.isAvailableFor(trackType(info)))(error(Nonsidereal)).orEmpty
