@@ -4,8 +4,11 @@
 package lucuma.odb.graphql
 package feature
 
+import cats.effect.IO
 import cats.syntax.all.*
+import io.circe.syntax.*
 import lucuma.core.enums.Instrument
+import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.ProgramReference
 import lucuma.odb.util.Codecs.*
@@ -37,3 +40,45 @@ class photometricStandardsPrograms extends OdbSuite:
       pid <- createProgramAs(pi)
       set <- setProgramReference(staff, pid, """system: { description: "PHOT-F2" }""")
     yield assertEquals(set, ref("SYS-PHOT-F2").some)
+
+  // The observation's role, then the role of its first target.
+  def roles(oid: Observation.Id): IO[(Option[String], Option[String])] =
+    query(staff, s"""
+      query {
+        observation(observationId: ${oid.asJson}) {
+          calibrationRole
+          targetEnvironment { asterism { calibrationRole } }
+        }
+      }
+    """).map: js =>
+      val o = js.hcursor.downField("observation")
+      (
+        o.get[Option[String]]("calibrationRole").toOption.flatten,
+        o.downField("targetEnvironment").downField("asterism").downN(0).get[Option[String]]("calibrationRole").toOption.flatten
+      )
+
+  test("staff author a standard and copy it out"):
+    for
+      sys  <- fetchPid(staff, ref("SYS-PHOT-GMOS-N"))
+      tid  <- createTargetAs(staff, sys)
+      oid  <- createGmosNorthImagingObservationAs(staff, sys, tid)
+      dst  <- createProgramAs(pi)
+      js   <- query(staff, s"""
+                mutation {
+                  copyObservations(input: { observationIds: [${oid.asJson}], destinationProgramId: ${dst.asJson} }) {
+                    copies { newObservation { id } }
+                  }
+                }
+              """)
+      cid   = js.hcursor.downField("copyObservations").downField("copies").downN(0).downField("newObservation").get[Observation.Id]("id").toOption.get
+      src  <- roles(oid)
+      copy <- roles(cid)
+    yield
+      assertEquals(src, (none, "PHOTOMETRIC".some))
+      assertEquals(copy, (none, "PHOTOMETRIC".some))
+
+  test("other system programs still take no observations"):
+    for
+      sys <- fetchPid(staff, ref("SYS-SPECTROPHOTOMETRIC"))
+      res <- createObservationAs(staff, sys).attempt
+    yield assert(res.isLeft)

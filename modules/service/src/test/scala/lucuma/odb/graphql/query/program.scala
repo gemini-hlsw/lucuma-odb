@@ -349,6 +349,12 @@ class program extends OdbSuite {
                     },
                     {
                       "calibrationRole": "TWILIGHT"
+                    },
+                    {
+                      "calibrationRole": "PHOTOMETRIC"
+                    },
+                    {
+                      "calibrationRole": "PHOTOMETRIC"
                     }
                   ]
                 }
