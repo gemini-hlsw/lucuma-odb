@@ -275,6 +275,9 @@ trait Services[F[_]]:
   /** The `TargetService`. */
   def targetService: TargetService[F]
 
+  /** The `PhotometricStandardsService`. */
+  def photometricStandardsService: PhotometricStandardsService[F]
+
   /** The `TimeService`. */
   def timeService: TimeService[F]
 
@@ -455,6 +458,7 @@ object Services:
       lazy val tacFeedbackService = TacFeedbackService.instantiate
       lazy val targetService = TargetService.instantiate
       lazy val timeAccountingService = TimeAccountingService.instantiate
+      lazy val photometricStandardsService = PhotometricStandardsService.instantiate
       lazy val timeService = TimeService.instantiate
       lazy val timingWindowService = TimingWindowService.instantiate
       lazy val unchargedTimeService = UnchargedTimeService.instantiate
@@ -561,6 +565,7 @@ object Services:
     def targetService[F[_]](using Services[F]): TargetService[F] = summon[Services[F]].targetService
     def trackingService[F[_]](using Services[F]): TrackingService[F] = summon[Services[F]].trackingService
     def timeAccountingService[F[_]](using Services[F]): TimeAccountingService[F] = summon[Services[F]].timeAccountingService
+    def photometricStandardsService[F[_]](using Services[F]): PhotometricStandardsService[F] = summon[Services[F]].photometricStandardsService
     def timeService[F[_]](using Services[F]): TimeService[F] = summon[Services[F]].timeService
     def timingWindowService[F[_]](using Services[F]): TimingWindowService[F] = summon[Services[F]].timingWindowService
     def unchargedTimeService[F[_]](using Services[F]): UnchargedTimeService[F] = summon[Services[F]].unchargedTimeService
