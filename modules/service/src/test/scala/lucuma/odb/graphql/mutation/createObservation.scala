@@ -231,7 +231,7 @@ class createObservation extends OdbSuite with TelluricTypeGraphQLFormat with que
           }
         """,
         Left(List(
-          "Proposal 'G-2025A-0003' (id p-107) does not correspond to the specified program id p-123."
+          s"Proposal 'G-2025A-0003' (id $pid) does not correspond to the specified program id p-123."
         ))
       )
     }

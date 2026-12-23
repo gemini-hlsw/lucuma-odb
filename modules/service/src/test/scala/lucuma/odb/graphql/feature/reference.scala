@@ -779,7 +779,7 @@ class reference extends OdbSuite with query.ExecutionTestSupportForGmos {
             }
           }
         """,
-        List("Argument 'input.SET.library.description' is invalid: Predicate failed: \"x\".matches(\"^[A-Z0-9]+\").").asLeft
+        List("Argument 'input.SET.library.description' is invalid: Predicate failed: \"x\".matches(\"^[A-Z0-9]+(-[A-Z][A-Z0-9]*)*\").").asLeft
       )
     }
   }
