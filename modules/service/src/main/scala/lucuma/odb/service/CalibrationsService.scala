@@ -10,6 +10,7 @@ import cats.syntax.all.*
 import grackle.Result
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.ObservingModeType
+import lucuma.core.enums.ProgramType
 import lucuma.core.enums.Site
 import lucuma.core.math.Coordinates
 import lucuma.core.math.Declination
@@ -141,6 +142,16 @@ object CalibrationsService extends CalibrationObservations {
             .map(targetCoordinates(referenceInstant))
 
       def recalculateCalibrations(
+        pid:              Program.Id,
+        referenceInstant: Instant,
+        changedOids:      NonEmptyList[Observation.Id]
+      )(using Transaction[F], SuperUserAccess): F[(List[Observation.Id], List[Observation.Id])] =
+        // A system program provides calibrations to other programs and gets none of its own.
+        session.unique(PerProgramPerConfigCalibrationsService.Statements.selectProgramType)(pid).flatMap:
+          case ProgramType.System => (List.empty[Observation.Id], List.empty[Observation.Id]).pure[F]
+          case _                  => generateCalibrations(pid, referenceInstant, changedOids)
+
+      private def generateCalibrations(
         pid:              Program.Id,
         referenceInstant: Instant,
         changedOids:      NonEmptyList[Observation.Id]
