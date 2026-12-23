@@ -46,6 +46,7 @@ import lucuma.odb.sequence.daytimecal.Config as DaytimeConfig
 import lucuma.odb.sequence.gmos.InitialConfigs as GmosInitialConfigs
 import lucuma.odb.sequence.gmos.ifu.Ifu as GmosIfu
 import lucuma.odb.sequence.gmos.longslit.LongSlit as GmosLongSlit
+import lucuma.odb.sequence.gmos.mos.Mos as GmosMos
 import lucuma.odb.sequence.util.CommitHash
 import lucuma.odb.sequence.util.SequenceIds
 import lucuma.odb.service.Services
@@ -714,12 +715,22 @@ object GeneratorStreaming:
       override def selectOrGenerateGmosNorthMos(
         context: GeneratorContext
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosNorthStatic, GmosNorthDynamic]]] =
-        selectOrGenerate(
-          context,
-          lucuma.odb.sequence.gmos.InitialConfigs.GmosNorthStatic,
-          sequenceService.selectGmosNorthSequence(context.oid, _, _),
-          generateGmosNorthMos(context)
-        )
+        // As for the long slit: a stored sequence runs with its stored static
+        // config, and a nod & shuffle option that does not resolve leaves none.
+        def default: Either[OdbError, GmosNorthStatic] =
+          context.params.observingMode.asGmosNorthMos.fold(GmosInitialConfigs.GmosNorthStatic.asRight[OdbError]):
+            GmosMos.gmosNorthStatic(_, context.params.calibrationRole).leftMap(GeneratorError.sequenceUnavailable(context.oid, _))
+
+        gmosSequenceService.selectGmosNorthStatic(context.oid).flatMap: stored =>
+          stored.fold(default)(_.asRight).fold(
+            _.asLeft.pure[F],
+            selectOrGenerate(
+              context,
+              _,
+              sequenceService.selectGmosNorthSequence(context.oid, _, _),
+              generateGmosNorthMos(context)
+            )
+          )
 
       override def generateGmosNorthMos(
         context: GeneratorContext
@@ -831,12 +842,22 @@ object GeneratorStreaming:
       override def selectOrGenerateGmosSouthMos(
         context: GeneratorContext
       )(using Transaction[F]): F[Either[OdbError, StreamingExecutionConfig[F, GmosSouthStatic, GmosSouthDynamic]]] =
-        selectOrGenerate(
-          context,
-          lucuma.odb.sequence.gmos.InitialConfigs.GmosSouthStatic,
-          sequenceService.selectGmosSouthSequence(context.oid, _, _),
-          generateGmosSouthMos(context)
-        )
+        // As for the long slit: a stored sequence runs with its stored static
+        // config, and a nod & shuffle option that does not resolve leaves none.
+        def default: Either[OdbError, GmosSouthStatic] =
+          context.params.observingMode.asGmosSouthMos.fold(GmosInitialConfigs.GmosSouthStatic.asRight[OdbError]):
+            GmosMos.gmosSouthStatic(_, context.params.calibrationRole).leftMap(GeneratorError.sequenceUnavailable(context.oid, _))
+
+        gmosSequenceService.selectGmosSouthStatic(context.oid).flatMap: stored =>
+          stored.fold(default)(_.asRight).fold(
+            _.asLeft.pure[F],
+            selectOrGenerate(
+              context,
+              _,
+              sequenceService.selectGmosSouthSequence(context.oid, _, _),
+              generateGmosSouthMos(context)
+            )
+          )
 
       override def generateGmosSouthMos(
         context: GeneratorContext

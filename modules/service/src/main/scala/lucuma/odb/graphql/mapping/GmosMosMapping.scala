@@ -34,6 +34,7 @@ import lucuma.odb.sequence.gmos.longslit.Config as LongSlitConfig
 
 trait GmosMosMapping[F[_]]
   extends GmosMosView[F]
+     with GmosNodAndShuffleConfigTable[F]
      with SlitTelescopeConfigsMapping[F]
      with ExposureTimeModeMapping[F]
      with OptionalFieldMapping[F]
@@ -138,6 +139,7 @@ trait GmosMosMapping[F[_]]
       SqlField("acquisitionType", GmosNorthMosView.Common.AcquisitionType),
       SqlObject("exposureTimeMode", Join(GmosNorthMosView.Common.ObservationId, ExposureTimeModeView.ObservationId)),
       SqlObject("acquisition"),
+      SqlObject("nodAndShuffle", Join(GmosNorthMosView.Common.ObservationId, GmosNodAndShuffleConfigTable.ObservationId)),
 
       common.xBin,
       common.defaultXBin,
@@ -228,6 +230,7 @@ trait GmosMosMapping[F[_]]
       SqlField("acquisitionType", GmosSouthMosView.Common.AcquisitionType),
       SqlObject("exposureTimeMode", Join(GmosSouthMosView.Common.ObservationId, ExposureTimeModeView.ObservationId)),
       SqlObject("acquisition"),
+      SqlObject("nodAndShuffle", Join(GmosSouthMosView.Common.ObservationId, GmosNodAndShuffleConfigTable.ObservationId)),
 
       common.xBin,
       common.defaultXBin,

@@ -215,7 +215,7 @@ class CalibrationMatchersSuite extends ScalaCheckSuite:
         acquisition     = none,
         common          = GmosMosInput.Create.Common(
           cw, none, GmosXBinning.One.some, GmosYBinning.One.some,
-          GmosAmpReadMode.Slow.some, GmosAmpGain.Low.some, roi.some, none, none
+          GmosAmpReadMode.Slow.some, GmosAmpGain.Low.some, roi.some, none, none, none
         )
       ),
       GmosNConfigs(

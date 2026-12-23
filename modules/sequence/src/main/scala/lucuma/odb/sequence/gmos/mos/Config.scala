@@ -6,7 +6,6 @@ package gmos.mos
 
 import cats.Eq
 import cats.data.NonEmptyList
-import cats.derived.*
 import lucuma.core.enums.GmosMosAcquisitionType
 import lucuma.core.enums.GmosNorthFilter
 import lucuma.core.enums.GmosNorthFpu
@@ -18,9 +17,12 @@ import lucuma.core.math.WavelengthDelta
 import lucuma.core.math.WavelengthDither
 import lucuma.core.model.Defined
 import lucuma.core.model.ToBeDefined
+import lucuma.core.model.mos.MosNodAndShuffle
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.GmosFpuMask
+import lucuma.core.model.sequence.gmos.GmosNodAndShuffleConfig
 import lucuma.core.util.Enumerated
+import lucuma.odb.sequence.gmos.NodAndShuffleContext
 import lucuma.odb.sequence.gmos.longslit.Config as LongSlitConfig
 import lucuma.odb.sequence.gmos.spectroscopy
 import lucuma.odb.sequence.gmos.spectroscopy.Config.Common
@@ -51,6 +53,17 @@ sealed trait Config[G: Enumerated, L: Enumerated, U] extends spectroscopy.Config
   def acquisitionType: GmosMosAcquisitionType
 
   def acquisition: AcquisitionConfig[L]
+
+  /**
+   * The nod & shuffle design of the attached mask, empty before a mask is
+   * attached.  It gives the option its defaults.
+   */
+  def maskNodAndShuffle: Option[MosNodAndShuffle]
+
+  def nodAndShuffleContext: NodAndShuffleContext
+
+  override def resolvedNodAndShuffle: Option[Either[String, GmosNodAndShuffleConfig.Resolved]] =
+    resolveNodAndShuffle(nodAndShuffleContext)
 
   override def fpuMask: GmosFpuMask[U] =
     customMask
@@ -89,6 +102,14 @@ sealed trait Config[G: Enumerated, L: Enumerated, U] extends spectroscopy.Config
       out.writeChars(tc.guiding.tag)
     out.write(HashBytes.purposeHashBytes(telescopeConfigs.toList))
     out.write(acquisition.hashBytes)
+    out.write(nodAndShuffleHashBytes)
+    // The mask's design only matters under nod & shuffle, where a file
+    // uploaded again under the same id may change the defaults.
+    nodAndShuffle.foreach: _ =>
+      maskNodAndShuffle.foreach: design =>
+        out.writeBoolean(design.isNodAndShuffle)
+        design.designShuffleDistance.foreach(out.writeInt)
+        design.designBinning.foreach(out.writeInt)
 
     out.close()
     bao.toByteArray
@@ -102,8 +123,13 @@ object Config:
     acquisitionType:  GmosMosAcquisitionType,
     acquisition:      AcquisitionConfig.GmosNorth,
     common:           Common,
-    telescopeConfigs: NonEmptyList[TelescopeConfig]
-  ) extends Config[GmosNorthGrating, GmosNorthFilter, GmosNorthFpu] derives Eq:
+    telescopeConfigs: NonEmptyList[TelescopeConfig],
+    maskNodAndShuffle: Option[MosNodAndShuffle],
+    override val nodAndShuffle: Option[GmosNodAndShuffleConfig]
+  ) extends Config[GmosNorthGrating, GmosNorthFilter, GmosNorthFpu]:
+
+    override def nodAndShuffleContext: NodAndShuffleContext =
+      NodAndShuffleContext.gmosNorthMos(maskNodAndShuffle)
 
     override def coverage: WavelengthDelta =
       grating.simultaneousCoverage
@@ -120,6 +146,22 @@ object Config:
     override def withTelescopeConfigs(tcs: NonEmptyList[TelescopeConfig]): GmosNorth =
       copy(telescopeConfigs = tcs)
 
+  object GmosNorth:
+
+    given Eq[GmosNorth] =
+      Eq.by: a =>
+        (
+          a.grating,
+          a.filter,
+          a.customMask,
+          a.acquisitionType,
+          a.acquisition,
+          a.common,
+          a.telescopeConfigs,
+          a.maskNodAndShuffle,
+          a.nodAndShuffle
+        )
+
   final case class GmosSouth(
     grating:          GmosSouthGrating,
     filter:           Option[GmosSouthFilter],
@@ -127,8 +169,13 @@ object Config:
     acquisitionType:  GmosMosAcquisitionType,
     acquisition:      AcquisitionConfig.GmosSouth,
     common:           Common,
-    telescopeConfigs: NonEmptyList[TelescopeConfig]
-  ) extends Config[GmosSouthGrating, GmosSouthFilter, GmosSouthFpu] derives Eq:
+    telescopeConfigs: NonEmptyList[TelescopeConfig],
+    maskNodAndShuffle: Option[MosNodAndShuffle],
+    override val nodAndShuffle: Option[GmosNodAndShuffleConfig]
+  ) extends Config[GmosSouthGrating, GmosSouthFilter, GmosSouthFpu]:
+
+    override def nodAndShuffleContext: NodAndShuffleContext =
+      NodAndShuffleContext.gmosSouthMos(maskNodAndShuffle)
 
     override def coverage: WavelengthDelta =
       grating.simultaneousCoverage
@@ -144,3 +191,19 @@ object Config:
 
     override def withTelescopeConfigs(tcs: NonEmptyList[TelescopeConfig]): GmosSouth =
       copy(telescopeConfigs = tcs)
+
+  object GmosSouth:
+
+    given Eq[GmosSouth] =
+      Eq.by: a =>
+        (
+          a.grating,
+          a.filter,
+          a.customMask,
+          a.acquisitionType,
+          a.acquisition,
+          a.common,
+          a.telescopeConfigs,
+          a.maskNodAndShuffle,
+          a.nodAndShuffle
+        )

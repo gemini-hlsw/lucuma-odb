@@ -4,12 +4,11 @@
 package lucuma.odb.graphql
 package mapping
 
-import grackle.Result
 import lucuma.odb.graphql.table.ConfigurationRequestView
-import lucuma.odb.graphql.table.GmosMosView
+import lucuma.odb.graphql.table.GmosMosConfigurationView
 
 trait ConfigurationGmosMosMappings[F[_]]
-  extends GmosMosView[F]
+  extends GmosMosConfigurationView[F]
      with ConfigurationRequestView[F] {
 
   // North
@@ -21,10 +20,9 @@ trait ConfigurationGmosMosMappings[F[_]]
 
   private lazy val ConfigurationGmosNorthMosMapping: ObjectMapping =
     ObjectMapping(ObservationType / "configuration" / "observingMode" / "gmosNorthMos")(
-      SqlField("observationId", GmosNorthMosView.Common.ObservationId, key = true, hidden = true),
-      SqlField("grating", GmosNorthMosView.Grating),
-      // MOS has no nod & shuffle option yet.
-      CursorField[Boolean]("isNodAndShuffle", _ => Result(false)),
+      SqlField("observationId", GmosNorthMosConfigurationView.ObservationId, key = true, hidden = true),
+      SqlField("grating", GmosNorthMosConfigurationView.Grating),
+      SqlField("isNodAndShuffle", GmosNorthMosConfigurationView.IsNodAndShuffle),
     )
 
   private lazy val ConfigurationRequestGmosNorthMosMapping: ObjectMapping =
@@ -43,10 +41,9 @@ trait ConfigurationGmosMosMappings[F[_]]
 
   private lazy val ConfigurationGmosSouthMosMapping: ObjectMapping =
     ObjectMapping(ObservationType / "configuration" / "observingMode" / "gmosSouthMos")(
-      SqlField("observationId", GmosSouthMosView.Common.ObservationId, key = true, hidden = true),
-      SqlField("grating", GmosSouthMosView.Grating),
-      // MOS has no nod & shuffle option yet.
-      CursorField[Boolean]("isNodAndShuffle", _ => Result(false)),
+      SqlField("observationId", GmosSouthMosConfigurationView.ObservationId, key = true, hidden = true),
+      SqlField("grating", GmosSouthMosConfigurationView.Grating),
+      SqlField("isNodAndShuffle", GmosSouthMosConfigurationView.IsNodAndShuffle),
     )
 
   private lazy val ConfigurationRequestGmosSouthMosMapping: ObjectMapping =

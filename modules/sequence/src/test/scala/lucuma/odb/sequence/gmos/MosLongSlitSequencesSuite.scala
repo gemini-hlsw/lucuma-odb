@@ -102,7 +102,9 @@ class MosLongSlitSequencesSuite extends FunSuite:
         none
       ),
       common,
-      DefaultTelescopeConfigs.map(_.toTelescopeConfig(OffsetPurposeDefaults.AlwaysObject))
+      DefaultTelescopeConfigs.map(_.toTelescopeConfig(OffsetPurposeDefaults.AlwaysObject)),
+      none,
+      none
     )
 
   private val mosConfigAtLongSlitOffsets: mos.Config.GmosNorth =

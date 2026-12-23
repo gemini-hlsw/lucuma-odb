@@ -14,6 +14,7 @@ import lucuma.core.math.Coordinates
 import lucuma.core.math.Redshift
 import lucuma.core.math.syntax.units.*
 import lucuma.core.model.mos.MosMaskProvenance
+import lucuma.core.model.mos.MosNodAndShuffle
 import lucuma.core.model.mos.MosObjectId
 import lucuma.odb.data.MaskDefinition
 import lucuma.odb.data.MaskSlit
@@ -75,6 +76,7 @@ class MaskDefinitionSuite extends FunSuite:
       dispersionDirection = MosDispersionDirection.Horizontal,
       hasTiltedSlits      = false,
       provenance          = MosMaskProvenance.Empty.copy(softwareVersion = Some("gmmps-1.5.3")),
+      nodAndShuffle       = MosNodAndShuffle.None,
       slits               = slits
     )
 
@@ -98,3 +100,20 @@ class MaskDefinitionSuite extends FunSuite:
   test("a definition survives a round trip"):
     val d = definition(List(alignmentBox, negative))
     assertEquals(d.asJson.as[MaskDefinition], Right(d))
+
+  test("a nod & shuffle design survives a round trip"):
+    val designs: List[MosNodAndShuffle] =
+      List(
+        MosNodAndShuffle.MicroShuffle(80, 2, Angle.fromDoubleArcseconds(4.0)),
+        MosNodAndShuffle.BandShuffle(1392, 1, 1392, 0)
+      )
+    designs.foreach: design =>
+      val d = definition(List(negative)).copy(nodAndShuffle = design)
+      assertEquals(d.asJson.as[MaskDefinition], Right(d))
+
+  test("a mask that was not designed for nod & shuffle encodes it as null"):
+    assert(definition(Nil).asJson.hcursor.downField("nodAndShuffle").focus.exists(_.isNull))
+
+  test("a definition stored before the design was recorded has none"):
+    val stored = definition(List(negative)).asJson.mapObject(_.remove("nodAndShuffle"))
+    assertEquals(stored.as[MaskDefinition].map(_.nodAndShuffle), Right(MosNodAndShuffle.None))

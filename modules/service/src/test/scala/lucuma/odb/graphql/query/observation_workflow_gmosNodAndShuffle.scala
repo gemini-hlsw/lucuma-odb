@@ -7,14 +7,22 @@ package query
 import cats.effect.IO
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.PosInt
+import io.circe.Json
+import io.circe.literal.*
+import io.circe.syntax.*
 import lucuma.core.enums.GmosBinning
 import lucuma.core.enums.GmosYBinning
+import lucuma.core.enums.Instrument
 import lucuma.core.enums.ObservationValidationCode
+import lucuma.core.model.Attachment
 import lucuma.core.model.Program
 import lucuma.core.model.Target
 import lucuma.odb.service.workflow.validator.GmosNodAndShuffleValidator
+import lucuma.odb.util.Codecs.attachment_id
+import skunk.circe.codec.json.jsonb
+import skunk.syntax.all.*
 
-class observation_workflow_gmosNodAndShuffle extends ExecutionTestSupportForGmos:
+class observation_workflow_gmosNodAndShuffle extends ExecutionTestSupportForGmos with MosMaskSupport:
 
   private val NsSlit: String    = "NS_LONG_SLIT_0_50"
   private val PlainSlit: String = "LONG_SLIT_0_50"
@@ -165,3 +173,76 @@ class observation_workflow_gmosNodAndShuffle extends ExecutionTestSupportForGmos
         GmosNodAndShuffleValidator.SamePositions
       )
     )
+
+  // A micro shuffle mask designed for a shuffle of 80 rows, binned by 2.
+  private val MicroShuffleMask: Json =
+    json"""
+      {
+        "shuffleDistance": 80,
+        "binning": 2,
+        "slitLength": { "microarcseconds": 4000000 },
+        "bandSize": null,
+        "bandOffset": null
+      }
+    """
+
+  private def mos(nodAndShuffle: String, mask: Option[Attachment.Id]): String =
+    s"""
+      gmosNorthMos: {
+        grating: R831_G5302
+        filter: R_PRIME
+        customMask: { slitWidth: CUSTOM_WIDTH_0_50${mask.foldMap(a => s", attachmentId: ${a.asJson}")} }
+        centralWavelength: { nanometers: 500 }
+        nodAndShuffle: $nodAndShuffle
+      }
+    """
+
+  // The configuration errors of a MOS observation, whose mask has `design`
+  // for its nod & shuffle design: null for a mask not designed for it, None
+  // for no mask at all.
+  private def mosErrors(nodAndShuffle: String, design: Option[Json]): IO[List[String]] =
+    for
+      pid <- createProgram
+      tid <- createTargetWithProfileAs(pi, pid)
+      aid <- design.traverse: d =>
+               insertMosMaskAttachment(pid, "GN2025AQ001-01_ODF.fits", Instrument.GmosNorth).flatTap: a =>
+                 withSession:
+                   _.execute(
+                     sql"""
+                       UPDATE t_attachment
+                          SET c_mask_definition = jsonb_set(c_mask_definition, '{nodAndShuffle}', $jsonb)
+                        WHERE c_attachment_id = $attachment_id
+                     """.command
+                   )(d, a)
+      oid <- createObservationWithModeAs(pi, pid, List(tid), mos(nodAndShuffle, aid))
+      _   <- runObscalcUpdate(pid, oid)
+      vs  <- queryObservationValidationsAs(pi, oid)
+    yield vs.collect { case (ObservationValidationCode.ConfigurationError, msgs) => msgs }.flatten
+
+  private val MosMessages: List[String] =
+    List(
+      GmosNodAndShuffleValidator.MaskNotForNodAndShuffle,
+      GmosNodAndShuffleValidator.MaskWithoutNodAndShuffle,
+      GmosNodAndShuffleValidator.maskMismatch(80, 2)
+    )
+
+  private def expectMosErrors(nodAndShuffle: String, design: Option[Json], expected: String*): IO[Unit] =
+    mosErrors(nodAndShuffle, design).map(msgs => assertEquals(msgs.filter(MosMessages.contains), expected.toList, msgs.toString))
+
+  test("MOS: the defaults of the mask have no nod & shuffle errors"):
+    expectMosErrors("{}", MicroShuffleMask.some)
+
+  test("MOS: before a mask is attached there are no nod & shuffle errors"):
+    expectMosErrors("{}", none)
+
+  test("MOS: a shuffle distance other than the mask's is an error"):
+    expectMosErrors("{ explicitShuffleOffset: 96 }", MicroShuffleMask.some, GmosNodAndShuffleValidator.maskMismatch(80, 2))
+
+  test("MOS: nod & shuffle with a mask not designed for it is an error"):
+    expectMosErrors("{}", Json.Null.some, GmosNodAndShuffleValidator.MaskNotForNodAndShuffle)
+
+  test("MOS: a nod & shuffle mask without nod & shuffle is an error"):
+    expectMosErrors("null", MicroShuffleMask.some, GmosNodAndShuffleValidator.MaskWithoutNodAndShuffle)
+
+  test("MOS: a mask not designed for nod & shuffle without it has no nod & shuffle errors"):
+    expectMosErrors("null", Json.Null.some)

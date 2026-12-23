@@ -498,3 +498,35 @@ class configurationRequests_UniquenessKey
         r2 <- requestFor(pid, tid, gnirsLongSlit("D111", "SHORT_BLUE"))
         _  <- IO(assertEquals(r1, r2))
       yield ()
+
+  test("GMOS MOS - the observation and its request say whether it nods and shuffles"):
+    def mos(nodAndShuffle: String): String =
+      s"""
+        gmosNorthMos: {
+          grating: R831_G5302
+          filter: R_PRIME
+          customMask: { slitWidth: CUSTOM_WIDTH_0_50 }
+          centralWavelength: { nanometers: 500 }
+          nodAndShuffle: $nodAndShuffle
+        }
+      """
+
+    def flags(oid: Observation.Id): IO[(Boolean, List[Boolean])] =
+      val mode: String = "configuration { observingMode { gmosNorthMos { isNodAndShuffle } } }"
+      query(pi, s"""query { observation(observationId: ${oid.asJson}) { $mode configurationRequests { $mode } } }""").map: json =>
+        val obs = json.hcursor.downField("observation")
+        def flag(c: io.circe.ACursor): Boolean =
+          c.downFields("configuration", "observingMode", "gmosNorthMos", "isNodAndShuffle").require[Boolean]
+        (flag(obs), obs.downField("configurationRequests").values.toList.flatten.map(j => flag(j.hcursor)))
+
+    setup.flatMap: (pid, tid) =>
+      for
+        on  <- createObservationWithModeAs(pi, pid, List(tid), mos("{}"))
+        off <- createObservationWithModeAs(pi, pid, List(tid), mos("null"))
+        _   <- createConfigurationRequestAs(pi, on)
+        a   <- flags(on)
+        b   <- flags(off)
+      yield
+        assertEquals(a, (true, List(true)))
+        // The request made for the nodding observation does not cover the one that does not nod.
+        assertEquals(b, (false, Nil))

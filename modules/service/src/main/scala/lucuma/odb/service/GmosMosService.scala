@@ -30,13 +30,17 @@ import lucuma.core.model.ExposureTimeMode
 import lucuma.core.model.MaskDefinition
 import lucuma.core.model.Observation
 import lucuma.core.model.ToBeDefined
+import lucuma.core.model.mos.MosNodAndShuffle
 import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.model.sequence.gmos.GmosFpuMask
 import lucuma.core.syntax.timespan.*
 import lucuma.odb.data.ExposureTimeModeRole
+import lucuma.odb.data.Nullable
 import lucuma.odb.format.telescopeConfigs.*
 import lucuma.odb.graphql.input.GmosLongSlitInput
 import lucuma.odb.graphql.input.GmosMosInput
+import lucuma.odb.graphql.input.GmosNodAndShuffleConfigInput
+import lucuma.odb.json.maskDefinition.given
 import lucuma.odb.sequence.OffsetPurposeDefaults
 import lucuma.odb.sequence.gmos.mos.AcquisitionConfig
 import lucuma.odb.sequence.gmos.mos.Config.GmosNorth
@@ -46,6 +50,8 @@ import lucuma.odb.util.Codecs.*
 import lucuma.odb.util.GmosCodecs.*
 import lucuma.refined.*
 import skunk.*
+import skunk.circe.codec.json.jsonb
+import skunk.codec.boolean.bool
 import skunk.codec.text.text
 import skunk.implicits.*
 
@@ -170,6 +176,16 @@ object GmosMosService {
             .map(_.map(_.toTelescopeConfig(OffsetPurposeDefaults.AlwaysObject)))
             .toRight(s"Could not parse '$json' as telescope configs.")
 
+      // Whether a mask is attached, then the design its definition records.  A
+      // definition stored before the design was recorded has none.
+      val mask_nod_and_shuffle: Decoder[Option[MosNodAndShuffle]] =
+        (bool *: jsonb.opt).emap: (attached, design) =>
+          if attached then
+            design
+              .fold(MosNodAndShuffle.None.asRight[String])(_.as[MosNodAndShuffle].leftMap(_.message))
+              .map(_.some)
+          else none.asRight
+
       val north: Decoder[GmosNorth] =
         (gmos_north_grating       *:
          gmos_north_filter.opt    *:
@@ -177,7 +193,9 @@ object GmosMosService {
          gmos_mos_acquisition_type *:
          north_acquisition        *:
          common                    *:
-         telescope_configs
+         telescope_configs         *:
+         mask_nod_and_shuffle      *:
+         GmosNodAndShuffleConfigStatements.nod_and_shuffle_config
         ).to[GmosNorth]
 
       val south: Decoder[GmosSouth] =
@@ -187,7 +205,9 @@ object GmosMosService {
          gmos_mos_acquisition_type *:
          south_acquisition        *:
          common                    *:
-         telescope_configs
+         telescope_configs         *:
+         mask_nod_and_shuffle      *:
+         GmosNodAndShuffleConfigStatements.nod_and_shuffle_config
         ).to[GmosSouth]
 
       private def select[A](
@@ -234,6 +254,15 @@ object GmosMosService {
           which
         )
 
+      private def updateNodAndShuffle(
+        modeTable: String,
+        input:     Nullable[GmosNodAndShuffleConfigInput],
+        which:     List[Observation.Id]
+      ): F[Unit] =
+        GmosNodAndShuffleConfigStatements
+          .update(modeTable, input, which)
+          .traverse_(session.exec)
+
       private def insert(
         name:       String,
         input:      GmosMosInput.Create[?, ?],
@@ -241,12 +270,14 @@ object GmosMosService {
         acq:        ExposureTimeMode,
         req:        Option[ExposureTimeMode],
         which:      List[Observation.Id],
+        modeTable:  String,
         stmt:       Observation.Id => AppliedFragment
       )(using Transaction[F]): F[Result[Unit]] =
         (for
           _ <- ResultT(validateMask(input.customMask, instrument, which))
           _ <- ResultT(exposureTimeModeService.insertOneWithDefaults(name, acq.some, input.common.exposureTimeMode, req, which).map(_.void))
           _ <- ResultT(translateMaskViolation(which.traverse(oid => session.exec(stmt(oid))).void))
+          _ <- ResultT.liftF(updateNodAndShuffle(modeTable, Nullable.orAbsent(input.common.nodAndShuffle), which))
         yield ()).value
 
       override def insertNorth(
@@ -261,6 +292,7 @@ object GmosMosService {
           acquisitionEtm(input.acquisition.flatMap(_.exposureTimeMode), input.common.centralWavelength),
           req,
           which,
+          "t_gmos_north_mos",
           Statements.insertGmosNorthMos(_, input)
         )
 
@@ -276,6 +308,7 @@ object GmosMosService {
           acquisitionEtm(input.acquisition.flatMap(_.exposureTimeMode), input.common.centralWavelength),
           req,
           which,
+          "t_gmos_south_mos",
           Statements.insertGmosSouthMos(_, input)
         )
 
@@ -325,7 +358,7 @@ object GmosMosService {
           SET.common.exposureTimeMode,
           which,
           Statements.updateGmosNorthMos(SET, which)
-        )
+        ) <* updateNodAndShuffle("t_gmos_north_mos", SET.common.nodAndShuffle, which)
 
       override def updateSouth(
         SET:   GmosMosInput.Edit.South,
@@ -338,19 +371,21 @@ object GmosMosService {
           SET.common.exposureTimeMode,
           which,
           Statements.updateGmosSouthMos(SET, which)
-        )
+        ) <* updateNodAndShuffle("t_gmos_south_mos", SET.common.nodAndShuffle, which)
 
       override def cloneNorth(
         originalId: Observation.Id,
         newId:      Observation.Id
       ): F[Unit] =
-        session.exec(Statements.cloneGmosNorthMos(originalId, newId))
+        session.exec(Statements.cloneGmosNorthMos(originalId, newId)) *>
+          session.exec(GmosNodAndShuffleConfigStatements.clone(originalId, newId))
 
       override def cloneSouth(
         originalId: Observation.Id,
         newId:      Observation.Id
       ): F[Unit] =
-        session.exec(Statements.cloneGmosSouthMos(originalId, newId))
+        session.exec(Statements.cloneGmosSouthMos(originalId, newId)) *>
+          session.exec(GmosNodAndShuffleConfigStatements.clone(originalId, newId))
 
     }
 
@@ -389,9 +424,16 @@ object GmosMosService {
           m.c_amp_gain,
           m.c_roi,
           m.c_wavelength_dithers,
-          m.c_telescope_configs_effective
+          m.c_telescope_configs_effective,
+          m.c_mask_attachment_id IS NOT NULL,
+          att.c_mask_definition -> 'nodAndShuffle',
+          #${GmosNodAndShuffleConfigStatements.selectColumns("ns")}
         FROM
           #$table m
+        LEFT JOIN t_attachment att
+           ON att.c_attachment_id = m.c_mask_attachment_id
+        LEFT JOIN t_gmos_nod_and_shuffle_config ns
+           ON ns.c_observation_id = m.c_observation_id
         LEFT JOIN t_exposure_time_mode acq
            ON acq.c_observation_id = m.c_observation_id
           AND acq.c_role = 'acquisition'

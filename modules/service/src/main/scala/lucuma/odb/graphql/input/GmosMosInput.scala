@@ -112,7 +112,8 @@ object GmosMosInput extends AcquisitionFilterCheck:
       explicitAmpGain:     Option[GmosAmpGain],
       explicitRoi:         Option[GmosRoi],
       explicitλDithers:         Option[List[WavelengthDither]],
-      explicitTelescopeConfigs: Option[NonEmptyList[TelescopeConfigSpec]]
+      explicitTelescopeConfigs: Option[NonEmptyList[TelescopeConfigSpec]],
+      nodAndShuffle:            Option[GmosNodAndShuffleConfigInput]
     ) derives Eq:
 
       // Formatted to store in a text column in the database with a regex constraint
@@ -175,7 +176,8 @@ object GmosMosInput extends AcquisitionFilterCheck:
       explicitAmpGain:     Nullable[GmosAmpGain],
       explicitRoi:         Nullable[GmosRoi],
       explicitλDithers:         Nullable[List[WavelengthDither]],
-      explicitTelescopeConfigs: Nullable[NonEmptyList[TelescopeConfigSpec]]
+      explicitTelescopeConfigs: Nullable[NonEmptyList[TelescopeConfigSpec]],
+      nodAndShuffle:            Nullable[GmosNodAndShuffleConfigInput]
     ) derives Eq:
 
       def toCreate(site: Site): Result[Create.Common] =
@@ -189,7 +191,8 @@ object GmosMosInput extends AcquisitionFilterCheck:
             explicitAmpGain.toOption,
             explicitRoi.toOption,
             explicitλDithers.toOption,
-            explicitTelescopeConfigs.toOption
+            explicitTelescopeConfigs.toOption,
+            nodAndShuffle.toOption
           )
 
       // Formatted to store in a text column in the database with a regex constraint
@@ -201,7 +204,7 @@ object GmosMosInput extends AcquisitionFilterCheck:
 
     object Common:
       val AllUndefined: Common =
-        Common(None, None, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent)
+        Common(None, None, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent, Nullable.Absent)
 
     private def required[A](site: Site, oa: Option[A], itemName: String): Result[A] =
       val siteName = site match
@@ -315,6 +318,7 @@ object GmosMosInput extends AcquisitionFilterCheck:
         GmosRoiBinding.Nullable("explicitRoi", rExplicitRoi),
         WavelengthDitherInput.Binding.List.Nullable("explicitWavelengthDithers", rWavelengthDithers),
         TelescopeConfigInput.Binding.List.Nullable("explicitTelescopeConfigs", rTelescopeConfigs),
+        GmosNodAndShuffleConfigInput.Binding.Nullable("nodAndShuffle", rNodAndShuffle),
         NorthAcquisition.Binding.Option("acquisition", rAcquisition)
       ) => (
         rGrating,
@@ -331,7 +335,8 @@ object GmosMosInput extends AcquisitionFilterCheck:
           rExplicitAmpGain,
           rExplicitRoi,
           rWavelengthDithers,
-          rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate))
+          rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate)),
+          rNodAndShuffle
         ).parMapN(Edit.Common.apply)
       ).parTupled
 
@@ -358,6 +363,7 @@ object GmosMosInput extends AcquisitionFilterCheck:
         GmosRoiBinding.Nullable("explicitRoi", rExplicitRoi),
         WavelengthDitherInput.Binding.List.Nullable("explicitWavelengthDithers", rWavelengthDithers),
         TelescopeConfigInput.Binding.List.Nullable("explicitTelescopeConfigs", rTelescopeConfigs),
+        GmosNodAndShuffleConfigInput.Binding.Nullable("nodAndShuffle", rNodAndShuffle),
         SouthAcquisition.Binding.Option("acquisition", rAcquisition)
       ) => (
         rGrating,
@@ -374,6 +380,7 @@ object GmosMosInput extends AcquisitionFilterCheck:
           rExplicitAmpGain,
           rExplicitRoi,
           rWavelengthDithers,
-          rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate))
+          rTelescopeConfigs.flatMap(_.traverse(GmosSpectroscopyOffsets.validate)),
+          rNodAndShuffle
         ).parMapN(Edit.Common.apply)
       ).parTupled
