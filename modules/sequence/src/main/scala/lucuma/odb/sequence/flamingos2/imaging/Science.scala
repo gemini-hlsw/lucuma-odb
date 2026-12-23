@@ -81,7 +81,7 @@ object Science:
 
     /**
      * The filter's explicit read mode in time-and-count mode, else the ITC's (its
-     * choice in signal-to-noise mode, the requested `DefaultReadMode` in
+     * choice in signal-to-noise mode, the requested `Flamingos2ReadMode.auto` one in
      * time-and-count mode).  The reads follow the read mode unless they too are
      * explicit.
      */

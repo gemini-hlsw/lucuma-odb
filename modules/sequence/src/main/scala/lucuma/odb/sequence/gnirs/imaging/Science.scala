@@ -129,7 +129,7 @@ object Science:
 
     /**
      * The filter's explicit read mode in time-and-count mode, else the ITC's (its
-     * choice in signal-to-noise mode, the requested `defaultReadMode` in
+     * choice in signal-to-noise mode, the requested `GnirsReadMode.auto` one in
      * time-and-count mode).
      */
     def readMode(config: Config, filter: GnirsFilter, itcReadMode: GnirsReadMode): GnirsReadMode =
