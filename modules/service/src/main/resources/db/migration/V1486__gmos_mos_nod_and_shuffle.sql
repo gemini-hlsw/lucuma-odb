@@ -136,3 +136,40 @@ CREATE VIEW v_gmos_south_mos_configuration AS
          ns.c_observation_id IS NOT NULL AS c_is_nod_and_shuffle
     FROM t_gmos_south_mos m
     LEFT JOIN t_gmos_nod_and_shuffle_config ns ON ns.c_observation_id = m.c_observation_id;
+
+-- A new file for a mask may bring another nod & shuffle design, which is how
+-- a mask stored before the design was recorded gets it.  From V1408, which
+-- only queued the calibrations: the observations that use the mask also get
+-- their default binning and their calculations worked out again.
+CREATE OR REPLACE FUNCTION mos_mask_file_replaced()
+RETURNS TRIGGER AS $$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN
+    SELECT o.c_observation_id, o.c_program_id, o.c_calibration_role, m.c_is_gmos
+    FROM (
+      SELECT c_observation_id, c_mask_attachment_id, true  AS c_is_gmos FROM t_gmos_north_mos
+      UNION ALL
+      SELECT c_observation_id, c_mask_attachment_id, true  AS c_is_gmos FROM t_gmos_south_mos
+      UNION ALL
+      SELECT c_observation_id, c_mask_attachment_id, false AS c_is_gmos FROM t_flamingos_2_mos
+    ) m
+    JOIN t_observation o ON o.c_observation_id = m.c_observation_id
+    WHERE m.c_mask_attachment_id = NEW.c_attachment_id
+      AND o.c_existence = 'present'
+  LOOP
+    IF r.c_is_gmos THEN
+      CALL set_gmos_default_binning(r.c_observation_id);
+      CALL set_gmos_mos_nod_and_shuffle_binning(r.c_observation_id);
+    END IF;
+
+    CALL invalidate_obscalc(r.c_observation_id);
+
+    IF r.c_calibration_role IS NULL THEN
+      CALL invalidate_calibration_calc(r.c_observation_id, r.c_program_id, 'recalc');
+    END IF;
+  END LOOP;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;

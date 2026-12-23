@@ -259,3 +259,34 @@ class gmosMosNodAndShuffle extends OdbSuite with MosMaskSupport:
       assertEquals(before, "TWO")
       assertEquals(on, "ONE")
       assertEquals(off, "TWO")
+
+  // What an upload of a new file for the mask does to its attachment.
+  private def replaceMaskFile(oid: Observation.Id, design: Json): IO[Unit] =
+    withSession:
+      _.execute(
+        sql"""
+          UPDATE t_attachment
+             SET c_remote_path     = c_remote_path || '-replaced',
+                 c_mask_definition = jsonb_set(c_mask_definition, '{nodAndShuffle}', $jsonb)
+           WHERE c_attachment_id = (SELECT c_mask_attachment_id FROM t_gmos_north_mos WHERE c_observation_id = $observation_id)
+        """.command
+      )(design, oid).void
+
+  // A mask stored before the design was recorded gets it from a new upload of its file.
+  test("a new file for the mask brings its design: defaults, binning and a new calculation"):
+    for
+      oid    <- withMask(Json.Null)
+      _      <- set(oid, "{}")
+      before <- defaultYBin(oid)
+      t0     <- obscalcRow(oid).map(_._2)
+      _      <- replaceMaskFile(oid, BandShuffleMask)
+      after  <- defaultYBin(oid)
+      t1     <- obscalcRow(oid).map(_._2)
+      _      <- assertIO(
+                  nodAndShuffle(oid),
+                  expected(onObject("0"), position("60", "60", "DISABLED", "SKY"), electronic = false, 1392.some)
+                )
+    yield
+      assertEquals(before, "TWO")
+      assertEquals(after, "ONE")
+      assert(t1 > t0, s"the calculation was not invalidated: $t0, $t1")

@@ -510,3 +510,19 @@ class updateObservations_GmosMos extends OdbSuite with MosMaskSupport:
                       expected = mismatch("GN2025AQ001-01", Instrument.GmosNorth, Instrument.GmosSouth).asLeft
                     )
     yield ()
+
+  // The violation aborts the transaction, so the nod & shuffle edit must not run after it.
+  test("an attachment of the wrong type is rejected with its message when nod & shuffle is set too"):
+    for
+      (pid, oid) <- setupNorth("slitWidth: CUSTOM_WIDTH_1_00")
+      aid        <- insertObsAttachment(pid, "finder", "finder.fits")
+      _          <- expect(
+                      user     = pi,
+                      query    = updateMutation(
+                        oid,
+                        s"""gmosNorthMos: { customMask: { slitWidth: CUSTOM_WIDTH_1_00, attachmentId: "$aid" }, nodAndShuffle: {} }""",
+                        "gmosNorthMos { customMask { attachmentId } }"
+                      ),
+                      expected = List(GmosMosService.MaskAttachmentViolationMessage).asLeft
+                    )
+    yield ()

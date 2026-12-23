@@ -339,12 +339,16 @@ object GmosMosService {
         acq:        Option[ExposureTimeMode],
         sci:        Option[ExposureTimeMode],
         which:      List[Observation.Id],
+        modeTable:  String,
+        nodAndShuffle: Nullable[GmosNodAndShuffleConfigInput],
         stmt:       Option[AppliedFragment]
       )(using Transaction[F]): F[Result[Unit]] =
+        // A mask violation aborts the transaction, so nothing may run after it.
         (for
           _ <- ResultT(mask.fold(Result.unit.pure[F])(validateMask(_, instrument, which)))
           _ <- ResultT(updateExposureTimeMode(acq, sci, which).map(Result.success))
           _ <- ResultT(translateMaskViolation(stmt.fold(Applicative[F].unit)(session.exec)))
+          _ <- ResultT.liftF(updateNodAndShuffle(modeTable, nodAndShuffle, which))
         yield ()).value
 
       override def updateNorth(
@@ -357,8 +361,10 @@ object GmosMosService {
           SET.acquisition.flatMap(_.exposureTimeMode),
           SET.common.exposureTimeMode,
           which,
+          "t_gmos_north_mos",
+          SET.common.nodAndShuffle,
           Statements.updateGmosNorthMos(SET, which)
-        ) <* updateNodAndShuffle("t_gmos_north_mos", SET.common.nodAndShuffle, which)
+        )
 
       override def updateSouth(
         SET:   GmosMosInput.Edit.South,
@@ -370,8 +376,10 @@ object GmosMosService {
           SET.acquisition.flatMap(_.exposureTimeMode),
           SET.common.exposureTimeMode,
           which,
+          "t_gmos_south_mos",
+          SET.common.nodAndShuffle,
           Statements.updateGmosSouthMos(SET, which)
-        ) <* updateNodAndShuffle("t_gmos_south_mos", SET.common.nodAndShuffle, which)
+        )
 
       override def cloneNorth(
         originalId: Observation.Id,

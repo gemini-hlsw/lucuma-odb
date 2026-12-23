@@ -110,6 +110,8 @@ sealed trait Config[G: Enumerated, L: Enumerated, U] extends spectroscopy.Config
         out.writeBoolean(design.isNodAndShuffle)
         design.designShuffleDistance.foreach(out.writeInt)
         design.designBinning.foreach(out.writeInt)
+        // The default micro shuffle nod is a fraction of the slit length.
+        MosNodAndShuffle.microShuffle.getOption(design).foreach(m => out.writeLong(m.slitLength.toMicroarcseconds))
 
     out.close()
     bao.toByteArray
