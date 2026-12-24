@@ -17,7 +17,7 @@ import lucuma.odb.sequence.util.HashBytes
  * exposure time mode, read mode and reads that apply to it.  Each is a separate
  * ITC calculation.  The explicit read mode and reads, if any, apply in
  * time-and-count mode only.  Without an explicit read mode, time-and-count uses
- * `DefaultReadMode`; without explicit reads, the reads follow the read mode.
+ * `Flamingos2ReadMode.auto`; without explicit reads, the reads follow the read mode.
  */
 case class Filter(
   filter:           Flamingos2Filter,

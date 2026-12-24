@@ -33,6 +33,7 @@ import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.ProposalStatus
 import lucuma.core.enums.SchedulingMode
 import lucuma.core.enums.ScienceBand
+import lucuma.core.enums.ScienceMode
 import lucuma.core.enums.TrackType
 import lucuma.core.math.RadialVelocity
 import lucuma.core.model.ConstraintSet
@@ -513,8 +514,8 @@ object GeneratorParamsService {
             // An input per filter, each with that filter's effective read mode.
             val inputs = fs.map: f =>
               val readMode = f.exposureTimeMode match
-                case ExposureTimeMode.SignalToNoiseMode(_, _)  => flamingos2.imaging.DefaultReadMode
-                case _: ExposureTimeMode.TimeAndCountMode       => f.explicitReadMode.getOrElse(flamingos2.imaging.DefaultReadMode)
+                case ExposureTimeMode.SignalToNoiseMode(_, _)       => Flamingos2ReadMode.Bright // Ignored by the ITC, which selects the read mode itself in S/N mode and reports it
+                case ExposureTimeMode.TimeAndCountMode(time = time) => f.explicitReadMode.getOrElse(Flamingos2ReadMode.auto(ScienceMode.Imaging, time))
               ImagingParameters(
                 obsParams.constraints.toInput,
                 InstrumentMode.Flamingos2Imaging(f.exposureTimeMode, f.filter, readMode)
@@ -536,7 +537,7 @@ object GeneratorParamsService {
             val inputs = fs.map: f =>
               val readMode = f.exposureTimeMode match
                 case ExposureTimeMode.SignalToNoiseMode(_, _)       => GnirsReadMode.Bright
-                case ExposureTimeMode.TimeAndCountMode(time = time) => f.explicitReadMode.getOrElse(gnirs.imaging.defaultReadMode(time))
+                case ExposureTimeMode.TimeAndCountMode(time = time) => f.explicitReadMode.getOrElse(GnirsReadMode.auto(ScienceMode.Imaging, time))
               ImagingParameters(
                 obsParams.constraints.toInput,
                 InstrumentMode.GnirsImaging(
