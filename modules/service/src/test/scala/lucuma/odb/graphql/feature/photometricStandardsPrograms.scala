@@ -8,6 +8,7 @@ import cats.effect.IO
 import cats.syntax.all.*
 import io.circe.syntax.*
 import lucuma.core.enums.Instrument
+import lucuma.core.enums.SlewStage
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.ProgramReference
@@ -19,8 +20,9 @@ class photometricStandardsPrograms extends OdbSuite:
 
   val pi    = TestUsers.Standard.pi(nextId, nextId)
   val staff = TestUsers.Standard.staff(nextId, nextId)
+  val svc   = TestUsers.service(nextId)
 
-  lazy val validUsers = List(pi, staff)
+  lazy val validUsers = List(pi, staff, svc)
 
   def ref(s: String): ProgramReference =
     ProgramReference.fromString.unsafeGet(s)
@@ -57,20 +59,23 @@ class photometricStandardsPrograms extends OdbSuite:
         o.downField("targetEnvironment").downField("asterism").downN(0).get[Option[String]]("calibrationRole").toOption.flatten
       )
 
+  def copyTo(oid: Observation.Id, dst: Program.Id): IO[Observation.Id] =
+    query(staff, s"""
+      mutation {
+        copyObservations(input: { observationIds: [${oid.asJson}], destinationProgramId: ${dst.asJson} }) {
+          copies { newObservation { id } }
+        }
+      }
+    """).map:
+      _.hcursor.downField("copyObservations").downField("copies").downN(0).downField("newObservation").get[Observation.Id]("id").toOption.get
+
   test("staff author a standard and copy it out"):
     for
       sys  <- fetchPid(staff, ref("SYS-PHOT-GMOS-N"))
       tid  <- createTargetAs(staff, sys)
       oid  <- createGmosNorthImagingObservationAs(staff, sys, tid)
       dst  <- createProgramAs(pi)
-      js   <- query(staff, s"""
-                mutation {
-                  copyObservations(input: { observationIds: [${oid.asJson}], destinationProgramId: ${dst.asJson} }) {
-                    copies { newObservation { id } }
-                  }
-                }
-              """)
-      cid   = js.hcursor.downField("copyObservations").downField("copies").downN(0).downField("newObservation").get[Observation.Id]("id").toOption.get
+      cid  <- copyTo(oid, dst)
       src  <- roles(oid)
       copy <- roles(cid)
     yield
@@ -82,3 +87,17 @@ class photometricStandardsPrograms extends OdbSuite:
       sys <- fetchPid(staff, ref("SYS-SPECTROPHOTOMETRIC"))
       res <- createObservationAs(staff, sys).attempt
     yield assert(res.isLeft)
+
+  test("a standard cannot be executed, its copy can"):
+    for
+      sys <- fetchPid(staff, ref("SYS-PHOT-GMOS-N"))
+      tid <- createTargetAs(staff, sys)
+      oid <- createGmosNorthImagingObservationAs(staff, sys, tid)
+      dst <- createProgramAs(pi)
+      cid <- copyTo(oid, dst)
+      msg  = s"Observation '$oid' is in a system program and cannot be executed."
+      _   <- interceptGraphQL(msg)(recordVisitAs(svc, oid))
+      _   <- interceptGraphQL(msg)(addSlewEventAs(svc, oid, SlewStage.StartSlew))
+      _   <- addSlewEventAs(svc, cid, SlewStage.StartSlew)
+      _   <- recordVisitAs(svc, cid)
+    yield ()
