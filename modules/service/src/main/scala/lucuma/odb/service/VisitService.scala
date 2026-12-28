@@ -4,6 +4,7 @@
 package lucuma.odb.service
 
 import cats.data.EitherT
+import cats.data.NonEmptyList
 import cats.effect.Concurrent
 import cats.syntax.all.*
 import fs2.Stream
@@ -12,6 +13,7 @@ import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.ChargeClass
 import lucuma.core.enums.Instrument
 import lucuma.core.enums.Site
+import lucuma.core.enums.SlewStage
 import lucuma.core.model.Observation
 import lucuma.core.model.ObservingNight
 import lucuma.core.model.Visit
@@ -19,7 +21,9 @@ import lucuma.core.model.sequence.ExecutionDigest
 import lucuma.core.util.IdempotencyKey
 import lucuma.core.util.Timestamp
 import lucuma.odb.data.OdbError
+import lucuma.odb.data.OdbErrorExtensions.asFailureF
 import lucuma.odb.data.ResultExtensions.*
+import lucuma.odb.graphql.input.EndObservingInput
 import lucuma.odb.graphql.input.RecordVisitInput
 import lucuma.odb.logic.GeneratorContext
 import lucuma.odb.sequence.data.VisitOrigin
@@ -56,8 +60,8 @@ trait VisitService[F[_]]:
    * The visit in which the observation is currently being executed, if any.
    * An observation that uses the telescope has one only for as long as the
    * site's most recent chargeable visit of the current observing night is one
-   * of its own.  For any other observation, it is its most recent visit of the
-   * current observing night.
+   * of its own and hasn't been ended (see `endObserving`).  For any other
+   * observation, it is its most recent visit of the current observing night.
    *
    * @param observation the observation's instrument and calibration role
    */
@@ -66,8 +70,21 @@ trait VisitService[F[_]]:
     observation:   VisitService.ObsDescription
   )(using Transaction[F]): F[Option[Visit.Id]]
 
+  /**
+   * The given visits that are current, in the sense of `selectCurrent`.
+   */
+  def filterCurrent(
+    visitIds: List[Visit.Id]
+  )(using Transaction[F]): F[Set[Visit.Id]]
+
+  /**
+   * The visit for a slew event.  The start of a slew opens a new visit if the
+   * observation has no current one.  The end of a slew doesn't, since it may
+   * arrive after observing was ended.  It fails instead.
+   */
   def lookupOrInsertForSlew(
     observationId:  Observation.Id,
+    stage:          SlewStage,
     idempotencyKey: Option[IdempotencyKey],
     clientCreated:  Option[Timestamp]
   )(using Transaction[F], Services.ServiceAccess): F[Result[Visit.Id]]
@@ -76,6 +93,20 @@ trait VisitService[F[_]]:
     input: RecordVisitInput
   )(using NoTransaction[F], Services.ServiceAccess): F[Result[Visit.Id]]
 
+  /**
+   * Records that observing at the site is over for now, which ends its current
+   * visit, if there is one.  Continuing the observation then requires a new
+   * visit, which a slew or Observe opens.  No step can be started in the ended
+   * visit, but events for a step already under way are still accepted, since
+   * Observe may be writing out its last dataset.  A daytime calibration doesn't
+   * depend on where the telescope is, so its visit isn't ended.
+   *
+   * @return the time associated with the end, which for a repeated idempotency
+   *         key is that of the original
+   */
+  def endObserving(
+    input: EndObservingInput
+  )(using Transaction[F], Services.ServiceAccess): F[Result[Timestamp]]
 
 object VisitService:
 
@@ -103,6 +134,10 @@ object VisitService:
       private val invalidVisitTime: OdbError =
         OdbError.InvalidArgument("The supplied visit creation time is outside the acceptable range.".some)
 
+      // Raised by the check_observing_end_client_time trigger.
+      private val invalidObservingEndTime: OdbError =
+        OdbError.InvalidArgument("The supplied observing end time is outside the acceptable range.".some)
+
       override def select(
         visitId: Visit.Id
       )(using Services.ServiceAccess): F[Option[VisitRecord]] =
@@ -125,19 +160,21 @@ object VisitService:
           session.option(Statements.SelectObsDescription)(observationId).map: od =>
             Either.fromOption(od, OdbError.InvalidObservation(observationId, s"Observation '$observationId' not found or is not associated with any instrument.".some))
 
+      // The site's current chargeable visit, if any and it hasn't been ended.
+      private def lookupChargeableVisit(
+        night: ObservingNight
+      ): F[Option[VisitRecord]] =
+        session
+          .option(Statements.SelectChargeableVisit)(night)
+          .flatMap(_.filterA(vr => session.unique(Statements.ObservingEndedSince)(vr.visitId).map(!_)))
+
       private def lookupVisit(
         observationId: Observation.Id,
         desc:          ObsDescription,
         night:         ObservingNight
       ): F[Option[VisitRecord]] =
         if desc.isChargeable then
-          // Lookup the current chargeable visit if any, assuming it is
-          // associated with the same observation.
-          session
-            .option(Statements.SelectChargeableVisit)(night)
-            .map: o =>
-              o.collect:
-                case vr if vr.observationId === observationId => vr
+          lookupChargeableVisit(night).map(_.filter(_.observationId === observationId))
         else
           session
             .option(Statements.SelectLastVisit)(night, observationId)
@@ -150,6 +187,27 @@ object VisitService:
           .currentObservingNight(observation.site)
           .flatMap(lookupVisit(observationId, observation, _))
           .map(_.map(_.visitId))
+
+      override def filterCurrent(
+        visitIds: List[Visit.Id]
+      )(using Transaction[F]): F[Set[Visit.Id]] =
+        NonEmptyList.fromList(visitIds.distinct).fold(Set.empty[Visit.Id].pure[F]): ids =>
+          for
+            vs    <- session.execute(Statements.selectVisits(ids))(ids.toList)
+            now   <- timeService.transactionTime
+            // Only a visit of the current night can be current, so the others need
+            // no lookup.
+            recent = vs
+                       .fproduct(v => ObservingNight.fromSiteAndInstant(v.site, now.toInstant))
+                       .filter((v, night) => ObservingNight.fromSiteAndInstant(v.site, v.created.toInstant) === night)
+            // There is one current chargeable visit per site, and one current
+            // visit per observation otherwise.
+            (chargeable, other) = recent.partition((v, _) => v.chargeable)
+            a     <- chargeable.map((_, night) => night).distinct.flatTraverse: night =>
+                       lookupChargeableVisit(night).map(_.toList)
+            b     <- other.map((v, night) => (night, v.observationId)).distinct.flatTraverse: (night, oid) =>
+                       session.option(Statements.SelectLastVisit)(night, oid).map(_.toList)
+          yield (a ++ b).map(_.visitId).toSet.intersect(visitIds.toSet)
 
       private def lookupOrInsertImpl(
         observationId:  Observation.Id,
@@ -200,11 +258,23 @@ object VisitService:
 
       override def lookupOrInsertForSlew(
         observationId:  Observation.Id,
+        stage:          SlewStage,
         idempotencyKey: Option[IdempotencyKey],
         clientCreated:  Option[Timestamp]
       )(using Transaction[F], Services.ServiceAccess): F[Result[Visit.Id]] =
-        lookupOrInsertImpl(observationId, VisitOrigin.Slew, idempotencyKey, clientCreated)
-          .map(_.visitId)
+
+        def noCurrentVisit: OdbError =
+          OdbError.InvalidObservation(observationId, s"Observation '$observationId' has no current visit, so there is no slew to end.".some)
+
+        val visit: EitherT[F, OdbError, Visit.Id] =
+          stage match
+            case SlewStage.StartSlew =>
+              lookupOrInsertImpl(observationId, VisitOrigin.Slew, idempotencyKey, clientCreated).map(_.visitId)
+            case SlewStage.EndSlew   =>
+              obsDescription(observationId).flatMap: d =>
+                EitherT.fromOptionF(selectCurrent(observationId, d), noCurrentVisit)
+
+        visit
           .value
           .recover:
             case ClientTimeError() =>
@@ -252,6 +322,15 @@ object VisitService:
               invalidVisitTime.asLeft
           .map(Result.fromEitherOdbError)
 
+      override def endObserving(
+        input: EndObservingInput
+      )(using Transaction[F], Services.ServiceAccess): F[Result[Timestamp]] =
+        session
+          .unique(Statements.InsertObservingEnd)(input)
+          .map(Result.success)
+          .recoverWith:
+            case ClientTimeError() => invalidObservingEndTime.asFailureF
+
   object Statements:
 
     private val obs_description: Codec[ObsDescription] =
@@ -289,6 +368,21 @@ object VisitService:
           c_idempotency_key
         FROM t_visit
         WHERE c_visit_id = $visit_id
+      """.query(visit_record)
+
+    def selectVisits(ids: NonEmptyList[Visit.Id]): Query[List[Visit.Id], VisitRecord] =
+      sql"""
+        SELECT
+          c_visit_id,
+          c_observation_id,
+          c_instrument,
+          c_recorded_time,
+          c_site,
+          c_chargeable,
+          c_origin,
+          c_idempotency_key
+        FROM t_visit
+        WHERE c_visit_id IN (${visit_id.list(ids.size)})
       """.query(visit_record)
 
     val SelectAllVisit: Query[Observation.Id, VisitRecord] =
@@ -415,6 +509,30 @@ object VisitService:
           od.isChargeable,
           clientCreated
         )
+
+    val ObservingEndedSince: Query[Visit.Id, Boolean] =
+      sql"""
+        SELECT observing_ended_since($visit_id)
+      """.query(bool)
+
+    val InsertObservingEnd: Query[EndObservingInput, Timestamp] =
+      sql"""
+        INSERT INTO t_observing_end (
+          c_site,
+          c_client_time,
+          c_idempotency_key
+        )
+        VALUES (
+          ${lucuma.odb.util.Codecs.site},
+          ${core_timestamp.opt},
+          ${idempotency_key.opt}
+        )
+        ON CONFLICT (c_idempotency_key) DO UPDATE
+          SET c_idempotency_key = EXCLUDED.c_idempotency_key
+        RETURNING
+          c_effective_time
+      """.query(core_timestamp)
+         .contramap(in => (in.site, in.clientTime, in.idempotencyKey))
 
     val MarkPurpose: Command[(Visit.Id, VisitOrigin)] =
       sql"""
