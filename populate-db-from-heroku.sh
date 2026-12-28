@@ -202,6 +202,12 @@ if [ -n "$RESTORE_MISMATCH" ]; then
   fi
 fi
 
+# V1452 was edited after release to run on Postgres 18, so a dump taken before
+# its database was updated carries the old checksum and Flyway would reject it.
+echo "🍏 Updating the V1452 migration checksum."
+psql -h $PG_HOST -U $PG_USER -d $PG_DATABASE -v ON_ERROR_STOP=1 \
+  -c "update flyway_schema_history set checksum = 613385790 where version = '1452' and checksum = 442933807" >> $RESTORE_LOG 2>&1
+
 echo "🍏 Fixing program references (temporary, hopefully)."
 if ! psql -h $PG_HOST -U $PG_USER -d $PG_DATABASE -v ON_ERROR_STOP=1 \
      -c 'update t_program SET c_program_id = c_program_id' >> $RESTORE_LOG 2>&1; then

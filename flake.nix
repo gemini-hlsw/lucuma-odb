@@ -33,7 +33,7 @@
             pkgs.graphqurl
             pkgs.docker
             pkgs.docker-compose
-            pkgs.postgresql_15
+            pkgs.postgresql_18
             pkgs.sops
             pkgs.age
             pkgs.yq
