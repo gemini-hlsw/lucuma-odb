@@ -60,7 +60,7 @@ BEGIN
   FOR i IN 1..array_length(view_names, 1) LOOP
     definition := regexp_replace(
       pg_get_viewdef(view_names[i]::regclass, true),
-      '\n\s*\w+\.(c_mode_key|c_conditions_key|c_asterism_group),',
+      '\n\s*(?:\w+\.)?(c_mode_key|c_conditions_key|c_asterism_group),',
       '',
       'g'
     );
