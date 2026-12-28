@@ -27,7 +27,7 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
     import PhotometricStandardsService.semestersDue
     assertEquals(semestersDue(LocalDate.parse("2027-08-01")), List(sem("2027B")))
     assertEquals(semestersDue(LocalDate.parse("2027-12-31")), List(sem("2027B")))
-    assertEquals(semestersDue(LocalDate.parse("2028-01-01")), List(sem("2027B"), sem("2028A")))
+    assertEquals(semestersDue(LocalDate.parse("2028-01-30")), List(sem("2027B")))
     assertEquals(semestersDue(LocalDate.parse("2028-01-31")), List(sem("2027B"), sem("2028A")))
     assertEquals(semestersDue(LocalDate.parse("2028-02-01")), List(sem("2028A")))
 
@@ -65,10 +65,10 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
         ("G-2026B-CAL-GMOSS-01", b26._1, b26._2)
       ))
 
-  test("creates the next semester's programs a month ahead"):
+  test("creates the next semester's programs a day ahead"):
     for
-      n1 <- ensure("2026-12-31")
-      n2 <- ensure("2027-01-01")
+      n1 <- ensure("2027-01-30")
+      n2 <- ensure("2027-01-31")
       ps <- programs
     yield
       assertEquals((n1, n2), (0, 2))
