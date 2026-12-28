@@ -15,7 +15,7 @@ Offset Generator, Offset Segment, All Segment, Offset Pattern, Offset Cycle and 
 ```mermaid
 flowchart TD
   P["Offset Pattern"]
-  S["Offset Segment<br/>object or sky<br/>count, or all<br/>guiding"]
+  S["Offset Segment<br/>object or sky<br/>count, or all<br/>guiding<br/>exposures per offset"]
   G["Offset Generator<br/>no offsets<br/>explicit list<br/>computed from a shape"]
   P -->|"one or more, in order"| S
   P -->|"one or more, by index"| G
@@ -69,7 +69,7 @@ Every generator wraps: when a list runs out it starts again from its first posit
 
 ### `Segment`
 
-`generatorIdx` is an index into the pattern's generators. `purpose` is object or sky. `count` is how many positions to take; no count means "all", as many as the filter's exposures need. `guiding` overrides the default guide state, which is guided on the object and unguided on the sky.
+`generatorIdx` is an index into the pattern's generators. `purpose` is object or sky. `count` is how many positions to take; no count means "all", as many as the filter's exposures need. `guiding` overrides the default guide state, which is guided on the object and unguided on the sky. `exposuresPerOffset` overrides how many exposures are taken at each of the segment's positions.
 
 ### `Pattern`
 
@@ -99,7 +99,7 @@ A pattern can only be built with `Pattern.from`, which takes the flat lists and 
 - **Only object exposures count** towards a filter's required exposures. Sky exposures are extra.
 - **A pattern without an "all" segment repeats.** Its cycles run until the filter has its exposures. A generator continues from where the previous cycle left it.
 - **A pattern with an "all" segment is a single pass.** That segment supplies every object position; the sky segments around it happen once.
-- **`exposuresPerOffset`** is how many object exposures are taken at one position before moving on. A sky position always gets one.
+- **`exposuresPerOffset`** is how many object exposures are taken at one position before moving on. A sky position gets one. A segment that sets its own `exposuresPerOffset` uses that instead, object or sky.
 - **`roundUp`** finishes every cycle and every position, even past the required exposures. Without it the object exposures stop as soon as the filter has what it requires; the sky segments of the cycle in progress are still taken.
 - **`FilterOrder.Grouped`** finishes one filter before the next. **`Interleaved`** changes filter after each cycle. A single-pass pattern, when interleaved, is split into groups that each visit every filter, with the sky before and after each group. The sky after is taken in mirrored order.
 - **Computed positions are generated once per generator**, for the total number of draws, from the generator's seed. The same input always gives the same positions.

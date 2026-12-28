@@ -48,9 +48,10 @@ object ImagingPatternInput:
         NonNegIntBinding("generator", rGenerator),
         OffsetPurposeBinding("purpose", rPurpose),
         PosIntBinding.Option("count", rCount),
-        StepGuideStateBinding.Option("guiding", rGuiding)
-      ) => (rGenerator, rPurpose, rCount, rGuiding).parMapN: (generator, purpose, count, guiding) =>
-        Segment(generator.value, purpose, guiding, count)
+        StepGuideStateBinding.Option("guiding", rGuiding),
+        PosIntBinding.Option("exposuresPerOffset", rExposuresPerOffset)
+      ) => (rGenerator, rPurpose, rCount, rGuiding, rExposuresPerOffset).parMapN: (generator, purpose, count, guiding, exposuresPerOffset) =>
+        Segment(generator.value, purpose, guiding, count, exposuresPerOffset)
 
   private def create(
     generators: List[TelescopeConfigGeneratorInput],

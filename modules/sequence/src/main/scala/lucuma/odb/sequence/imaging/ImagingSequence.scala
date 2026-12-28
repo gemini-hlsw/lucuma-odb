@@ -77,16 +77,16 @@ object ImagingSequence:
 
   // An upper bound of the stops the expansion makes, without making them.
   private def stopBound[A](in: Expansion.Input[A]): Long =
-    val e = in.exposuresPerOffset.value.toLong
+    def e(s: Segment): Long = s.exposuresPerOffset.getOrElse(in.exposuresPerOffset).value.toLong
     def counts(ss: List[Segment]): Long = ss.foldMap(_.count.foldMap(_.value.toLong))
     in.filters.foldMap: (_, n) =>
-      val stops = (n.value - 1) / e + 1
       in.pattern match
         case Pattern.Repeating(_, ss)            =>
-          val objects = counts(ss.filter(_.isObject)) max 1L
-          ((stops - 1) / objects + 1) * counts(ss.toList)
-        case Pattern.SinglePass(_, before, _, after) =>
-          val sky = counts(before ++ after)
+          val perCycle = ss.filter(_.isObject).foldMap(s => s.count.foldMap(_.value.toLong) * e(s)) max 1L
+          ((n.value - 1) / perCycle + 1) * counts(ss.toList)
+        case Pattern.SinglePass(_, before, all, after) =>
+          val stops = (n.value - 1) / e(all) + 1
+          val sky   = counts(before ++ after)
           in.order match
             case Expansion.FilterOrder.Grouped     => stops + sky
             case Expansion.FilterOrder.Interleaved => stops * (1 + sky)

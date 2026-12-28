@@ -67,7 +67,13 @@ object OffsetPattern:
             p.generators.hashBytes,
             Array.concat(
               p.segments.toList.map: s =>
-                Array.concat(s.generatorIdx.hashBytes, s.purpose.tag.hashBytes, s.guideState.tag.hashBytes, s.count.hashBytes)
+                Array.concat(
+                  s.generatorIdx.hashBytes,
+                  s.purpose.tag.hashBytes,
+                  s.guideState.tag.hashBytes,
+                  s.count.hashBytes,
+                  s.exposuresPerOffset.fold(Array.emptyByteArray)(k => 1.toByte +: k.hashBytes)
+                )
               *
             )
           )
