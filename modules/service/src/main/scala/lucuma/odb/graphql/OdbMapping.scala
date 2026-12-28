@@ -132,7 +132,6 @@ object OdbMapping {
           with BaseMapping[F]
           with AddConditionsEntryResultMapping[F]
           with AddDatasetEventResultMapping[F]
-          with AddEventBatchResultMapping[F]
           with AddProgramUserResultMapping[F]
           with AddSequenceEventResultMapping[F]
           with AddSlewEventResultMapping[F]
@@ -434,7 +433,6 @@ object OdbMapping {
               List[TypeMapping](
                 AddConditionsEntryResultMapping,
                 AddDatasetEventResultMapping,
-                AddEventBatchResultMapping,
                 AddProgramUserResultMapping,
                 AddSequenceEventResultMapping,
                 AddSlewEventResultMapping,
