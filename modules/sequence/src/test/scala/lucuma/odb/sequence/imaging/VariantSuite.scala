@@ -78,7 +78,7 @@ class VariantSuite extends munit.FunSuite:
     assertNotEquals(bytes(interleaved.copy(roundUp = true)), bytes(interleaved))
 
   test("a segment's exposures per offset changes the hash, apart from its count"):
-    val k                        = 5.refined
+    val k                        = PosInt.unsafeFrom(5)
     def one(s: Segment): Variant = interleaved.copy(pattern = OffsetPattern(List(gen), NonEmptyList.one(s)))
     assertNotEquals(bytes(interleaved.copy(pattern = bracket.copy(segments = NonEmptyList.of(sky(1).copy(exposuresPerOffset = Some(k)), all, sky(2))))), bytes(interleaved))
     assertNotEquals(bytes(one(all.copy(exposuresPerOffset = Some(k)))), bytes(one(all.copy(count = Some(k)))))

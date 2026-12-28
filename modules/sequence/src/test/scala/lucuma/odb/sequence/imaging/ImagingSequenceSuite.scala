@@ -94,5 +94,16 @@ class ImagingSequenceSuite extends munit.FunSuite:
       Left(ImagingSequence.TooManyStopsMessage)
     )
 
+  test("a pattern that takes too many exposures is not expanded"):
+    val one = NonEmptyList.one(1 -> p(1))
+    assertEquals(
+      ImagingSequence.exposures(segmentExposures(1, None, 1, Some(2_000_000_000)), one),
+      Left(ImagingSequence.TooManyExposuresMessage)
+    )
+    // Rounding up finishes the position.
+    val roundUp = Variant.Grouped(lucuma.core.enums.WavelengthOrder.Increasing, OffsetPattern.Default, true, p(2_000_000_000))
+    assertEquals(ImagingSequence.exposures(roundUp, one), Left(ImagingSequence.TooManyExposuresMessage))
+    assertEquals(ImagingSequence.exposures(roundUp.copy(roundUp = false), one).map(_.map(_.size).sum), Right(1))
+
   test("alternating object and sky for the most exposures fits"):
     assertEquals(ImagingSequence.exposures(variant(1), filters).map(_.map(_.size).sum), Right(8000))

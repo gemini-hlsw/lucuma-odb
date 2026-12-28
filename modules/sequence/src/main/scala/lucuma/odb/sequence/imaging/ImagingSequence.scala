@@ -75,6 +75,35 @@ object ImagingSequence:
   val TooManyStopsMessage: String =
     s"The offset pattern takes more than $StopLimit positions."
 
+  /** The most exposures a sequence may have, sky included. */
+  val ExposureLimit: Int = 100000
+
+  val TooManyExposuresMessage: String =
+    s"The offset pattern takes more than $ExposureLimit exposures."
+
+  // An upper bound of the exposures the expansion makes, without making them.
+  private def exposureBound[A](in: Expansion.Input[A]): BigInt =
+    def e(s: Segment): BigInt =
+      BigInt(s.exposuresPerOffset.fold(if s.isSky then 1 else in.exposuresPerOffset.value)(_.value))
+    def perPass(ss: List[Segment]): BigInt =
+      ss.foldMap(s => s.count.foldMap(c => BigInt(c.value)) * e(s))
+    in.filters.foldMap: (_, n) =>
+      def passes(per: BigInt): BigInt = BigInt(n.value - 1) / per + 1
+      // Without round-up the object exposures stop at what the filter requires.
+      def objects(taken: BigInt): BigInt = if in.roundUp then taken else BigInt(n.value)
+      in.pattern match
+        case Pattern.Repeating(_, ss)                  =>
+          val (obj, sky) = ss.toList.partition(_.isObject)
+          val perCycle   = perPass(obj) max 1
+          val cycles     = passes(perCycle)
+          objects(cycles * perCycle) + cycles * perPass(sky)
+        case Pattern.SinglePass(_, before, all, after) =>
+          val stops = passes(e(all))
+          val sky   = perPass(before ++ after)
+          objects(stops * e(all)) + (in.order match
+            case Expansion.FilterOrder.Grouped     => sky
+            case Expansion.FilterOrder.Interleaved => stops * sky)
+
   // An upper bound of the stops the expansion makes, without making them.
   private def stopBound[A](in: Expansion.Input[A]): Long =
     def e(s: Segment): Long = s.exposuresPerOffset.getOrElse(in.exposuresPerOffset).value.toLong
@@ -103,14 +132,18 @@ object ImagingSequence:
     variant: Variant,
     filters: NonEmptyList[(A, PosInt)]
   ): Either[String, List[NonEmptyList[(A, TelescopeConfig)]]] =
-    variant.expansionInput(filters).ensure(TooManyStopsMessage)(stopBound(_) <= StopLimit).map: in =>
-      Expansion
-        .expand(in)
-        .flatMap(s => List.fill(s.exposures)(s))
-        .foldRight(List.empty[NonEmptyList[Expansion.Stop[A]]]):
-          case (s, h :: t) if s.atom.isDefined && h.head.atom === s.atom => (s :: h) :: t
-          case (s, acc)                                                  => NonEmptyList.one(s) :: acc
-        .map(_.map(s => (s.filter, s.telescopeConfig)))
+    variant
+      .expansionInput(filters)
+      .ensure(TooManyStopsMessage)(stopBound(_) <= StopLimit)
+      .ensure(TooManyExposuresMessage)(exposureBound(_) <= ExposureLimit)
+      .map: in =>
+        Expansion
+          .expand(in)
+          .flatMap(s => List.fill(s.exposures)(s))
+          .foldRight(List.empty[NonEmptyList[Expansion.Stop[A]]]):
+            case (s, h :: t) if s.atom.isDefined && h.head.atom === s.atom => (s :: h) :: t
+            case (s, acc)                                                  => NonEmptyList.one(s) :: acc
+          .map(_.map(s => (s.filter, s.telescopeConfig)))
 
   def wavelengthOrder[L](variant: Variant)(f: L => Wavelength): Order[L] =
     import WavelengthOrder.*
