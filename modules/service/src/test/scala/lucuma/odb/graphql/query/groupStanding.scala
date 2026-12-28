@@ -491,12 +491,12 @@ class groupStanding extends GroupTestSupport:
 
   // The stored progress's calculation state, and the start of its allowed window.
   def allowedStart(gid: Group.Id): IO[(String, Option[Timestamp])] =
-    query(pi, s"""query { group(groupId: "$gid") { progress { calculationState value { nextWindow { allowed { start } } } } } }""")
+    query(pi, s"""query { group(groupId: "$gid") { progress { calculationState value { nextWindow { allowed { startAfter } } } } } }""")
       .map: js =>
         val c = js.hcursor.downFields("group", "progress")
         (
           c.downField("calculationState").require[String],
-          c.downFields("value", "nextWindow", "allowed", "start").as[Option[Timestamp]].toOption.flatten
+          c.downFields("value", "nextWindow", "allowed", "startAfter").as[Option[Timestamp]].toOption.flatten
         )
 
   test("an execution event after its observation completed marks the tree, and moves the next window with the completion"):

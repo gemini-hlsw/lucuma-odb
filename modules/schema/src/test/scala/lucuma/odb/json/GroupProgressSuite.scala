@@ -48,7 +48,7 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
       """
     assert(js.as[GroupProgress].isLeft)
 
-  test("a window ending before it starts doesn't decode"):
+  test("a window whose latest start is before its earliest doesn't decode"):
     val valid =
       json"""
         {
@@ -56,8 +56,8 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "completed": 0,
           "required": 1,
           "nextWindow": {
-            "preferred": { "start": ${Timestamp.Min}, "latestStart": null, "end": ${Timestamp.Max} },
-            "allowed":   { "start": ${Timestamp.Min}, "latestStart": null, "end": null }
+            "preferred": { "startAfter": ${Timestamp.Min}, "startBy": ${Timestamp.Max} },
+            "allowed":   { "startAfter": ${Timestamp.Min}, "startBy": null }
           },
           "violations": []
         }
@@ -70,31 +70,13 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "completed": 0,
           "required": 1,
           "nextWindow": {
-            "preferred": { "start": ${Timestamp.Max}, "latestStart": null, "end": ${Timestamp.Min} },
-            "allowed":   { "start": ${Timestamp.Min}, "latestStart": null, "end": null }
+            "preferred": { "startAfter": ${Timestamp.Max}, "startBy": ${Timestamp.Min} },
+            "allowed":   { "startAfter": ${Timestamp.Min}, "startBy": null }
           },
           "violations": []
         }
       """
     assert(js.as[GroupProgress].isLeft)
-
-  test("a window whose latest start is out of its interval doesn't decode"):
-    val progress = (latestStart: Timestamp) =>
-      json"""
-        {
-          "status": "ONGOING",
-          "completed": 1,
-          "required": 2,
-          "nextWindow": {
-            "preferred": null,
-            "allowed": { "start": ${Timestamp.Epoch}, "latestStart": $latestStart, "end": ${Timestamp.Epoch} }
-          },
-          "violations": []
-        }
-      """
-    assert(progress(Timestamp.Epoch).as[GroupProgress].isRight)
-    assert(progress(Timestamp.Min).as[GroupProgress].isLeft)
-    assert(progress(Timestamp.Max).as[GroupProgress].isLeft)
 
   test("a waiver of a violation that can't be waived doesn't decode"):
     val waiver = (code: String, element: Json) =>
@@ -124,12 +106,12 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "violations": []
         }
       """
-    val interval = json"""{ "start": ${Timestamp.Min}, "latestStart": null, "end": null }"""
+    val interval = json"""{ "startAfter": ${Timestamp.Min}, "startBy": null }"""
     assert(progress(json"""{ "preferred": null, "allowed": $interval }""").as[GroupProgress].isRight)
     assert(progress(json"""{ "allowed": $interval }""").as[GroupProgress].isLeft)
-    assert(progress(json"""{ "preferred": null, "allowed": { "start": ${Timestamp.Min}, "latestStart": null } }""").as[GroupProgress].isLeft)
-    assert(progress(json"""{ "preferred": null, "allowed": { "start": ${Timestamp.Min}, "end": null } }""").as[GroupProgress].isLeft)
-    assert(progress(json"""{ "preferred": { "start": ${Timestamp.Min}, "latestStart": null }, "allowed": $interval }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": null, "allowed": { "startAfter": ${Timestamp.Min} } }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": null, "allowed": { "startBy": null } }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": { "startAfter": ${Timestamp.Min} }, "allowed": $interval }""").as[GroupProgress].isLeft)
     assert(progress(Json.Null).as[GroupProgress].isRight)
     assert(progress(Json.Null).mapObject(_.remove("nextWindow")).as[GroupProgress].isLeft)
 

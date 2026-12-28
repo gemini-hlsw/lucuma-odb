@@ -5,6 +5,8 @@ package lucuma.odb.graphql.query
 
 import cats.effect.IO
 import cats.syntax.foldable.*
+import cats.syntax.order.*
+import cats.syntax.traverse.*
 import io.circe.Json
 import io.circe.literal.*
 import io.circe.syntax.*
@@ -26,6 +28,7 @@ import lucuma.odb.util.Codecs.core_timestamp
 import lucuma.odb.util.Codecs.group_constraint_waiver_id
 import lucuma.odb.util.Codecs.group_id
 import lucuma.odb.util.Codecs.observation_id
+import lucuma.odb.util.Codecs.step_id
 import lucuma.odb.util.Codecs.user_id
 import skunk.codec.boolean.bool
 import skunk.codec.temporal.date
@@ -44,7 +47,7 @@ class groupProgress extends GroupTestSupport:
             status
             completed
             required
-            nextWindow { preferred { start latestStart end } allowed { start latestStart end } }
+            nextWindow { preferred { startAfter startBy } allowed { startAfter startBy } }
             violations { code }
           } }
         }
@@ -108,7 +111,7 @@ class groupProgress extends GroupTestSupport:
       js <- progress(g)
     yield assertEquals(
       js.hcursor.downField("nextWindow").focus,
-      Some(json"""{ "preferred": { "start": ${s +| 1.hrTimeSpan}, "latestStart": null, "end": null }, "allowed": { "start": $t, "latestStart": null, "end": null } }""")
+      Some(json"""{ "preferred": { "startAfter": ${s +| 1.hrTimeSpan}, "startBy": null }, "allowed": { "startAfter": $t, "startBy": null } }""")
     )
 
   test("ongoing: the preferred window runs from the completion to the maximum interval after the start"):
@@ -129,13 +132,35 @@ class groupProgress extends GroupTestSupport:
           "completed": 1,
           "required": 2,
           "nextWindow": {
-            "preferred": { "start": $t, "latestStart": ${s +| 1.hrTimeSpan}, "end": null },
-            "allowed":   { "start": $t, "latestStart": null, "end": null }
+            "preferred": { "startAfter": $t, "startBy": ${s +| 1.hrTimeSpan} },
+            "allowed":   { "startAfter": $t, "startBy": null }
           },
           "violations": []
         }
       """
     )
+
+  test("a cadence is measured from the start of the science, after the acquisition"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan))
+      ss <- scienceStepIds(serviceUser, o1)
+      v  <- acquireObservation(o1)
+      a  <- progress(g)
+      _  <- ss.traverse(sid => addEndStepEvent(sid, v))
+      e  <- startTime(o1)
+      s  <- withSession(_.unique(sql"SELECT MIN(c_effective_time) FROM t_execution_event WHERE c_step_id = $step_id".query(core_timestamp))(ss.head))
+      js <- progress(g)
+    yield
+      assertEquals(a.hcursor.downField("status").require[String], "ONGOING")
+      assertEquals(a.hcursor.downField("nextWindow").focus, Some(Json.Null))
+      assert(e < s, "its execution starts with the acquisition")
+      assertEquals(
+        js.hcursor.downFields("nextWindow", "preferred", "startBy").require[Timestamp],
+        s +| 1.hrTimeSpan
+      )
 
   test("complete: the minimum is met"):
     for
@@ -599,7 +624,7 @@ class groupProgress extends GroupTestSupport:
       c  <- completionTime(o1) // the slew
       js <- progress(g)
     yield assertEquals(
-      List("preferred", "allowed").map(i => js.hcursor.downFields("nextWindow", i, "start").focus),
+      List("preferred", "allowed").map(i => js.hcursor.downFields("nextWindow", i, "startAfter").focus),
       List(c +| 3.hrTimeSpan, c +| 2.hrTimeSpan).map(t => Some(t.asJson))
     )
 
@@ -640,7 +665,7 @@ class groupProgress extends GroupTestSupport:
           constraints { ... on AndGroupConstraints { timing { ... on CadenceTiming { strict } } } }
           progress { calculationState value {
             status
-            nextWindow { preferred { start latestStart end } allowed { start latestStart end } }
+            nextWindow { preferred { startAfter startBy } allowed { startAfter startBy } }
             violations { code }
             permitted { code element { observationId } }
           } }
@@ -728,8 +753,8 @@ class groupProgress extends GroupTestSupport:
         {
           "status": "ONGOING",
           "nextWindow": {
-            "preferred": { "start": $t, "latestStart": ${s +| 1.hrTimeSpan}, "end": null },
-            "allowed":   { "start": $t, "latestStart": null, "end": null }
+            "preferred": { "startAfter": $t, "startBy": ${s +| 1.hrTimeSpan} },
+            "allowed":   { "startAfter": $t, "startBy": null }
           },
           "violations": [],
           "permitted": [{ "code": "MAXIMUM_INTERVAL", "element": { "observationId": $o1 } }]

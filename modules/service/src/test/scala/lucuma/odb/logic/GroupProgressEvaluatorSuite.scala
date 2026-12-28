@@ -35,6 +35,7 @@ import lucuma.core.model.group.GroupWindowInterval
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.odb.data.GroupTree
+import lucuma.odb.service.TimeAccountingService.nauticalTwilight
 import munit.FunSuite
 
 import java.time.Instant
@@ -73,21 +74,22 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     role:     Option[CalibrationRole] = None,
     qa:       Option[ObservationQaState] = None,
     science:  Option[Long]            = None,
-    endKnownBy: Option[Timestamp]     = None
+    endKnownBy: Option[Timestamp]     = None,
+    setup:    Option[TimeSpan]        = Some(TimeSpan.Zero)
   ): Node =
-    obs(n, ObservationFacts(state, role, science.map(oid), inactive, qa, start, time, endKnownBy, Some(site)))
+    obs(n, ObservationFacts(state, role, science.map(oid), inactive, qa, start, setup, time, endKnownBy, Some(site)))
 
   // A completed observation, by default started and completed at `t`.
-  def done(n: Long, t: Timestamp, site: Site = Site.GN, start: Option[Timestamp] = None): Node =
-    leaf(n, ExecutionState.Completed, Some(t), site, start = start.orElse(Some(t)))
+  def done(n: Long, t: Timestamp, site: Site = Site.GN, start: Option[Timestamp] = None, setup: Option[TimeSpan] = Some(TimeSpan.Zero)): Node =
+    leaf(n, ExecutionState.Completed, Some(t), site, start = start.orElse(Some(t)), setup = setup)
 
-  // A window's interval, where an end of `Timestamp.Max` is none.
-  def interval(start: Timestamp, end: Timestamp = Timestamp.Max): GroupWindowInterval =
-    GroupWindowInterval.unsafeFrom(start, None, Option.when(end < Timestamp.Max)(end))
+  // An observation that has yet to start its science, though it is executing.
+  def acquiring(n: Long, setup: Option[TimeSpan] = Some(TimeSpan.Zero)): Node =
+    leaf(n, ExecutionState.Ongoing, setup = setup)
 
-  // An interval limited by when the next element may start.
-  def startBetween(start: Timestamp, latestStart: Timestamp, end: Option[Timestamp] = None): GroupWindowInterval =
-    GroupWindowInterval.unsafeFrom(start, Some(latestStart), end)
+  // A window's interval, where a `startBy` of `Timestamp.Max` is none.
+  def interval(startAfter: Timestamp, startBy: Timestamp = Timestamp.Max): GroupWindowInterval =
+    GroupWindowInterval.unsafeFrom(startAfter, Option.when(startBy < Timestamp.Max)(startBy))
 
   // An OR group when `min` is given, which can have no other constraints,
   // and otherwise an AND group.  It has a cadence if either interval is given,
@@ -570,7 +572,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val g = branch(1, List(done(1, t0), done(2, t0 +| hours(26)), leaf(3)), minI = Some(hours(24)), maxI = Some(hours(26)))
     assertEquals(
       eval(g, now = t0 +| hours(27)),
-      ongoing(2, 3, nextWindow = Some(startBetween(t0 +| hours(50), t0 +| hours(52))))
+      ongoing(2, 3, nextWindow = Some(interval(t0 +| hours(50), t0 +| hours(52))))
     )
 
   test("an element that executes past the maximum interval misses it, if another has yet to start"):
@@ -582,6 +584,21 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("the maximum interval doesn't limit the last element once it has started"):
     val g = branch(1, List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(30)))), maxI = Some(hours(1)))
     assertEquals(eval(g, now = t0 +| hours(9)), ongoing(1, 2))
+
+  test("an element still acquiring hasn't started: its window stays, and it can miss the maximum interval"):
+    val g = branch(1, List(done(1, t0), acquiring(2)), minI = Some(minutes(30)), maxI = Some(hours(1)))
+    assertEquals(
+      eval(g, now = t0 +| minutes(50)),
+      ongoing(1, 2, nextWindow = Some(interval(t0 +| minutes(30), t0 +| hours(1))))
+    )
+    assertEquals(eval(g, now = t0 +| minutes(61)), unschedulable(1, 2, MaximumInterval))
+
+  test("an element still acquiring isn't too soon for the minimum interval"):
+    val g = branch(1, List(done(1, t0), acquiring(2)), minI = Some(hours(1)))
+    assertEquals(eval(g, now = t0 +| minutes(10)), ongoing(1, 2, nextWindow = Some(interval(t0 +| hours(1)))))
+
+  test("a group whose first element is still acquiring is ongoing, with nothing to measure from"):
+    assertEquals(eval(branch(1, List(acquiring(1), leaf(2)), maxI = Some(hours(1))), now = t0 +| hours(5)), ongoing(0, 2))
 
   test("an element completed with no known start is measured from its completion"):
     val slewed = leaf(1, ExecutionState.DeclaredComplete, Some(t0))
@@ -597,20 +614,19 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("next window: from the minimum to the maximum interval"):
     assertEquals(
       eval(branch(1, List(done(1, t0), leaf(2)), minI = Some(hours(1)), maxI = Some(hours(3))), now = t0 +| minutes(30)),
-      ongoing(1, 2, nextWindow = Some(startBetween(t0 +| hours(1), t0 +| hours(3))))
+      ongoing(1, 2, nextWindow = Some(interval(t0 +| hours(1), t0 +| hours(3))))
     )
 
   test("next window: starts no earlier than the last completion"):
     val g = branch(1, List(done(1, t0 +| hours(2), start = Some(t0)), leaf(2)), minI = Some(hours(1)), maxI = Some(hours(3)))
-    assertEquals(eval(g, now = t0 +| hours(2)).window, Some(startBetween(t0 +| hours(2), t0 +| hours(3))))
+    assertEquals(eval(g, now = t0 +| hours(2)).window, Some(interval(t0 +| hours(2), t0 +| hours(3))))
 
-  test("next window: a latest start from the cadence, and an end from the night"):
+  test("next window: lasts until the maximum interval or dawn, whichever is first"):
     val g = (max: TimeSpan) => branch(1, List(done(1, t0), leaf(2)), maxI = Some(max), minN = Some(2))
-    assertEquals(eval(g(hours(3)), now = t0).window, Some(startBetween(t0, t0 +| hours(3), Some(night0End))))
-    // One no earlier than the end adds nothing to it.
-    assertEquals(eval(g(hours(48)), now = t0).window, Some(interval(t0, night0End)))
+    assertEquals(eval(g(hours(3)), now = t0).window, Some(interval(t0, t0 +| hours(3))))
+    assertEquals(eval(g(hours(48)), now = t0).window, Some(interval(t0, dawn0)))
 
-  test("next window: while an element executes, only the night's end limits it"):
+  test("no window while an observation executes"):
     val g = branch(
       1,
       List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| hours(1))), leaf(3)),
@@ -618,8 +634,17 @@ class GroupProgressEvaluatorSuite extends FunSuite:
       maxI = Some(hours(3)),
       minN = Some(3)
     )
-    val i = interval(t0, night0End)
-    assertEquals(full(g, t0 +| hours(2)).nextWindow, Some(GroupWindow(Some(i), i)))
+    assertEquals(full(g, t0 +| hours(2)).status, GroupStatus.Ongoing)
+    assertEquals(full(g, t0 +| hours(2)).nextWindow, None)
+
+  test("next window: between the observations of an unfinished subgroup, only dawn limits it"):
+    val g = (last: Node) =>
+      branch(1, List(done(1, t0), branch(2, List(done(2, t0 +| hours(1)), last)), leaf(4)), minI = Some(hours(1)), sameNight = true)
+    val i = interval(t0, dawn0)
+    val w = Some(GroupWindow(Some(i), i))
+    assertEquals(full(g(leaf(3)), t0 +| hours(2)).nextWindow, w)
+    assertEquals(full(g(acquiring(3)), t0 +| hours(2)).nextWindow, w)
+    assertEquals(full(g(leaf(3, ExecutionState.Ongoing, start = Some(t0 +| hours(2)))), t0 +| hours(2)).nextWindow, None)
 
   test("next window: open-ended with only a minimum interval"):
     assertEquals(
@@ -632,7 +657,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   test("a cadence's minimum interval of zero is none"):
     val g = branch(1, List(done(1, t0), done(2, t0), leaf(3)), maxI = Some(hours(1)))
-    assertEquals(eval(g, now = t0), ongoing(2, 3, nextWindow = Some(startBetween(t0, t0 +| hours(1)))))
+    assertEquals(eval(g, now = t0), ongoing(2, 3, nextWindow = Some(interval(t0, t0 +| hours(1)))))
 
   test("declared complete without a time is neither counted nor interval-checked"):
     val g = branch(1, List(done(1, t0), leaf(2, ExecutionState.DeclaredComplete)), maxI = Some(hours(1)))
@@ -673,7 +698,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     // Observation 2 has no instrument, so no site of its own.
     val noSite = obs(2, ObservationFacts.NotStarted)
     val g      = branch(1, List(done(1, t0), noSite), sameNight = true)
-    assertEquals(eval(g, now = t0 +| hours(1)).window, Some(interval(t0, ts("2026-10-17T00:00:00Z"))))
+    assertEquals(eval(g, now = t0 +| hours(1)).window, Some(interval(t0, dawn0)))
     assertEquals(
       eval(g, now = ts("2026-10-17T01:00:00Z")),
       unschedulable(1, 2, SameNight)
@@ -709,11 +734,10 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val parent = branch(1, List(done(1, t0, Site.GN), sub), sameNight = true)
     assertEquals(eval(parent).violationList, List(MultipleSites))
 
-  test("same night: window ends with the night at the remaining site"):
-    // The GN night of 15-16 October ends at 14:00 HST, 00:00 UT on the 17th.
+  test("same night: the window lasts until dawn at the remaining site"):
     assertEquals(
       eval(branch(1, List(done(1, t0), leaf(2, site = Site.GN)), sameNight = true), now = t0 +| hours(1)).window,
-      Some(interval(t0, ts("2026-10-17T00:00:00Z")))
+      Some(interval(t0, dawn0))
     )
 
   test("same night: the night ended with an element still to observe"):
@@ -726,7 +750,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val g = branch(1, List(done(1, t0), leaf(2)), minI = Some(hours(2)), sameNight = true)
     assertEquals(
       eval(g, now = t0 +| hours(1)),
-      ongoing(1, 2, nextWindow = Some(interval(t0 +| hours(2), ts("2026-10-17T00:00:00Z"))))
+      ongoing(1, 2, nextWindow = Some(interval(t0 +| hours(2), dawn0)))
     )
 
   test("same night: the night ends before the minimum interval passes"):
@@ -750,15 +774,45 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   val night0End: Timestamp = ts("2026-10-17T00:00:00Z")
   val t1: Timestamp        = ts("2026-10-17T05:00:00Z")
 
+  // The nautical dawn of that night, and the dusk of the next one.
+  val dawn0: Timestamp = ObservingNight.fromSiteAndInstant(Site.GN, t0.toInstant).nauticalTwilight.end
+  val dusk1: Timestamp = ObservingNight.fromSiteAndInstant(Site.GN, t1.toInstant).nauticalTwilight.start
+
+  test("next window: dawn and dusk are nautical twilight, well before and after the night's end at 14:00"):
+    assert(ts("2026-10-16T15:00:00Z") < dawn0 && dawn0 < ts("2026-10-16T16:00:00Z"), s"dawn: $dawn0")
+    assert(ts("2026-10-17T04:00:00Z") < dusk1 && dusk1 < t1, s"dusk: $dusk1")
+
+  test("next window: past dawn, a group that needs its next element that night has none left, until the night ends"):
+    val late = dawn0 +| minutes(20)
+    val none = Some(GroupWindow(None, interval(late, late)))
+    List(true, false).foreach: strict =>
+      List(
+        branch(1, List(done(1, late), leaf(2)), sameNight = true, strict = strict),
+        branch(1, List(done(1, late), leaf(2), leaf(3)), minN = Some(2), strict = strict),
+        branch(1, List(done(1, late), leaf(2)), minI = Some(minutes(1)), sameNight = true, strict = false),
+        consecutive(1, List(done(1, late), leaf(2)), strict)
+      ).foreach: g =>
+        assertEquals(sequence(g, late).progress.nextWindow, none, s"strict: $strict")
+    // Observed before dawn, the window is what it was, though that is past.
+    val g = branch(1, List(done(1, t0), leaf(2)), sameNight = true)
+    val i = interval(t0, dawn0)
+    assertEquals(full(g, late).nextWindow, Some(GroupWindow(Some(i), i)))
+    assertEquals(full(g, night0End +| minutes(1)).status, GroupStatus.Unschedulable)
+
+  test("next window: a strict minimum interval that ends between dawn and the end of the night leaves nothing"):
+    val g = branch(1, List(done(1, dawn0), leaf(2)), minI = Some(hours(1)), sameNight = true)
+    val s = dawn0 +| hours(1)
+    assertEquals(full(g, dawn0).nextWindow, Some(GroupWindow(None, interval(s, s))))
+
   test("per night: enough on one night"):
     val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1))), minN = Some(2))
     assertEquals(eval(g), complete(2, 2))
 
-  test("per night: a night in progress short of the minimum ends the window with the night"):
+  test("per night: a night in progress short of the minimum ends the window at dawn"):
     val g = branch(1, List(done(1, t0), leaf(2), leaf(3)), minN = Some(2))
     assertEquals(
       eval(g, now = t0 +| hours(1)),
-      ongoing(1, 3, nextWindow = Some(interval(t0, night0End)))
+      ongoing(1, 3, nextWindow = Some(interval(t0, dawn0)))
     )
 
   test("per night: a night that ended short of the minimum"):
@@ -782,11 +836,11 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val g = branch(1, List(done(1, t0), done(2, t0 +| hours(1)), leaf(3)), maxN = Some(1))
     assertEquals(eval(g, now = t0 +| hours(2)), unschedulable(2, 3, ObservationsPerNightMaximum))
 
-  test("per night: a night at the maximum starts the window with the next night"):
+  test("per night: a night at the maximum starts the window at the next dusk"):
     val g = branch(1, List(done(1, t0), leaf(2)), maxN = Some(1))
     assertEquals(
       eval(g, now = t0 +| hours(1)),
-      ongoing(1, 2, nextWindow = Some(interval(night0End, Timestamp.Max)))
+      ongoing(1, 2, nextWindow = Some(interval(dusk1)))
     )
 
   test("per night: whether the nights to come can satisfy the limits isn't predicted"):
@@ -1034,7 +1088,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(p.status, GroupStatus.Ongoing)
     assertEquals(p.waived, List(w))
     assertEquals(summary(p).window, Some(interval(t0)))
-    assertEquals(p.nextWindow.flatMap(_.preferred), Some(startBetween(t0, t0 +| hours(1))))
+    assertEquals(p.nextWindow.flatMap(_.preferred), Some(interval(t0, t0 +| hours(1))))
     // And the late completion it was waived for.
     assertEquals(summary(full(g(done(2, t0 +| hours(3))), t0 +| hours(4), List(w))), complete(2, 2))
 
@@ -1070,7 +1124,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val w   = waiver(rejection(2))
     val now = t0 +| hours(1) +| minutes(30)
     val p   = full(g(leaf(3)), now, List(w))
-    assertEquals(summary(p), ongoing(1, 2, Some(startBetween(t0, t0 +| hours(2)))))
+    assertEquals(summary(p), ongoing(1, 2, Some(interval(t0, t0 +| hours(2)))))
     assertEquals(summary(full(g(done(3, t0 +| hours(2))), t0 +| hours(3), List(w))), complete(2, 2))
     // Without the waiver, the replacement is just one more element.
     assertEquals(summary(full(g(done(3, t0 +| hours(2))), t0 +| hours(3))), unschedulable(2, 3, RejectedElement))
@@ -1149,7 +1203,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     // The element that started too soon is suspended, which leaves it out.
     val g = branch(1, List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(10)), inactive = true), leaf(3)), minI = Some(hours(1)))
     noEffect(g, t0 +| minutes(20), waiver(Violation.Waivable.MinimumInterval(oid(1).asRight)))
-    assertEquals(summary(full(g, t0 +| minutes(20))).window.map(_.start), Some(t0 +| hours(1)))
+    assertEquals(summary(full(g, t0 +| minutes(20))).window.map(_.startAfter), Some(t0 +| hours(1)))
 
   test("waivers: a waived same-night night that nothing follows is still the group's night"):
     val g = branch(1, List(done(1, t0), leaf(2)), sameNight = true)
@@ -1189,8 +1243,8 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val p = full(g, now, List(w))
     assertEquals(p.status, GroupStatus.Ongoing)
     assertEquals(p.waived, List(w))
-    // The window no longer ends with the night.
-    assertEquals(summary(p).window.map(_.end), Some(None))
+    // The next element no longer has to start before the night ends.
+    assertEquals(summary(p).window.map(_.startBy), Some(None))
 
   test("waivers: a night in progress that an element still executing may make up is waited on"):
     // The second observation started too soon.  Nothing else could start
@@ -1204,7 +1258,6 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val p = full(g, now, List(wi, wn))
     assertEquals(p.status, GroupStatus.Ongoing)
     assertEquals(p.waived, List(wi))
-    assertEquals(summary(p).window, Some(interval(t0, ts("2026-10-17T00:00:00Z")))) // 14:00 HST
     assertEquals(p, full(g, now, List(wi)))
 
   test("waivers: a waived night over the per-night maximum no longer counts"):
@@ -1314,13 +1367,13 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val p = full(g, t0 +| minutes(10))
     assertEquals(
       p.nextWindow,
-      Some(GroupWindow(Some(startBetween(t0 +| minutes(30), t0 +| hours(1))), interval(t0)))
+      Some(GroupWindow(Some(interval(t0 +| minutes(30), t0 +| hours(1))), interval(t0)))
     )
     assertEquals(p.permitted, Nil)
 
   test("strict: the preferred and allowed windows are the same"):
     val g = branch(1, List(done(1, t0), leaf(2)), minI = Some(minutes(30)), maxI = Some(hours(1)), strict = true)
-    val i = startBetween(t0 +| minutes(30), t0 +| hours(1))
+    val i = interval(t0 +| minutes(30), t0 +| hours(1))
     assertEquals(full(g, t0 +| minutes(10)).nextWindow, Some(GroupWindow(Some(i), i)))
 
   test("lenient: a missed deadline is permitted, and is the latest preferred start"):
@@ -1329,7 +1382,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(p.status, GroupStatus.Ongoing)
     assertEquals(
       p.nextWindow,
-      Some(GroupWindow(Some(startBetween(t0, t0 +| hours(1))), interval(t0)))
+      Some(GroupWindow(Some(interval(t0, t0 +| hours(1))), interval(t0)))
     )
     assertEquals(p.permitted, List(Violation.Waivable.MaximumInterval(oid(1).asRight)))
 
@@ -1338,7 +1391,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val p = full(g, t0 +| hours(3) +| minutes(10))
     assertEquals(
       p.nextWindow,
-      Some(GroupWindow(Some(startBetween(t0 +| hours(3), t0 +| hours(4))), interval(t0 +| hours(3))))
+      Some(GroupWindow(Some(interval(t0 +| hours(3), t0 +| hours(4))), interval(t0 +| hours(3))))
     )
     assertEquals(p.permitted, List(Violation.Waivable.MaximumInterval(oid(1).asRight)))
 
@@ -1351,7 +1404,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(p.status, GroupStatus.Ongoing)
     assertEquals(
       p.nextWindow,
-      Some(GroupWindow(None, interval(t0, night0End)))
+      Some(GroupWindow(None, interval(t0, dawn0)))
     )
 
   test("lenient: a night in progress short of the per-night minimum isn't missed by the minimum interval"):
@@ -1362,7 +1415,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(p.status, GroupStatus.Ongoing)
     assertEquals(
       p.nextWindow,
-      Some(GroupWindow(None, interval(t0, night0End)))
+      Some(GroupWindow(None, interval(t0, dawn0)))
     )
 
   test("lenient: a night at the maximum may start the allowed window after the deadline, and none is preferred"):
@@ -1370,7 +1423,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val p = full(g, t0 +| minutes(30))
     assertEquals(
       p.nextWindow,
-      Some(GroupWindow(None, interval(night0End, Timestamp.Max)))
+      Some(GroupWindow(None, interval(dusk1)))
     )
 
   test("lenient: a waiver takes precedence, and the violation is listed as waived"):
@@ -1379,7 +1432,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val p = full(g, t0 +| hours(2), List(w))
     assertEquals(p.waived, List(w))
     assertEquals(p.permitted, Nil)
-    assertEquals(p.nextWindow.flatMap(_.preferred).flatMap(_.latestStart), Some(t0 +| hours(1)))
+    assertEquals(p.nextWindow.flatMap(_.preferred).flatMap(_.startBy), Some(t0 +| hours(1)))
 
   test("lenient: other violations still make the group unschedulable"):
     val g = branch(1, List(leaf(1), done(2, t0)), ordered = true, strict = false)
@@ -1430,7 +1483,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
 
   test("consecutive: a sequence is still open 30 minutes after the last completion, and broken after that"):
     val g = consecutive(1, List(done(1, t0), leaf(2)))
-    val w = startBetween(t0, t0 +| minutes(30), Some(night0End))
+    val w = interval(t0, t0 +| minutes(30))
     val o = sequence(g, t0 +| minutes(30))
     assertEquals(o.progress, GroupProgress.Ongoing(nn(1), pos(2), Some(GroupWindow(Some(w), w)), Nil, Nil))
     assertEquals(o.reevaluateAt, Some(t0 +| minutes(30)))
@@ -1438,14 +1491,85 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(b.progress.located, List(broken(1)))
     assertEquals(b.reevaluateAt, Some(night0End))
 
+  test("consecutive: an element may take its estimated setup besides the 30 minutes"):
+    val g = (gap: TimeSpan) => consecutive(1, List(done(1, t0, setup = Some(hours(1))), done(2, t0 +| hours(3), start = Some(t0 +| gap), setup = Some(minutes(16)))))
+    assertEquals(summary(sequence(g(minutes(46)), t0 +| hours(3)).progress), complete(2, 2))
+    assertEquals(sequence(g(minutes(47)), t0 +| hours(3)).progress.located, List(broken(1)))
+
+  test("consecutive: until an element is acquiring, the setup is the longest of those to come"):
+    val g = consecutive(1, List(done(1, t0, setup = Some(hours(1))), leaf(2, setup = Some(minutes(10))), leaf(3, setup = Some(minutes(20))), leaf(4, setup = Some(minutes(6)))))
+    val e = sequence(g, t0 +| minutes(50))
+    assertEquals(summary(e.progress), ongoing(1, 4, Some(interval(t0, t0 +| minutes(50)))))
+    assertEquals(e.reevaluateAt, Some(t0 +| minutes(50)))
+    assertEquals(sequence(g, t0 +| minutes(51)).progress.located, List(broken(1)))
+
+  test("consecutive: in an ordered group, the setup is that of the next element"):
+    val g = group(
+      1,
+      GroupConstraints.And(ordered = true, GroupTiming.Consecutive(strict = true)),
+      List(done(1, t0), leaf(2, setup = Some(minutes(10))), leaf(3, setup = Some(minutes(20))))
+    )
+    assertEquals(summary(sequence(g, t0 +| minutes(40)).progress).window.flatMap(_.startBy), Some(t0 +| minutes(40)))
+
+  test("consecutive: in an ordered group, an element acquiring out of order has its own setup"):
+    val g = (third: Node) => group(
+      1,
+      GroupConstraints.And(ordered = true, GroupTiming.Consecutive(strict = true)),
+      List(done(1, t0), leaf(2, setup = Some(minutes(10))), third)
+    )
+    val acq = g(acquiring(3, setup = Some(minutes(25))))
+    val e   = sequence(acq, t0 +| minutes(41)).progress
+    assertEquals(e.located, Nil)
+    assertEquals(summary(e).window.flatMap(_.startBy), Some(t0 +| minutes(55)))
+    assertEquals(sequence(acq, t0 +| minutes(56)).progress.located, List(broken(1)))
+    // As it is judged once its science starts.
+    val started = g(leaf(3, ExecutionState.Ongoing, start = Some(t0 +| minutes(50)), setup = Some(minutes(25))))
+    assertEquals(sequence(started, t0 +| minutes(51)).progress.located, Nil)
+
+  test("consecutive: while an element acquires, the sequence waits for it, with its own setup"):
+    val g = consecutive(1, List(done(1, t0), acquiring(2, setup = Some(minutes(10))), leaf(3, setup = Some(minutes(20)))))
+    val e = sequence(g, t0 +| minutes(40))
+    assertEquals(summary(e.progress), ongoing(1, 3, Some(interval(t0, t0 +| minutes(40)))))
+    assertEquals(e.openSequence, Some(GroupProgressEvaluator.OpenSequence(Site.GN, t0)))
+    assertEquals(sequence(g, t0 +| minutes(41)).progress.located, List(broken(1)))
+    assertEquals(sequence(g, t0 +| minutes(35), outside = List(t0 +| minutes(34))).progress.located, List(broken(1)))
+
+  test("consecutive: another observation in a gap longer than 30 minutes, within the setup, breaks the sequence"):
+    val g = consecutive(1, List(done(1, t0), done(2, t0 +| minutes(45), setup = Some(minutes(16)))))
+    assertEquals(summary(sequence(g, t0 +| hours(1)).progress), complete(2, 2))
+    assertEquals(sequence(g, t0 +| hours(1), outside = List(t0 +| minutes(40))).progress.located, List(broken(1)))
+
+  test("consecutive: an element with no setup estimate is given the longest"):
+    val g = (gap: TimeSpan) => consecutive(1, List(done(1, t0), done(2, t0 +| gap, setup = None)))
+    assertEquals(summary(sequence(g(hours(1)), t0 +| hours(2)).progress), complete(2, 2))
+    assertEquals(sequence(g(minutes(61)), t0 +| hours(2)).progress.located, List(broken(1)))
+
+  test("consecutive: a subgroup's setup is that of the observation it started with, or the longest it may start with"):
+    val sub  = (first: Node) => branch(2, List(leaf(2, setup = Some(minutes(20))), first))
+    val g    = (first: Node) => consecutive(1, List(done(1, t0), sub(first)))
+    val late = t0 +| minutes(45)
+    assertEquals(summary(sequence(g(leaf(3, setup = Some(minutes(10)))), late).progress).window.flatMap(_.startBy), Some(t0 +| minutes(50)))
+    assertEquals(sequence(g(acquiring(3, setup = Some(minutes(10)))), late).progress.located, List(broken(1)))
+    assertEquals(sequence(g(done(3, late, setup = Some(minutes(10)))), late).progress.located, List(broken(1)))
+    assertEquals(sequence(g(done(3, late, setup = Some(minutes(15)))), late).progress.located, Nil)
+
+  test("consecutive: an ordered subgroup's setup is that of its first observation, unless another is acquiring"):
+    val g = (second: Node) => consecutive(1, List(
+      done(1, t0),
+      branch(2, List(leaf(2, setup = Some(minutes(10))), second), ordered = true)
+    ))
+    val latest = (n: Node) => summary(sequence(n, t0 +| minutes(5)).progress).window.flatMap(_.startBy)
+    assertEquals(latest(g(leaf(3, setup = Some(minutes(25))))), Some(t0 +| minutes(40)))
+    assertEquals(latest(g(acquiring(3, setup = Some(minutes(25))))), Some(t0 +| minutes(55)))
+
   test("consecutive: nothing limits the group until its first completion"):
     val g = consecutive(1, List(leaf(1, ExecutionState.Ongoing, start = Some(t0)), leaf(2)))
     assertEquals(sequence(g, t0 +| hours(3), outside = List(t0 +| hours(1))).progress, GroupProgress.Ongoing(nn(0), pos(2), None, Nil, Nil))
 
-  test("consecutive: while the next element executes, only the end of the night limits the group"):
+  test("consecutive: while the next element executes, there is no window and only the end of the night matters"):
     val g = consecutive(1, List(done(1, t0), leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(10))), leaf(3)))
     val e = sequence(g, t0 +| hours(3))
-    assertEquals(summary(e.progress), ongoing(1, 3, Some(interval(t0, night0End))))
+    assertEquals(summary(e.progress), ongoing(1, 3))
     assertEquals(e.reevaluateAt, Some(night0End))
 
   test("consecutive: another observation in between breaks the sequence, though the gap is short"):
@@ -1476,7 +1600,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("consecutive: not strict, a break is permitted and only the preferred window is limited"):
     val g = consecutive(1, List(done(1, t0), leaf(2)), strict = false)
     val o = sequence(g, t0 +| minutes(10)).progress
-    val w = Some(GroupWindow(Some(startBetween(t0, t0 +| minutes(30), Some(night0End))), interval(t0, night0End)))
+    val w = Some(GroupWindow(Some(interval(t0, t0 +| minutes(30))), interval(t0, dawn0)))
     assertEquals(o, GroupProgress.Ongoing(nn(1), pos(2), w, Nil, Nil))
     val b = sequence(g, t0 +| hours(1)).progress
     assertEquals(b, GroupProgress.Ongoing(nn(1), pos(2), w, Nil, List(broken(1))))
@@ -1487,7 +1611,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val now = t0 +| hours(1)
     val p   = sequence(g(leaf(2)), now, waivers = List(w)).progress
     assertEquals(p.waived, List(w))
-    assertEquals(summary(p).window, Some(interval(t0, night0End)))
+    assertEquals(summary(p).window, Some(interval(t0, dawn0)))
     assertEquals(summary(sequence(g(done(2, t0 +| hours(2))), t0 +| hours(3), waivers = List(w)).progress), complete(2, 2))
     // Before the break happens, the waiver has no effect.
     assertEquals(sequence(g(leaf(2)), t0 +| minutes(5), waivers = List(w)), sequence(g(leaf(2)), t0 +| minutes(5)))
@@ -1513,7 +1637,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val g    = (endKnownBy: Option[Timestamp], second: Node) =>
       consecutive(1, List(leaf(1, ExecutionState.DeclaredComplete, Some(t0), start = Some(t0), endKnownBy = endKnownBy), second))
     val waiting = sequence(g(Some(dawn), leaf(2)), t0 +| hours(3))
-    assertEquals(summary(waiting.progress), ongoing(1, 2, Some(interval(t0, night0End))))
+    assertEquals(summary(waiting.progress), ongoing(1, 2, Some(interval(t0, dawn0))))
     assertEquals(waiting.reevaluateAt, Some(dawn))
     assertEquals(summary(sequence(g(Some(dawn), done(2, t0 +| hours(3))), t0 +| hours(3)).progress), complete(2, 2))
     assertEquals(sequence(g(None, leaf(2)), t0 +| hours(3)).progress.located, List(broken(1)))
@@ -1522,7 +1646,7 @@ class GroupProgressEvaluatorSuite extends FunSuite:
   test("consecutive: a subgroup is one element, from its first start to its last completion"):
     val sub = consecutive(2, List(done(2, t0 +| minutes(20)), done(3, t0 +| minutes(40))), strict = false)
     val g   = consecutive(1, List(done(1, t0), sub, leaf(4)))
-    assertEquals(summary(sequence(g, t0 +| minutes(70)).progress), ongoing(2, 3, Some(startBetween(t0 +| minutes(40), t0 +| minutes(70), Some(night0End)))))
+    assertEquals(summary(sequence(g, t0 +| minutes(70)).progress), ongoing(2, 3, Some(interval(t0 +| minutes(40), t0 +| minutes(70)))))
     assertEquals(sequence(g, t0 +| minutes(71)).progress.located, List(Violation.Waivable.Consecutive(gid(2).asLeft)))
 
   test("consecutive: a rejected element isn't part of the sequence, and leaves a gap"):
@@ -1592,10 +1716,10 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(reevaluateAt(g, t0 +| hours(1)), Some(nightEndAt(t0)))
     assertEquals(eval(g, nightEndAt(t0) +| minutes(1)), unschedulable(1, 2, SameNight))
 
-  test("re-evaluation: a per-night group at the end of the night in progress, where its window starts"):
+  test("re-evaluation: a per-night group at the end of the night in progress, before its window starts"):
     val g = branch(1, List(done(1, t0), leaf(2)), maxN = Some(1))
     assertEquals(reevaluateAt(g, t0 +| hours(1)), Some(nightEndAt(t0)))
-    assertEquals(eval(g, t0 +| hours(1)).window.map(_.start), Some(nightEndAt(t0)))
+    assertEquals(eval(g, t0 +| hours(1)).window.map(_.startAfter), Some(dusk1))
 
   test("re-evaluation: a deadline reached just now is kept, and one passed is not"):
     val g = branch(1, List(done(1, t0), leaf(2)), maxI = Some(hours(2)), strict = false)

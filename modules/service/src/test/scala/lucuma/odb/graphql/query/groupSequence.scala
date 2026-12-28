@@ -19,12 +19,16 @@ import lucuma.core.model.Program
 import lucuma.core.model.Target
 import lucuma.core.model.User
 import lucuma.core.model.Visit
+import lucuma.core.model.sequence.Step
+import lucuma.core.syntax.timespan.*
+import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.odb.service.TimeAccountingService.nauticalTwilight
 import lucuma.odb.util.Codecs.core_timestamp
 import lucuma.odb.util.Codecs.group_id
 import lucuma.odb.util.Codecs.observation_id
 import lucuma.odb.util.Codecs.step_id
+import lucuma.odb.util.Codecs.time_span
 import lucuma.odb.util.Codecs.visit_id
 import skunk.codec.boolean.bool
 import skunk.codec.numeric.int8
@@ -385,10 +389,129 @@ class groupSequence extends GroupTestSupport:
       (_, g, _, o2) <- waitingGroup
       _             <- gnirsDark.flatMap(start)
       _             <- inOtherProgram((u, p, t) => createGmosSouthLongSlitObservationAs(u, p, List(t))).flatMap(start)
-      _             <- start(o2)
+      _             <- acquireObservation(o2)
       _             <- markInterruptedGroupsAs(serviceUser)
       s             <- calculationState(g)
     yield assertEquals(s, "READY")
+
+  test("the first science step of an observation marks its group, but not its acquisition or a later step"):
+    for
+      (_, g, _, o2) <- waitingGroup
+      ss            <- scienceStepIds(serviceUser, o2)
+      v             <- acquireObservation(o2)
+      s0            <- calculationState(g)
+      _             <- addStepEventAs(serviceUser, ss(0), v, StepStage.StartStep)
+      s1            <- calculationState(g)
+      _             <- sequence(g)
+      ob            <- hasOpenSequence(g)
+      _             <- addStepEventAs(serviceUser, ss(0), v, StepStage.EndStep)
+      _             <- addStepEventAs(serviceUser, ss(1), v, StepStage.StartStep)
+      s2            <- calculationState(g)
+    yield
+      assertEquals((s0, s1, s2), ("READY", "PENDING", "READY"))
+      assert(!ob, "nothing is awaited once the science has started")
+
+  test("an event that moves the start of the science earlier marks the group, but not one of a later step"):
+    for
+      (_, g, _, o2) <- waitingGroup
+      ss            <- scienceStepIds(serviceUser, o2)
+      v             <- acquireObservation(o2)
+      _             <- ss.take(2).traverse(addStepEventAs(serviceUser, _, v, StepStage.StartObserve))
+      _             <- sequence(g)
+      s0            <- calculationState(g)
+      _             <- addEarlierStepEvent(ss(1), v)
+      s1            <- calculationState(g)
+      _             <- addEarlierStepEvent(ss(0), v)
+      s2            <- calculationState(g)
+    yield assertEquals((s0, s1, s2), ("READY", "READY", "PENDING"))
+
+  test("the start of the science marks a group with a night limit, which then has no window"):
+    def window(js: Json): Option[Json] =
+      js.hcursor.downField("nextWindow").focus
+    def refresh(g: Group.Id): IO[Json] =
+      queryProgress(pi, s"""query { group(groupId: "$g") { progress { calculationState value { nextWindow { allowed { startBy } } } } } }""")
+        .map(_.hcursor.downFields("group", "progress").focus.getOrElse(Json.Null))
+    List("type: SAME_NIGHT", "type: PER_NIGHT, minimum: 2").traverse_ : nights =>
+      for
+        p  <- createProgramAs(pi)
+        os <- newObservation(p).replicateA(2)
+        g  <- group(p, os)
+        _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { noTiming: { nights: { $nights } } } } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+        _  <- completeObservation(os(0))
+        w0 <- refresh(g).map(window)
+        s0 <- calculationState(g)
+        _  <- start(os(1))
+        s1 <- calculationState(g)
+        w1 <- refresh(g).map(window)
+      yield
+        assert(w0.exists(!_.isNull), s"$nights: $w0")
+        assertEquals((s0, s1), ("READY", "PENDING"), nights)
+        assertEquals(w1, Some(Json.Null), nights)
+
+  test("the start of the science doesn't mark a group with no timing"):
+    for
+      p  <- createProgramAs(pi)
+      o  <- newObservation(p)
+      g  <- group(p, List(o))
+      _  <- sequence(g)
+      _  <- start(o)
+      s  <- calculationState(g)
+    yield assertEquals(s, "READY")
+
+  // Records the start of a step a millisecond before the step's first event so far,
+  // as when events arrive out of order.
+  private def addEarlierStepEvent(sid: Step.Id, vid: Visit.Id): IO[Unit] =
+    for
+      t <- withSession(_.unique(sql"SELECT c_first_event_time - interval '1 millisecond' FROM t_step_execution WHERE c_step_id = $step_id".query(core_timestamp))(sid))
+      _ <- query(serviceUser, s"""mutation { addStepEvent(input: { stepId: "$sid", visitId: "$vid", stepStage: START_STEP, clientTime: "${t.isoFormat}" }) { event { id } } }""")
+    yield ()
+
+  // How long after the last completion the next observation may start, by when the
+  // group is to be evaluated again.  (The window would say so only until dawn, and
+  // the tests may run at any time of day.)
+  private def longestGap(gid: Group.Id): IO[TimeSpan] =
+    for
+      js <- queryProgress(
+              pi,
+              s"""query { group(groupId: "$gid") { progress { calculationState value { nextWindow { allowed { startAfter } } } } } }"""
+            )
+      by <- withSession(_.unique(sql"SELECT c_reevaluate_at FROM t_group_standing_calc WHERE c_group_id = $group_id".query(core_timestamp))(gid))
+    yield TimeSpan.between(js.hcursor.downFields("group", "progress", "nextWindow", "allowed", "startAfter").require[Timestamp], by)
+
+  private def setSetupEstimate(oid: Observation.Id, setup: TimeSpan): IO[Unit] =
+    withSession(_.execute(sql"UPDATE t_obscalc SET c_full_setup_time = $time_span WHERE c_observation_id = $observation_id".command)((setup, oid))).void
+
+  test("the longest gap allows for the setup estimate, whose changes mark the group until the original is kept"):
+    for
+      (p, g, _, o2) <- waitingGroup
+      _             <- runObscalcUpdate(p, o2)
+      g0            <- longestGap(g)
+      _             <- setSetupEstimate(o2, 25.minTimeSpan)
+      s1            <- calculationState(g)
+      g1            <- longestGap(g)
+      _             <- setSetupEstimate(o2, 25.minTimeSpan)
+      s2            <- calculationState(g)
+      _             <- acquireObservation(o2)
+      _             <- runObscalcUpdate(p, o2)
+      _             <- setSetupEstimate(o2, 40.minTimeSpan)
+      g3            <- longestGap(g)
+    yield
+      // A GMOS long slit's setup is estimated at 16 minutes.
+      assertEquals(g0, 46.minTimeSpan)
+      assertEquals((s1, g1), ("PENDING", 55.minTimeSpan))
+      assertEquals(s2, "READY")
+      assertEquals(g3, 46.minTimeSpan)
+
+  test("a visitor observation is allowed no setup, since it starts with its slew"):
+    for
+      p  <- createProgramAs(pi)
+      t  <- createTargetWithProfileAs(pi, p)
+      o1 <- newObservation(p)
+      o2 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.AlopekeSpeckle, t)
+      g  <- consecutiveGroup(p, List(o1, o2))
+      _  <- completeObservation(o1)
+      s  <- longestGap(g)
+    yield assertEquals(s, 30.minTimeSpan)
 
   test("sweep: a group that isn't waiting has no open sequence"):
     for
@@ -509,7 +632,13 @@ class groupSequence extends GroupTestSupport:
 
   checkUnrecorded("a short gap after a last slew later than dawn", breaks = false, night = -13, slews = (10, 10), next = 30)
 
-  checkUnrecorded("a long gap after a last slew later than dawn", breaks = true, night = -14, slews = (10, 10), next = 50)
+  // The next observation's setup is estimated at 16 minutes, so it may start up
+  // to 46 minutes later.
+  checkUnrecorded("a gap of 45 minutes after a last slew later than dawn", breaks = false, night = -16, slews = (10, 10), next = 55)
+
+  checkUnrecorded("a gap of 50 minutes after a last slew later than dawn", breaks = true, night = -14, slews = (10, 10), next = 60)
+
+  checkUnrecorded("another observation 40 minutes into a gap of 45 minutes", breaks = true, night = -17, slews = (10, 10), next = 55, outside = Some(50))
 
   test("a group waiting on a visitor observation that may still be observing is evaluated again at dawn"):
     val end = dawn(10)
@@ -529,6 +658,41 @@ class groupSequence extends GroupTestSupport:
       assertEquals(js, json"""{ "status": "ONGOING", "violations": [], "permitted": [] }""")
       assert(!o, "nothing can break the sequence while the visitor may still be observing")
       assertEquals(r, end.some)
+
+  // A calculated group whose visitor observation completed at its slew, with no
+  // recorded end.
+  private val waitingOnVisitor: IO[Group.Id] =
+    for
+      p  <- createProgramAs(pi)
+      t  <- createTargetWithProfileAs(pi, p)
+      o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.AlopekeSpeckle, t)
+      o2 <- newObservation(p)
+      g  <- consecutiveGroup(p, List(o1, o2))
+      _  <- slew(o1)
+      _  <- declareCompleteDirectly(o1)
+      _  <- sequence(g)
+    yield g
+
+  test("a visit or the end of observing marks a group waiting on a visitor observation's end, at its site"):
+    def marks(what: IO[Unit]): IO[(String, String)] =
+      for
+        g <- waitingOnVisitor
+        b <- calculationState(g)
+        _ <- what
+        a <- calculationState(g)
+      yield (b, a)
+    def end(site: String): IO[Unit] =
+      query(serviceUser, s"mutation { endObserving(input: { site: $site }) { site } }").void
+    for
+      visit <- marks(gmosNorth.flatMap(start).void)
+      south <- marks(inOtherProgram((u, p, t) => createGmosSouthLongSlitObservationAs(u, p, List(t))).flatMap(start).void)
+      ended <- marks(end("GN"))
+      other <- marks(end("GS"))
+    yield
+      assertEquals(visit, ("READY", "PENDING"))
+      assertEquals(south, ("READY", "READY"))
+      assertEquals(ended, ("READY", "PENDING"))
+      assertEquals(other, ("READY", "READY"))
 
   // As `check`, but the first observation is a visitor's and nothing ends its
   // charge before the second, which is a visitor's too if `visitorNext`.

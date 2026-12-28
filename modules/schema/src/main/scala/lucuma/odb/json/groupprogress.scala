@@ -41,18 +41,16 @@ trait GroupProgressCodec:
   // One of a GroupWindow's intervals.
   private def windowIntervalJson(i: GroupWindowInterval): Json =
     Json.obj(
-      "start"       -> i.start.asJson,
-      "latestStart" -> i.latestStart.asJson,
-      "end"         -> i.end.asJson
+      "startAfter" -> i.startAfter.asJson,
+      "startBy"    -> i.startBy.asJson
     )
 
   private def decodeWindowInterval(c: ACursor): Decoder.Result[GroupWindowInterval] =
     for
-      s <- c.downField("start").as[Timestamp]
-      l <- nullable(c.downField("latestStart"))(_.as[Timestamp])
-      e <- nullable(c.downField("end"))(_.as[Timestamp])
-      i <- GroupWindowInterval.from(s, l, e).toRight(
-             DecodingFailure(s"Group window interval out of order: start $s, latest start $l, end $e", c.history)
+      a <- c.downField("startAfter").as[Timestamp]
+      b <- nullable(c.downField("startBy"))(_.as[Timestamp])
+      i <- GroupWindowInterval.from(a, b).toRight(
+             DecodingFailure(s"Group window interval out of order: start after $a, start by $b", c.history)
            )
     yield i
 

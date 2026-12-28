@@ -16574,10 +16574,11 @@ How an AND group times its observations relative to one another: not at all
 (`NoTiming`), at a cadence (`CadenceTiming`), or one right after another
 (`ConsecutiveTiming`).
 
-An observation starts with its first execution event other than a slew, so its
-start includes its acquisition, and completes with its last event.  A visitor
-instrument observation, which records only slews, starts with the first of them
-and completes where its time charge ends.
+An observation starts with its science: the first event of the first step of
+its science sequence, whatever kind of step that is.  Its slew and acquisition
+come before its start, as for a timing window.  It completes with its last
+event.  A visitor instrument observation, which records only slews, starts with
+the first of them and completes where its time charge ends.
 
 A group with a cadence, consecutive timing or a limit on its nights must have
 all of its observations at one site.
@@ -16600,7 +16601,8 @@ type NoTiming implements GroupTiming {
 Each observation after the first starts within an interval of the start of the
 one before it, and no earlier than that one completes.  The interval is
 measured from the actual start, even a late one, so a late observation delays
-the rest.  At least one of the two intervals limits something: either the
+the rest.  It runs on while the next observation is acquired, since that one
+starts only with its science.  At least one of the two intervals limits something: either the
 minimum is above zero or there is a maximum.
 """
 type CadenceTiming implements GroupTiming {
@@ -16636,6 +16638,12 @@ Each observation after the first starts as soon as possible after the one
 before it completes, with nothing in between, and all of them complete on one
 observing night.  It has no `nights` of its own, since it always means a single
 night.
+
+The next observation must start within its estimated setup time (its slew and
+acquisition) plus 30 minutes of the last completion.  Until one is being
+acquired, the setup is that of the next one in an ordered group, and otherwise
+the longest among those still to start.  A visitor instrument observation has no
+setup, since it starts with its slew.
 
 An observation outside the group comes in between if it takes the telescope's
 light, by a slew (even one that nothing follows) or a science or GCAL step, or
@@ -16928,29 +16936,27 @@ enum GroupConstraintViolationCode {
 }
 
 """
-One of a `GroupWindow`'s intervals.  Fitting an observation into it (say, by
-its time estimate) is left to the scheduler.
+One of a `GroupWindow`'s intervals: when the next element may start its science.
 """
 type GroupWindowInterval {
-  "The earliest time the next element may start."
-  start: Timestamp!
+  "The earliest time the next element may start its science."
+  startAfter: Timestamp!
 
   """
-  The latest time the next element may start.  Null if nothing limits it short
-  of `end`.
+  The latest time the next element may start its science, or null if nothing
+  limits it.  This doesn't consider how long the element takes, so starting by
+  then doesn't mean that it will finish before dawn.
   """
-  latestStart: Timestamp
-
-  "The latest time the next element may finish.  Null if nothing limits it."
-  end: Timestamp
+  startBy: Timestamp
 }
 
 """
-When the next element of a group may be observed, given what has been observed
-so far.  While an element is executing, it is when that one must finish.
+When the next element of a group may start, given what has been observed so far.
+An element starts with its science, so the window stays the same while one is
+being acquired.  There is no window while an observation's science is executing.
 
 The window distinguishes a preferred interval from an allowed one.  `allowed`
-is when the element may be observed without making the group unschedulable.
+is when the element may start without making the group unschedulable.
 `preferred` is `allowed` trimmed to fit the group's `timing` (see
 `AndGroupConstraints`), and so always lies within it.  When the timing is
 strict, it limits `allowed` too, and the two are the same.  Otherwise `allowed`
@@ -16964,21 +16970,29 @@ scheduler to combine with it.
 type GroupWindow {
   """
   `allowed`, trimmed by the group's timing as if it were strict.  The element is
-  late once `latestStart` has passed, by the time since.  Null when trimming
-  leaves nothing, as when the night ends before the minimum interval has passed,
-  or the next night starts after the maximum.
+  late once its `startBy` has passed, by the time since.  Null when nothing is
+  left, as when dawn comes before the minimum interval has passed, or the next
+  dusk after the maximum.
   """
   preferred: GroupWindowInterval
 
   """
-  When the next element may be observed without making the group
-  unschedulable.  It starts at the last completion, or later: after a strict
-  cadence's minimum interval, or at the end of the night in progress once it
-  holds the group's maximum observations per night.  Its latest start is a
-  strict cadence's maximum interval after the last start, or, for a strict
-  consecutive group, the longest gap allowed after the last completion.  It
-  ends at the end of the night for a same-night or consecutive group, or while
-  the night in progress is short of the group's minimum observations per night.
+  When the next element may start without making the group unschedulable.
+  `startAfter` is the last completion, or later: after a strict cadence's
+  minimum interval, or at the next nautical dusk once the night in progress
+  holds the group's maximum observations per night.  `startBy` is the earliest
+  of these that apply:
+
+  - for a strict cadence, the maximum interval after the last start;
+  - for a strict consecutive group, the longest gap allowed after the last
+    completion (see `ConsecutiveTiming`);
+  - for a same-night or consecutive group, or while the night in progress is
+    short of the group's minimum observations per night, nautical dawn.
+
+  An observation that runs past dawn still belongs to its night, which isn't
+  over, and so can't make the group unschedulable, until 14:00 local time.  So
+  the element may have to start by a dawn that `startAfter` already follows.
+  Then this is empty (`startBy` is `startAfter`) and `preferred` is null.
   """
   allowed: GroupWindowInterval!
 }
@@ -16986,9 +17000,9 @@ type GroupWindow {
 """
 A group's progress toward satisfying its constraints.
 
-An observation's timing is taken from its execution: it starts with its first
-execution event other than a slew, and completes with its last event, as in
-`ExecutionTimestamps`.  A visitor instrument observation, which records only
+An observation's timing is taken from its execution: it starts with the first
+event of its science sequence (unlike `ExecutionTimestamps.startTime`, which
+includes its acquisition), and completes with its last event.  A visitor instrument observation, which records only
 slews, is instead timed by its time charge: it starts with its first slew and
 completes where its charge ends, as in its visits'
 `timeChargeInvoice.interval`.  The charge end is recorded some time after the
@@ -17044,8 +17058,8 @@ type GroupProgress {
   required: NonNegInt!
 
   """
-  When the next element may be observed.  Set only while the group is ongoing
-  and its constraints restrict the timing.
+  When the next element may start.  Set only while the group is ongoing, none of
+  its observations is executing, and its constraints restrict the timing.
   """
   nextWindow: GroupWindow
 

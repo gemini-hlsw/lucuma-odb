@@ -10,8 +10,10 @@ import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 
 /**
- * The longest gap allowed in a consecutive group, from the completion of one
- * element to the start of the next (so it includes the slew).
+ * The longest delay allowed in a consecutive group, beyond the setup of the next
+ * element.  The gap runs from the completion of one element to the start of the
+ * next one's science, so it holds that one's setup (its slew and acquisition),
+ * and may last for the setup's estimate plus this limit.
  *
  * Progress is recalculated long after the fact, and a group already observed
  * must keep its result when the limit changes.  So a change applies from a
@@ -38,3 +40,11 @@ object ConsecutiveGapLimit:
    */
   val Current: ConsecutiveGapLimit =
     ConsecutiveGapLimit(initial = 30.minTimeSpan)
+
+  /**
+   * The setup assumed for an observation without an estimate, which is as long
+   * as that of any mode.  An observation executed before original estimates
+   * were kept has none, and too short a setup would break its sequence.
+   */
+  val UnknownSetup: TimeSpan =
+    30.minTimeSpan

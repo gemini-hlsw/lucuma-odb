@@ -16,6 +16,7 @@ import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.User
+import lucuma.core.model.Visit
 import lucuma.core.syntax.string.*
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
@@ -146,6 +147,14 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
                c_recorded_time = c_recorded_time - interval '2 hours'
         WHERE  c_observation_id = $observation_id
       """.command)(oid).void
+
+  // Takes the observation's first acquisition step alone, in a new visit.
+  def acquireObservation(oid: Observation.Id): IO[Visit.Id] =
+    for
+      s <- firstAcquisitionStepId(serviceUser, oid)
+      v <- recordVisitAs(serviceUser, oid)
+      _ <- addEndStepEvent(s, v)
+    yield v
 
   def startObservation(oid: Observation.Id): IO[Unit] =
     for

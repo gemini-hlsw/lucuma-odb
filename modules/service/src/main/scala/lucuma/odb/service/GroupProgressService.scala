@@ -14,6 +14,7 @@ import lucuma.core.model.ObservingNight
 import lucuma.core.model.group.GroupConstraints
 import lucuma.core.model.group.GroupProgress
 import lucuma.core.model.group.GroupTiming
+import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.odb.data.GroupTree
 import lucuma.odb.logic.ConsecutiveGapLimit
@@ -95,8 +96,8 @@ object GroupProgressService:
 
       // For each consecutive group in `trees`, what executed outside it after
       // each completion in it (see `GroupProgressEvaluator.evaluate`), within
-      // the longest gap allowed there.  Later than that, the sequence is broken
-      // anyway.
+      // the longest gap allowed there before any of its observations.  Later
+      // than that, the sequence is broken anyway.
       private def selectInterruptions(
         trees: List[GroupTree.Branch],
         facts: Map[Observation.Id, ObservationFacts]
@@ -105,11 +106,13 @@ object GroupProgressService:
           for
             b        <- trees.flatMap(_.allBranches)
             if b.constraints.isConsecutive
-            (oid, f) <- b.allObservations.mapFilter(oid => facts.get(oid).tupleLeft(oid))
+            inGroup   = b.allObservations.mapFilter(oid => facts.get(oid).tupleLeft(oid))
+            setup     = inGroup.map(_._2.setupTime.getOrElse(ConsecutiveGapLimit.UnknownSetup)).maximumOption.getOrElse(TimeSpan.Zero)
+            (oid, f) <- inGroup
             from     <- f.completionTime.toList
             site     <- f.site.toList
             if f.isComplete && f.endKnownBy.isEmpty
-          yield Statements.Gap(b.groupId, oid, site, from, from +| ConsecutiveGapLimit.Current.at(from))
+          yield Statements.Gap(b.groupId, oid, site, from, from +| setup +| ConsecutiveGapLimit.Current.at(from))
 
         if gaps.isEmpty then Map.empty[Group.Id, Map[Timestamp, Timestamp]].pure[F]
         else
@@ -209,15 +212,16 @@ object GroupProgressService:
        bool                                 *:
        observation_qa_state.opt             *:
        core_timestamp.opt                   *:
+       time_span.opt                        *:
        core_timestamp.opt                   *:
        core_timestamp.opt                   *:
        core_timestamp.opt                   *:
        core_timestamp.opt                   *:
        lucuma.odb.util.Codecs.site.opt      *:
        instrument.opt
-      ).map: (oid, state, role, sci, own, science, ownSuspended, scienceSuspended, qa, start, completion, unrecorded, next, ended, visitSite, inst) =>
+      ).map: (oid, state, role, sci, own, science, ownSuspended, scienceSuspended, qa, start, setup, completion, unrecorded, next, ended, visitSite, inst) =>
         // Where it was observed, if it has been; otherwise its instrument's site.
-        val f = ObservationFacts(state, role, sci, false, qa, start, completion, None, visitSite.orElse(inst.map(_.site)))
+        val f = ObservationFacts(state, role, sci, false, qa, start, setup, completion, None, visitSite.orElse(inst.map(_.site)))
         // Inactive as the workflow decides it: set inactive before it started
         // (execution overrides the user state), or suspended by staff.
         val inactive =
@@ -240,6 +244,11 @@ object GroupProgressService:
     // after its last slew (by id, if at the same time, as time accounting does)
     // and when the visit was ended.
     // Only visitor visits record a charge end.
+    //
+    // Any other observation starts with its science: the first event of the
+    // first science step executed.  (`c_first_event_time` of the step won't do,
+    // since it is when the event was received.)  Its setup estimate is the one
+    // kept when it began executing, or until then the current one.
     val SelectFacts: Query[List[Observation.Id], (Observation.Id, ObservationFacts, Option[UnrecordedEnd])] =
       sql"""
         SELECT
@@ -261,7 +270,19 @@ object GroupProgressService:
             )
           END,
           COALESCE(
-            t.c_start_time,
+            (
+              SELECT MIN(e.c_effective_time)
+              FROM   t_execution_event e
+              WHERE  e.c_observation_id = o.c_observation_id
+                AND  e.c_step_id = (
+                       SELECT p.c_step_id
+                       FROM   t_step_execution p
+                       WHERE  p.c_observation_id = o.c_observation_id
+                         AND  p.c_sequence_type  = 'science'
+                       ORDER BY p.c_execution_order
+                       LIMIT 1
+                     )
+            ),
             (
               SELECT MIN(v.c_start)
               FROM   t_visit v
@@ -270,6 +291,13 @@ object GroupProgressService:
                 AND  i.c_is_visitor
             )
           ),
+          CASE
+            WHEN oi.c_is_visitor THEN interval '0'
+            ELSE COALESCE(
+              o.c_orig_est_full_setup_time,
+              CASE WHEN t.c_execution_state = 'not_started' THEN oc.c_full_setup_time END
+            )
+          END,
           CASE WHEN t.c_completion_time IS NOT NULL THEN
             (
               SELECT MAX(GREATEST(v.c_end, v.c_ta_visitor_end))
@@ -295,6 +323,8 @@ object GroupProgressService:
         FROM t_observation o
         JOIN v_execution_timestamps t ON t.c_observation_id = o.c_observation_id
         LEFT JOIN t_observation_execution x ON x.c_observation_id = o.c_observation_id
+        LEFT JOIN t_obscalc oc ON oc.c_observation_id = o.c_observation_id
+        LEFT JOIN t_instrument oi ON oi.c_tag = o.c_instrument
         LEFT JOIN LATERAL (
           SELECT
             v.c_visit_id,
