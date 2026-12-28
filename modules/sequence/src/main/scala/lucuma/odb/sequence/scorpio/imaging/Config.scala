@@ -41,9 +41,12 @@ case class Config(
 
   // Rounding up is hashed only when set, so that the hash of every
   // configuration that existed before it is unchanged.
-  /** The positions alone, without the exposure time modes. */
+  private def offsetHashBytes(p: OffsetPattern): Array[Byte] =
+    Array.concat(stepCount.hashBytes, p.hashBytes, if roundUp then Array(1.toByte) else Array.emptyByteArray)
+
+  /** The positions alone, without the exposure time modes or a segment's exposures per offset. */
   def offsetHashBytes: Array[Byte] =
-    Array.concat(stepCount.hashBytes, pattern.hashBytes, if roundUp then Array(1.toByte) else Array.emptyByteArray)
+    offsetHashBytes(pattern.withoutExposuresPerOffset)
 
   def hashBytes: Array[Byte] =
     val bao = new ByteArrayOutputStream(256)
@@ -51,7 +54,7 @@ case class Config(
 
     exposureTimeModes.toList.foreach: (_, etm) =>
       out.write(etm.hashBytes)
-    out.write(offsetHashBytes)
+    out.write(offsetHashBytes(pattern))
 
     out.close()
     bao.toByteArray

@@ -588,7 +588,13 @@ object GuideService {
     // so like the exposure count it is left out.  Changing it should not discard the cached
     // guide availability.
     private def imagingOffsetDefinition(variant: Variant): Array[Byte] =
-      Variant.exposuresPerOffset.replace(PosInt.MinValue)(variant).hashBytes
+      Variant.exposuresPerOffset.replace(PosInt.MinValue)(variant)
+        .fold[Variant](
+          g => g.copy(pattern = g.pattern.withoutExposuresPerOffset),
+          i => i.copy(pattern = i.pattern.withoutExposuresPerOffset),
+          identity
+        )
+        .hashBytes
 
     private def offsetDefinition: Array[Byte] =
       params.observingMode match
