@@ -345,6 +345,28 @@ _Avoid_: manually selected guide star, selected guide star, guide target name, p
 An observation a user has designated to run without a guide star, by choosing Unguided where a guide probe would be chosen. No guide star is searched for or required, no step of its acquisition or science sequence is guided whatever the steps themselves ask for, and it carries a warning saying so. Step guiding the user entered and any Guide Star Override are kept and apply again once a probe is chosen; the probe that was explicitly chosen before is not remembered. Two things do not come back: a step executed while unguided is recorded as not guided, and a sequence edited while unguided keeps the disabled guiding it was shown with. Never combined with Altair. An observation that does not guide by nature (a Daytime Calibration, a Twilight's steps) is not an Unguided Observation: it is not designated and carries no warning.
 _Avoid_: no-guide, guiding off, not guided, unguided flag, unguided probe (it is the absence of one).
 
+### Photometric Standards
+
+**Photometric Standard**:
+An imaging standard staff write once, as a plain observation with no calibration role, in the Standards Program of its instrument. It is the template: it is never observed itself, and each semester's observations of it are Standard Copies. It counts only while it is present, marked Ready and of its program's instrument. GMOS North and South for now.
+_Avoid_: template (alone), standard (alone: spectrophotometric and telluric standards exist too), photometric calibration (names the copy's role).
+
+**Standards Program**:
+The system program that holds the Photometric Standards of one instrument (`SYS-PHOT-GMOS-N`, `SYS-PHOT-GMOS-S`). It carries the `Photometric` calibration role; its observations carry none. No calibrations are generated in it.
+_Avoid_: calibration program (that is where the copies go), SYS program (there are others).
+
+**Photometric Calibration Program**:
+The calibration program made for one instrument and one semester to hold that semester's Standard Copies. Created by the calibrations service: the current semester's when missing, the next semester's from the day before it starts. No PI, and an Active Period equal to its semester. Only the current semester's is kept in step with the standards; a past one is left as it ended.
+_Avoid_: standards program (holds the templates), semester program.
+
+**Standard Copy**:
+A Copy of a Photometric Standard in the current semester's Photometric Calibration Program, carrying the `Photometric` calibration role and a link to its standard. System-owned and disposable until it starts: every Photometric Standard has exactly one that is not a Started Copy, replaced with a new observation id whenever its standard changes and removed when its standard is deleted or leaves Ready.
+_Avoid_: clone (it crosses programs), photometric standard (the template).
+
+**Started Copy**:
+A Standard Copy whose execution has begun or ended: its execution state is ongoing, completed or declared complete. It becomes ongoing with its first execution event other than a slew. A Started Copy is never changed or removed, whatever happens to its standard, and no longer counts as its standard's copy, so a fresh Standard Copy is made beside it. Narrower than having a visit: a copy with a visit but no such event is not started, unlike a Spent Telluric.
+_Avoid_: executed copy (it may be only part done), spent copy, running copy (it may be finished).
+
 ### Daytime Calibrations
 
 **Daytime Calibration**:

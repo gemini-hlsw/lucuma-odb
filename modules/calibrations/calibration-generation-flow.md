@@ -401,9 +401,13 @@ has exactly **one not-started copy** in the current semester's calibration
 program. A copy carries the `Photometric` calibration role, arrives `Ready`, and
 sits at the top level of the program.
 
-"Not started" is the rule of the deletion guards: the execution state in
-`v_execution_state` is not one of `WorkflowStateQueries.ProtectedExecutionStates`.
-A started or finished copy stops counting and is never touched again.
+A **started copy** is one whose execution has begun or ended: its execution
+state in `v_execution_state` is `ongoing`, `completed` or `declared_complete`
+(`WorkflowStateQueries.ProtectedExecutionStates`, the rule of the deletion
+guards). A copy becomes `ongoing` with its first execution event other than a
+slew. The state is read live, so no obscalc run is needed. Every other copy is
+**not started**. A started copy stops counting towards the rule and is never
+touched again.
 
 ### Hourly tick
 
