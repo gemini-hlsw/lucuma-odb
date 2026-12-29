@@ -302,6 +302,20 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
       assertEquals(cs, List(c1.last) ++ e2._1)
       assertEquals(cs.length, 2)
 
+  test("a copy with only a visit counts as started"):
+    for
+      sys <- sysN
+      std <- standardOf("Visited", sys)
+      c1  <- sweep("2027-02-15")
+      _   <- recordVisitAs(serviceUser, c1.last)
+      c2  <- sweep("2027-02-15")
+      e   <- edit(sys, std, "2027-02-15")
+      cs  <- copiesOf(std)
+    yield
+      assertEquals(c2.length, 1)
+      assertEquals(e._2, c2)
+      assertEquals(cs, List(c1.last) ++ e._1)
+
   test("a change whose copy fails keeps the old copy"):
     for
       sys <- sysN

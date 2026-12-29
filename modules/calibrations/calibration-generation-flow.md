@@ -401,13 +401,13 @@ has exactly **one not-started copy** in the current semester's calibration
 program. A copy carries the `Photometric` calibration role, arrives `Ready`, and
 sits at the top level of the program.
 
-A **started copy** is one whose execution has begun or ended: its execution
-state in `v_execution_state` is `ongoing`, `completed` or `declared_complete`
-(`WorkflowStateQueries.ProtectedExecutionStates`, the rule of the deletion
-guards). A copy becomes `ongoing` with its first execution event other than a
-slew. The state is read live, so no obscalc run is needed. Every other copy is
-**not started**. A started copy stops counting towards the rule and is never
-touched again.
+A **started copy** is one that has a visit or an execution event, or whose
+execution state in `v_execution_state` is `ongoing`, `completed` or
+`declared_complete` (`WorkflowStateQueries.ProtectedExecutionStates`, the rule
+of the deletion guards). A visit alone counts because the database refuses to
+delete an observation that has one. All of it is read live, so no obscalc run
+is needed. Every other copy is **not started**. A started copy stops counting
+towards the rule and is never touched again.
 
 ### Hourly tick
 
@@ -481,9 +481,6 @@ left as they are.
 - Attachment files copied with a standard (finder charts, custom SEDs, masks)
   stay in the calibration program when the copy is removed. They do not grow
   with each edit: a new copy reuses the file already there with the same origin.
-- A copy with a visit but no event that starts it reads as not started, yet the
-  database refuses to delete it. If its standard goes stale, the sweep logs a
-  failed removal each hour.
 
 ## Calibration Target Recalculation
 

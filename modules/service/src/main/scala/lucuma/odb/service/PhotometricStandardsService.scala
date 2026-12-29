@@ -135,10 +135,13 @@ object PhotometricStandardsService:
   object Statements:
 
     // True when the copy `k` has not started executing: only such a copy counts or is removed.
+    // A visit or an event alone makes it started, since it can no longer be deleted.
     val NotStarted: Fragment[Void] =
       sql"""
         (SELECT e.c_execution_state FROM v_execution_state e WHERE e.c_observation_id = k.c_observation_id)
           NOT IN (#${WorkflowStateQueries.ProtectedExecutionStates.map(s => s"'${s.tag}'").intercalate(", ")})
+        AND NOT EXISTS (SELECT 1 FROM t_visit v WHERE v.c_observation_id = k.c_observation_id)
+        AND NOT EXISTS (SELECT 1 FROM t_execution_event v WHERE v.c_observation_id = k.c_observation_id)
       """
 
     val Lock: Query[Program.Id, Unit] =

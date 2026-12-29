@@ -364,7 +364,7 @@ A Copy of a Photometric Standard in the current semester's Photometric Calibrati
 _Avoid_: clone (it crosses programs), photometric standard (the template).
 
 **Started Copy**:
-A Standard Copy whose execution has begun or ended: its execution state is ongoing, completed or declared complete. It becomes ongoing with its first execution event other than a slew. A Started Copy is never changed or removed, whatever happens to its standard, and no longer counts as its standard's copy, so a fresh Standard Copy is made beside it. Narrower than having a visit: a copy with a visit but no such event is not started, unlike a Spent Telluric.
+A Standard Copy that can no longer be thrown away: it has a visit or an execution event, or its execution state is ongoing, completed or declared complete. A visit alone is enough, like a Spent Telluric, because an observation with one cannot be deleted. A Started Copy is never changed or removed, whatever happens to its standard, and no longer counts as its standard's copy, so a fresh Standard Copy is made beside it.
 _Avoid_: executed copy (it may be only part done), spent copy, running copy (it may be finished).
 
 ### Daytime Calibrations
