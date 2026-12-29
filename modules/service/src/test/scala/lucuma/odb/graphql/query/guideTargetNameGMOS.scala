@@ -51,6 +51,39 @@ class guideTargetNameGMOS extends ExecutionTestSupportForGmos with GuideTargetNa
       .flatMap: oid =>
         expect(pi, guideTargetNameQuery(oid), expected = guideTargetNameResult(targetName1.some))
 
+  test("changing a segment's exposures per offset keeps name"):
+    def setPattern(o: Observation.Id, sky: String): IO[Unit] =
+      query(
+        pi,
+        s"""
+          mutation {
+            updateObservations(input: {
+              SET: { observingMode: { gmosNorthImaging: { variant: { interleaved: { pattern: {
+                generators: [ {}, {}, {} ],
+                segments: [ { generator: 1, purpose: SKY, count: 2$sky }, { generator: 0, purpose: OBJECT }, { generator: 2, purpose: SKY, count: 2$sky } ]
+              } } } } } }
+              WHERE: { id: { EQ: "$o" } }
+            }) {
+              observations { id }
+            }
+          }
+        """
+      ).void
+
+    val setup: IO[Observation.Id] =
+      for
+        p <- createProgramAs(pi)
+        t <- createTargetWithProfileAs(pi, p)
+        o <- createGmosNorthImagingObservationAs(pi, p, t)
+        _ <- setObservationTimeAndDuration(pi, o, ObsTime.some, none)
+        _ <- setPattern(o, "")
+        _ <- setCatalogGuideTarget(pi, o, targetName1.some)
+        _ <- setPattern(o, ", exposuresPerOffset: 3")
+      yield o
+
+    setup.flatMap: oid =>
+      expect(pi, guideTargetNameQuery(oid), expected = guideTargetNameResult(targetName1.some))
+
   // Exposures per offset only regroups exposures over the same offset positions.
   test("changing imaging exposures per offset keeps name"):
     val setup: IO[Observation.Id] =

@@ -20,3 +20,4 @@ trait ImagingSegmentTable[F[_]] extends BaseMapping[F]:
     val Purpose: ColumnRef        = col("c_purpose", offset_purpose)
     val GuideState: ColumnRef     = col("c_guide_state", guide_state.opt)
     val Count: ColumnRef          = col("c_count", int4_pos.opt)
+    val ExposuresPerOffset: ColumnRef = col("c_exposures_per_offset", int4_pos.opt)

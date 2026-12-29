@@ -232,7 +232,7 @@ object TelescopeConfigGeneratorService:
       (generatorType, size, center, cornerA, cornerB, seed, shape, stepP, stepQ, count)
 
     val segment: Codec[Segment] =
-      (int4 *: offset_purpose *: guide_state.opt *: int4_pos.opt).to[Segment]
+      (int4 *: offset_purpose *: guide_state.opt *: int4_pos.opt *: int4_pos.opt).to[Segment]
 
     def select(
       oids: NonEmptyList[Observation.Id]
@@ -285,7 +285,8 @@ object TelescopeConfigGeneratorService:
           c_generator_index,
           c_purpose,
           c_guide_state,
-          c_count
+          c_count,
+          c_exposures_per_offset
         FROM t_imaging_segment
         WHERE
       """ |+| observationIdIn(oids) |+| void" ORDER BY c_observation_id, c_segment_index"
@@ -306,7 +307,8 @@ object TelescopeConfigGeneratorService:
           c_generator_index,
           c_purpose,
           c_guide_state,
-          c_count
+          c_count,
+          c_exposures_per_offset
         ) VALUES
       """ |+| values.intercalate(void", ")
 
@@ -507,7 +509,8 @@ object TelescopeConfigGeneratorService:
           c_generator_index,
           c_purpose,
           c_guide_state,
-          c_count
+          c_count,
+          c_exposures_per_offset
         )
         SELECT
           $observation_id,
@@ -515,7 +518,8 @@ object TelescopeConfigGeneratorService:
           c_generator_index,
           c_purpose,
           c_guide_state,
-          c_count
+          c_count,
+          c_exposures_per_offset
         FROM t_imaging_segment
         WHERE c_observation_id = $observation_id
       """.command

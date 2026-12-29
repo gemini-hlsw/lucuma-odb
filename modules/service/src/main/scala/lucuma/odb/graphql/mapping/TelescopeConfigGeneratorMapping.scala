@@ -37,7 +37,8 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
       SqlField("generator",     ImagingSegmentTable.GeneratorIndex),
       SqlField("purpose",       ImagingSegmentTable.Purpose),
       SqlField("count",         ImagingSegmentTable.Count),
-      SqlField("guiding",       ImagingSegmentTable.GuideState)
+      SqlField("guiding",       ImagingSegmentTable.GuideState),
+      SqlField("exposuresPerOffset", ImagingSegmentTable.ExposuresPerOffset)
     )
 
   lazy val EnumeratedTelescopeConfigGeneratorMapping: ObjectMapping =

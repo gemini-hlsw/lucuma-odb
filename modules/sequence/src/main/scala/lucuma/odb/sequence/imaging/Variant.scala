@@ -38,6 +38,10 @@ case class OffsetPattern(
   def toPattern: Either[String, Pattern] =
     Pattern.from(generators.map(_.toPatternGenerator), segments.toList)
 
+  /** The pattern with no segment setting its own exposures per offset. */
+  def withoutExposuresPerOffset: OffsetPattern =
+    copy(segments = segments.map(_.copy(exposuresPerOffset = none)))
+
   private def generator(index: Int): TelescopeConfigGenerator =
     generators.lift(index).getOrElse(TelescopeConfigGenerator.NoGenerator)
 
@@ -67,7 +71,13 @@ object OffsetPattern:
             p.generators.hashBytes,
             Array.concat(
               p.segments.toList.map: s =>
-                Array.concat(s.generatorIdx.hashBytes, s.purpose.tag.hashBytes, s.guideState.tag.hashBytes, s.count.hashBytes)
+                Array.concat(
+                  s.generatorIdx.hashBytes,
+                  s.purpose.tag.hashBytes,
+                  s.guideState.tag.hashBytes,
+                  s.count.hashBytes,
+                  s.exposuresPerOffset.fold(Array.emptyByteArray)(k => 1.toByte +: k.hashBytes)
+                )
               *
             )
           )

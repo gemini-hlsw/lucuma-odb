@@ -66,5 +66,44 @@ class ImagingSequenceSuite extends munit.FunSuite:
       assert(positions(s).exists(_.nonEmpty))
       assertEquals(positions(masked), positions(s))
 
+  private def segmentExposures(observation: Int, obj: Option[Int], skyCount: Int, sky: Option[Int]): Variant =
+    Variant.Grouped(
+      lucuma.core.enums.WavelengthOrder.Increasing,
+      OffsetPattern(
+        List(TelescopeConfigGenerator.NoGenerator, this.sky),
+        NonEmptyList.of(
+          Segment(0, OffsetPurpose.Object, None, Some(p(1)), obj.map(p)),
+          Segment(1, OffsetPurpose.Sky, None, Some(p(skyCount)), sky.map(p))
+        )
+      ),
+      false,
+      p(observation)
+    )
+
+  test("a sky segment takes its own exposures per offset"):
+    // Two cycles of two object exposures and three sky exposures.
+    assertEquals(
+      ImagingSequence.exposures(segmentExposures(2, None, 1, Some(3)), NonEmptyList.one(1 -> p(4))).map(_.map(_.size).sum),
+      Right(10)
+    )
+
+  test("the stop limit follows a segment's exposures per offset"):
+    // 1000 cycles of 1000 stops per filter, though the observation asks for 1000 exposures per offset.
+    assertEquals(
+      ImagingSequence.exposures(segmentExposures(1000, Some(1), 999, None), filters),
+      Left(ImagingSequence.TooManyStopsMessage)
+    )
+
+  test("a pattern that takes too many exposures is not expanded"):
+    val one = NonEmptyList.one(1 -> p(1))
+    assertEquals(
+      ImagingSequence.exposures(segmentExposures(1, None, 1, Some(2_000_000_000)), one),
+      Left(ImagingSequence.TooManyExposuresMessage)
+    )
+    // Rounding up finishes the position.
+    val roundUp = Variant.Grouped(lucuma.core.enums.WavelengthOrder.Increasing, OffsetPattern.Default, true, p(2_000_000_000))
+    assertEquals(ImagingSequence.exposures(roundUp, one), Left(ImagingSequence.TooManyExposuresMessage))
+    assertEquals(ImagingSequence.exposures(roundUp.copy(roundUp = false), one).map(_.map(_.size).sum), Right(1))
+
   test("alternating object and sky for the most exposures fits"):
     assertEquals(ImagingSequence.exposures(variant(1), filters).map(_.map(_.size).sum), Right(8000))

@@ -5064,6 +5064,12 @@ type ImagingSegment {
   where each position has its own guide state.
   """
   guiding: GuideState
+
+  """
+  Exposures taken at each position.  Null when the segment takes the
+  observation's `exposuresPerOffset` on the object, or one on the sky.
+  """
+  exposuresPerOffset: PosInt
 }
 
 """
@@ -5098,6 +5104,12 @@ input ImagingSegmentInput {
   for sky positions.  May not be given for a generator of `ENUMERATED` type.
   """
   guiding: GuideState
+
+  """
+  Exposures taken at each position.  Defaults to the observation's
+  `exposuresPerOffset` for object and to one for sky positions.
+  """
+  exposuresPerOffset: PosInt
 }
 
 """

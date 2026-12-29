@@ -981,6 +981,73 @@ class updateObservations_GmosImaging extends OdbSuite with UpdateObservationsOps
       )
     )
 
+  test("observing mode: a segment's exposuresPerOffset"):
+    val segments = "segments { generator purpose count exposuresPerOffset }"
+
+    val query = s"""
+      observations {
+        observingMode {
+          gmosNorthImaging {
+            variant { grouped { pattern { $segments } } }
+          }
+        }
+      }
+    """
+
+    def update(sky: String): String = s"""
+      scienceRequirements: {
+        exposureTimeMode: {
+          signalToNoise: {
+            value: 100.0
+            at: { nanometers: 500.0 }
+          }
+        }
+      }
+      observingMode: {
+        gmosNorthImaging: {
+          filters: [ { filter: G_PRIME } ]
+          variant: {
+            grouped: { pattern: { generators: [ {}, {} ], segments: [ { generator: 0, purpose: OBJECT, count: 1 }, { generator: 1, purpose: SKY, count: 1$sky } ] } }
+          }
+        }
+      }
+    """
+
+    def expected(sky: Json): Either[String, Json] =
+      json"""
+      {
+        "updateObservations": {
+          "observations": [
+            {
+              "observingMode": {
+                "gmosNorthImaging": {
+                  "variant": {
+                    "grouped": {
+                      "pattern": {
+                        "segments": [
+                          { "generator": 0, "purpose": "OBJECT", "count": 1, "exposuresPerOffset": null },
+                          { "generator": 1, "purpose": "SKY", "count": 1, "exposuresPerOffset": $sky }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+      """.asRight
+
+    multiUpdateTest(
+      pi,
+      List(
+        (update(", exposuresPerOffset: 3"), query, expected(Json.fromInt(3))),
+        (update(""),                        query, expected(Json.Null)),
+        (update(", exposuresPerOffset: 0"), query, "Argument 'input.SET.observingMode.gmosNorthImaging.variant.grouped.pattern.segments' is invalid: at index 1: Argument 'exposuresPerOffset' is invalid: Invalid PosInt: 0: Predicate failed: (0 > 0).".asLeft)
+      )
+    )
+
   val preImagingInterleavedSwitchQuery: String =
     s"""
       observations {
