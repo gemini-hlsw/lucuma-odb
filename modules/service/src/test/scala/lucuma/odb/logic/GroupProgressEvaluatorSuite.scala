@@ -1676,6 +1676,20 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(e.reevaluateAt, Some(t0 +| minutes(30)))
     assertEquals(sequence(g, t0 +| minutes(31)).progress.located, List(brokenAtGroup(2)))
 
+  test("consecutive: a subgroup that is half done is held to its night"):
+    val sub = (second: Node) => branch(2, List(done(2, t0), second))
+    val g   = (second: Node, strict: Boolean) => consecutive(1, List(sub(second), leaf(4)), strict)
+    val w   = GroupWindow(Some(interval(t0, t0 +| minutes(30))), interval(t0, dawn0))
+    val e   = sequence(g(leaf(3), false), t0 +| minutes(10))
+    assertEquals(e.progress, GroupProgress.Ongoing(nn(0), pos(2), Some(w), Nil, Nil))
+    // The same once the break of a strict group is waived.
+    val b   = sequence(g(leaf(3), true), t0 +| hours(1), waivers = List(waiver(brokenAtGroup(2)))).progress
+    assertEquals(b.nextWindow.map(_.allowed), Some(interval(t0, dawn0)))
+    // The night's end is a violation, before the subgroup is done as well as after.
+    assertEquals(sequence(g(leaf(3), false), t0 +| hours(1)).reevaluateAt, Some(night0End))
+    assertEquals(sequence(g(leaf(3), false), night0End).progress.located, List(tonight))
+    assertEquals(sequence(g(done(3, t1), false), t1).progress.located, List(tonight))
+
   test("consecutive: another observation in the middle of one breaks the sequence"):
     val g = consecutive(1, List(done(1, t0 +| hours(2), start = Some(t0)), done(2, t0 +| hours(2) +| minutes(10))))
     assertEquals(summary(sequence(g, t0 +| hours(3)).progress), complete(2, 2))
@@ -1877,6 +1891,20 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     // But that night's science does need its telluric.
     val late = sequence(g(telluric(3)), nightEndAt(t1), out).progress
     assertEquals(late.located, List(Violation.Waivable.SameNight(nightAt(t1))))
+
+  test("calibrations: a wasted telluric doesn't count for a consecutive group around it"):
+    // Calibration group 2 inside group 1.
+    val inner = (sci: Node, third: Node) =>
+      val n = calibrations(sci, telluric(2, Some(t0)), third)
+      Node(n.branch.copy(groupId = gid(2)), n.facts)
+    val g     = (sci: Node, third: Node, last: Node) => consecutive(1, List(inner(sci, third), last))
+    val out   = List(t0 +| hours(1))
+    val wait  = sequence(g(leaf(1), telluric(3), leaf(4)), night0End, out).progress
+    assertEquals(problems(wait), Nil)
+    assertEquals(wait.status, GroupStatus.Ongoing)
+    val all   = sequence(g(science(true, run1), telluric(3, Some(t1 +| minutes(70))), done(4, t1 +| minutes(90))), t1 +| hours(2), out).progress
+    assertEquals(summary(all), complete(2, 2))
+    assertEquals(problems(all), Nil)
 
   test("calibrations: a group with no tellurics needs none"):
     val g = calibrations(science(true, run0, run1))

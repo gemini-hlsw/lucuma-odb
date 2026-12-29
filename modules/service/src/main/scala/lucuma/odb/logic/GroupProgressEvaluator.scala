@@ -112,7 +112,8 @@ import lucuma.odb.service.TimeAccountingService.nauticalTwilight
  *     recorded where its charge ended.
  *   - A same-night group must have all of its observations at one site, and
  *     its completions must fall on the same observing night there.  A
- *     consecutive group is held to the same rule.
+ *     consecutive group is held to the same rule, by the completions of its
+ *     observations at any depth, so also by those of a subgroup that isn't done.
  *   - A per-observation calibration group is the exception, since its science
  *     may take several nights, each with tellurics of its own.  It is checked
  *     night by night instead (`isCheckedByNight`).  Its sequence is that of each
@@ -123,7 +124,8 @@ import lucuma.odb.service.TimeAccountingService.nauticalTwilight
  *     the science, if it ends with tellurics still to observe though the science
  *     is complete.  A night with a telluric but no science is no violation: the
  *     telluric is wasted, and the science may be taken with another one on another
- *     night.  A group with no tellurics needs none.
+ *     night.  A group around this one doesn't count a wasted telluric either.  A
+ *     group with no tellurics needs none.
  *   - A group with observations-per-night limits must likewise have all of
  *     its observations at one site.  Every completion of its elements falls
  *     on the observing night of its completion time there (a subgroup, which
@@ -400,7 +402,7 @@ object GroupProgressEvaluator:
   // it.  `start` is when it joined the sequence (`ObservationFacts.sequenceStart`),
   // `endUnknown` whether it may have been observing after `completion`, `setup`
   // its estimated setup, `acquiring` whether it is executing but has yet to
-  // start its science, and `lastOnTarget` when it was last known to be on its
+  // start its science, `night` that of its completion, and `lastOnTarget` when it was last known to be on its
   // target, at its completion if that is all that is known.
   private final case class Member(
     start:        Option[Timestamp],
@@ -408,6 +410,7 @@ object GroupProgressEvaluator:
     endUnknown:   Boolean,
     setup:        TimeSpan,
     acquiring:    Boolean,
+    night:        Option[ObservingNight],
     lastOnTarget: Option[Timestamp]
   )
 
@@ -436,12 +439,14 @@ object GroupProgressEvaluator:
     // way through, but not as a daytime calibration or when complete
     // without ever having been observed.
     val startsGroup = started && !daytime && (!complete || time.isDefined)
+    val nightDone   = (time, leaf.site).mapN((t, s) => night(s, t).atSite(s))
     val member      = Member(
       start        = leaf.sequenceStart,
       completion   = time,
       endUnknown   = leaf.endUnknown,
       setup        = leaf.setupTime.getOrElse(ConsecutiveGapLimit.UnknownSetup),
       acquiring    = started && !complete && leaf.startTime.isEmpty,
+      night        = nightDone,
       lastOnTarget = leaf.lastOnTarget.orElse(time)
     )
 
@@ -454,7 +459,7 @@ object GroupProgressEvaluator:
       started       = startsGroup,
       startTime     = Option.when(started)(leaf.startTime).flatten,
       executing     = started && !complete && leaf.startTime.isDefined,
-      nights        = (for t <- time; s <- leaf.site yield night(s, t).atSite(s)).toSet,
+      nights        = nightDone.toSet,
       sites         = if excluded then Set.empty else leaf.site.toSet,
       members       = List(member),
       next          = if member.start.isEmpty then List(member) else Nil
@@ -622,6 +627,10 @@ object GroupProgressEvaluator:
 
     private val telluricNights: Set[LocalObservingNight] =
       tellurics.flatMap(_.completion).flatMap(nightOf).toSet
+
+    // Whether the telluric completed on a night without science.
+    def isWasted(e: Element): Boolean =
+      tellurics.exists(_.id === e.id) && e.completion.flatMap(nightOf).exists(n => !scienceNights.contains(n))
 
     private val scienceComplete: Boolean =
       science.forall((e, _) => e.complete)
@@ -981,8 +990,11 @@ object GroupProgressEvaluator:
 
     val remaining: List[Element]  = viable.filter(_.isRemaining)
 
+    // The nights of the completions: in a consecutive group, those of its
+    // observations at any depth.
     val nights: Set[ObservingNight] =
-      completions.flatMap(_._2.nights).toSet
+      if consecutive then viable.flatMap(_.members).flatMap(_.night).toSet
+      else completions.flatMap(_._2.nights).toSet
 
     val sites: Set[Site] =
       viable.flatMap(_.sites).toSet
@@ -1283,6 +1295,11 @@ object GroupProgressEvaluator:
         case None if started  => GroupProgress.Ongoing(completedCount, required, nextWindow, waived, permitted)
         case None             => GroupProgress.Pending(required)
 
+    // Whether the element is a telluric with no science to go with, which a group
+    // around this one doesn't count.
+    def isWasted(e: Element): Boolean =
+      nightByNight.exists(_.isWasted(e))
+
     // The deadlines compared with `now` above, which time passing alone may
     // pass: the maximum interval after the last start, the longest gap after
     // the last completion, the end of the night in progress for the per-night
@@ -1297,4 +1314,4 @@ object GroupProgressEvaluator:
         (if sameNight then nightByNight.fold(sameNights.map(n => nightEnd(n.toLocalObservingNight, n.site)))(_.nightEnds) else Nil)
       ).filter(t => t >= now && t < Timestamp.Max).minOption
 
-    (Evaluation(progress, reevaluateAt, intervalMisses.toMap), groupElement(id, progress.status, c.ordered, viable, viable, completions, started))
+    (Evaluation(progress, reevaluateAt, intervalMisses.toMap), groupElement(id, progress.status, c.ordered, viable, viable.filterNot(isWasted), completions.filterNot((_, e) => isWasted(e)), started))
