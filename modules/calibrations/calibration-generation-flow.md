@@ -380,7 +380,9 @@ flowchart TD
 Staff write imaging photometric standards once, as plain observations in a
 system program per instrument (`SYS-PHOT-GMOS-N`, `SYS-PHOT-GMOS-S`). The daemon
 copies them into a calibration program made for each semester, where they can be
-observed. Nothing is generated from science observations here.
+observed. Unlike the two strategies above, this one does not depend on science
+observations: a copy exists because staff wrote a standard, not because a
+program needs it.
 
 ### Tables
 
