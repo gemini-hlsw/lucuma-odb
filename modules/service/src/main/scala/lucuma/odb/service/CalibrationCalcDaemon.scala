@@ -204,15 +204,17 @@ object CalibrationCalcDaemon:
           case Right(_) => ().pure[F]
         .void
 
-    // Now and then daily: a failure waits for the next day.
-    val photometricPrograms: Stream[F, Unit] =
-      (Stream.emit(()) ++ Stream.awakeEvery(1.day).void).evalMap: _ =>
-        Async[F].realTimeInstant.flatMap: now =>
-          services.useTransactionally:
-            Services.asSuperUser:
-              photometricStandardsService.ensureCalibrationPrograms(LocalDate.ofInstant(now, ZoneOffset.UTC))
-        .flatMap(pids => info"Created photometric calibration programs: $pids".whenA(pids.nonEmpty))
-        .handleErrorWith(e => error"Creating photometric calibration programs failed: ${e.getMessage}")
+    // Now and then hourly: a failure waits for the next hour.
+    val photometricStandards: Stream[F, Unit] =
+      (Stream.emit(()) ++ Stream.awakeEvery(1.hour).void).evalMap: _ =>
+        Async[F].realTimeInstant.map(LocalDate.ofInstant(_, ZoneOffset.UTC)).flatMap: today =>
+          for
+            pids <- services.useTransactionally(Services.asSuperUser(photometricStandardsService.ensureCalibrationPrograms(today)))
+            _    <- info"Created photometric calibration programs: $pids".whenA(pids.nonEmpty)
+            oids <- services.useNonTransactionally(Services.asSuperUser(photometricStandardsService.copyStandards(today)))
+            _    <- info"Copied photometric standards: $oids".whenA(oids.nonEmpty)
+          yield ()
+        .handleErrorWith(e => error"Reconciling photometric standards failed: ${e.getMessage}")
 
     Resource.eval:
       for
@@ -220,5 +222,5 @@ object CalibrationCalcDaemon:
         _ <- startupDrain(batchSize, services)
         _ <- info"Starting calibration calc event/poll streams"
         _ <- mainStream.compile.drain.start.void
-        _ <- photometricPrograms.compile.drain.start.void
+        _ <- photometricStandards.compile.drain.start.void
       yield ()

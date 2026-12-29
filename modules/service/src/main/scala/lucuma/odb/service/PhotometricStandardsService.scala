@@ -5,10 +5,16 @@ package lucuma.odb.service
 
 import cats.effect.Concurrent
 import cats.syntax.all.*
+import grackle.Result
+import grackle.ResultT
+import lucuma.core.enums.CloneSequenceMode
+import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.Semester
+import lucuma.odb.graphql.input.CopyObservationsInput
 import lucuma.odb.service.Services.SuperUserAccess
 import lucuma.odb.util.Codecs.*
+import org.typelevel.log4cats.Logger
 import skunk.*
 import skunk.codec.temporal.date
 import skunk.implicits.*
@@ -25,6 +31,13 @@ trait PhotometricStandardsService[F[_]]:
    */
   def ensureCalibrationPrograms(today: LocalDate)(using Transaction[F], SuperUserAccess): F[List[Program.Id]]
 
+  /**
+   * Copies each Ready standard that has no copy in the calibration program of
+   * the given UTC date's semester into that program, and returns the copies.
+   * A standard that fails is logged and left for the next call.
+   */
+  def copyStandards(today: LocalDate)(using NoTransaction[F], SuperUserAccess): F[List[Observation.Id]]
+
 object PhotometricStandardsService:
 
   /** The current semester, and the next one from the day before it starts. */
@@ -33,13 +46,61 @@ object PhotometricStandardsService:
     val next    = current.flatMap(_.next).filterNot(n => today.isBefore(n.start.localDate.minusDays(1)))
     current.toList ++ next.toList
 
-  def instantiate[F[_]: Concurrent](using Services[F]): PhotometricStandardsService[F] =
+  def instantiate[F[_]: Concurrent: Logger](using Services[F]): PhotometricStandardsService[F] =
     new PhotometricStandardsService[F]:
 
       override def ensureCalibrationPrograms(today: LocalDate)(using Transaction[F], SuperUserAccess): F[List[Program.Id]] =
         semestersDue(today).flatTraverse(session.execute(Statements.CreateMissing))
 
+      private def copyStandard(oid: Observation.Id, pid: Program.Id)(using Transaction[F]): F[Result[Observation.Id]] =
+        val input = CopyObservationsInput(List(oid), pid, none, none, copyFinderCharts = true, copyMosMasks = true, CloneSequenceMode.AllSteps)
+        (for
+          copies <- ResultT(observationCopyService.copyObservations(input))
+          copy   <- ResultT.fromResult(Result.fromOption(copies.headOption.map(_._2), s"Standard $oid was not copied."))
+          _      <- ResultT.liftF(session.execute(Statements.LinkCopy)(copy, copy, oid))
+        yield copy).value
+
+      // A transaction per standard: one that fails does not undo the others.
+      override def copyStandards(today: LocalDate)(using NoTransaction[F], SuperUserAccess): F[List[Observation.Id]] =
+        Semester.fromLocalDate(today).toList
+          .flatTraverse(s => services.transactionally(session.execute(Statements.SelectUncopied)(s)))
+          .flatMap:
+            _.traverseFilter: (oid, pid) =>
+              services.transactionally(copyStandard(oid, pid))
+                .flatMap: r =>
+                  Logger[F].warn(s"Copying photometric standard $oid into $pid failed: $r").whenA(r.toOption.isEmpty).as(r.toOption)
+                .handleErrorWith(e => Logger[F].warn(e)(s"Copying photometric standard $oid into $pid failed.").as(none))
+
   object Statements:
+
+    val SelectUncopied: Query[Semester, (Observation.Id, Program.Id)] =
+      sql"""
+        SELECT o.c_observation_id, c.c_program_id
+        FROM   t_photometric_standards_program s
+        JOIN   t_photometric_calibration_program c ON c.c_instrument = s.c_instrument AND c.c_semester = $semester
+        JOIN   t_observation o ON o.c_program_id = s.c_program_id AND o.c_instrument = s.c_instrument
+        WHERE  o.c_existence = 'present'
+          AND  o.c_workflow_user_state = 'ready'
+          AND  NOT EXISTS (
+            SELECT 1
+            FROM   t_photometric_standard_copy l
+            JOIN   t_observation k ON k.c_observation_id = l.c_observation_id
+            WHERE  l.c_standard_observation_id = o.c_observation_id
+              AND  k.c_program_id = c.c_program_id
+              AND  k.c_existence = 'present'
+          )
+        ORDER BY o.c_observation_id
+      """.query(observation_id *: program_id)
+
+    // The copy, twice, then its standard.
+    val LinkCopy: Command[(Observation.Id, Observation.Id, Observation.Id)] =
+      sql"""
+        WITH role AS (
+          UPDATE t_observation SET c_calibration_role = 'photometric' WHERE c_observation_id = $observation_id
+        )
+        INSERT INTO t_photometric_standard_copy (c_observation_id, c_standard_observation_id)
+        VALUES ($observation_id, $observation_id)
+      """.command
 
     val CreateMissing: Query[Semester, Program.Id] =
       sql"""
