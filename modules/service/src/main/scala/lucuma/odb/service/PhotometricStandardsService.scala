@@ -68,7 +68,8 @@ object PhotometricStandardsService:
         semestersDue(today).flatTraverse(session.execute(Statements.CreateMissing))
 
       private def copyStandard(oid: Observation.Id, pid: Program.Id)(using Transaction[F]): F[Result[Observation.Id]] =
-        val input = CopyObservationsInput(List(oid), pid, none, none, copyFinderCharts = true, copyMosMasks = true, CloneSequenceMode.AllSteps)
+        // shortcut: no finder charts, the calibrations service has no file store. Copy them once it has one.
+        val input = CopyObservationsInput(List(oid), pid, none, none, copyFinderCharts = false, copyMosMasks = true, CloneSequenceMode.AllSteps)
         (for
           copies <- ResultT(observationCopyService.copyObservations(input))
           copy   <- ResultT.fromResult(Result.fromOption(copies.headOption.map(_._2), s"Standard $oid was not copied."))

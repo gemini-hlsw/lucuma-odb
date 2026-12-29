@@ -478,9 +478,11 @@ left as they are.
 
 ### Known limits
 
-- Attachment files copied with a standard (finder charts, custom SEDs, masks)
-  stay in the calibration program when the copy is removed. They do not grow
-  with each edit: a new copy reuses the file already there with the same origin.
+- The calibrations service has no file store (`S3FileService.noop` in its
+  `Main`), so a copy cannot bring files with it. Finder charts are not copied.
+  A custom SED on a target or a MOS mask is still copied as an attachment row
+  whose file does not exist: do not use them in a standard until the service
+  has a file store.
 
 ## Calibration Target Recalculation
 
