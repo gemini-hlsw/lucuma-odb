@@ -428,6 +428,13 @@ what makes a fresh copy after one is executed, fills a new semester's program on
 its first day, and repairs anything the queue missed. Each copy or removal runs
 in its own transaction: one that fails is logged and tried again an hour later.
 
+The sweep is the safety net, not the usual path, for a change to a standard.
+Any change to its row, the `Ready` state included, invalidates its obscalc
+(`observation_invalidate_trigger`), and the settling queues the standard, so the
+edit path below normally acts within seconds. The sweep is needed because a
+started copy and a new semester queue nothing: a copy has a calibration role,
+and no standard changed.
+
 A calibration program is of type `calibration`, has no PI, is named like
 `GMOS North Photometric Standards 2026B`, and is active for its semester. Its
 reference comes from the usual trigger (`G-2026B-CAL-GMOSN-nn`); the index is
