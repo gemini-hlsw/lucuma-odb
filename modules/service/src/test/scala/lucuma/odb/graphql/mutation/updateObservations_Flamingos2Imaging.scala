@@ -548,6 +548,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                         p { arcseconds }
                         q { arcseconds }
                       }
+                      shape
                     }
                   }
                   segments { generator purpose count guiding }
@@ -570,6 +571,7 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
                         p { arcseconds }
                         q { arcseconds }
                       }
+                      shape
                     }
                   }
                   segments { generator purpose count guiding }
@@ -591,7 +593,8 @@ class updateObservations_Flamingos2Imaging extends OdbSuite with UpdateObservati
             "center": {
               "p": { "arcseconds": 14 },
               "q": { "arcseconds": 15 }
-            }
+            },
+            "shape": "SQUARE"
           }
         }
       """

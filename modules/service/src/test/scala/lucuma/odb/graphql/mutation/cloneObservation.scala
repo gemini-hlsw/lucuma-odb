@@ -1360,6 +1360,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
               p: { arcseconds: 19.0 }
               q: { arcseconds: 20.0 }
             }
+            shape: CIRCLE
           }
         }
       """ -> json"""
@@ -1371,7 +1372,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
             "center": {
               "p": { "arcseconds": 19 },
               "q": { "arcseconds": 20 }
-            }
+            },
+            "shape": "CIRCLE"
           },
           "spiral": null,
           "fixedGrid": null
@@ -1520,6 +1522,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
+                                      shape
                                     }
                                     spiral {
                                       size { arcseconds }
@@ -2057,6 +2060,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
               p: { arcseconds: 19.0 }
               q: { arcseconds: 20.0 }
             }
+            shape: CIRCLE
           }
         }
       """ -> json"""
@@ -2068,7 +2072,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
             "center": {
               "p": { "arcseconds": 19 },
               "q": { "arcseconds": 20 }
-            }
+            },
+            "shape": "CIRCLE"
           },
           "spiral": null
         }
@@ -2186,6 +2191,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
+                                      shape
                                     }
                                     spiral {
                                       size { arcseconds }
