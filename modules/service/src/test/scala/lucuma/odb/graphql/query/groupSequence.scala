@@ -265,6 +265,35 @@ class groupSequence extends GroupTestSupport:
   checkReadout("the observation before the group finishing its last step during the group's", breaks = false): earlier =>
     execute(earlier, StepStage.EndStep)
 
+  // As `checkReadout`, but in the group's own last observation.
+  private def checkLast(
+    name:   String,
+    breaks: Boolean,
+    before: IO[Unit] = IO.unit
+  )(during: IO[Unit]): Unit =
+    test(s"${if breaks then "broken by" else "not broken by"} $name"):
+      for
+        p  <- createProgramAs(pi)
+        o1 <- newObservation(p)
+        o2 <- newObservation(p)
+        g  <- consecutiveGroup(p, List(o1, o2))
+        _  <- completeObservation(o1)
+        ss <- scienceStepIds(serviceUser, o2)
+        v  <- recordVisitAs(serviceUser, o2)
+        _  <- ss.init.traverse_(addEndStepEvent(_, v))
+        _  <- before
+        _  <- addStepEventAs(serviceUser, ss.last, v, StepStage.StartStep)
+        _  <- during
+        _  <- addEndStepEvent(ss.last, v)
+        js <- sequence(g)
+      yield assertEquals(js, if breaks then brokenAfter(o2) else Unbroken)
+
+  checkLast("a slew during the last readout of the group", breaks = false)(gmosNorth.flatMap(slew))
+
+  checkLast("a visitor instrument's slew during the last readout of the group", breaks = false)(visitor.flatMap(slew))
+
+  checkLast("a slew before the last step of the group", breaks = true, before = gmosNorth.flatMap(slew))(IO.unit)
+
   checkReadout("a dark on another instrument during the last readout", breaks = false): _ =>
     gnirsDark.flatMap(start).void
 
@@ -553,6 +582,39 @@ class groupSequence extends GroupTestSupport:
         ) e
         WHERE  p.c_step_id = e.c_step_id
       """.command)(vid).void
+
+  // A group ending with a visitor observation.  After its slew an observation
+  // outside the group starts, and then the visitor's charge ends, an hour later so
+  // that the other falls within it.  The group is checked before and after the
+  // visitor observation is declared complete.
+  private def checkVisitorLast(name: String, breaks: Boolean)(next: Observation.Id => IO[Unit]): Unit =
+    test(s"a group ending with a visitor observation is ${if breaks then "broken by" else "not broken by"} $name"):
+      for
+        p  <- createProgramAs(pi)
+        t  <- createTargetWithProfileAs(pi, p)
+        o1 <- newObservation(p)
+        o2 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.AlopekeSpeckle, t)
+        g  <- consecutiveGroup(p, List(o1, o2))
+        _  <- completeObservation(o1)
+        _  <- slew(o2)
+        _  <- next(o2)
+        _  <- withSession(_.execute(sql"UPDATE t_visit SET c_ta_visitor_end = c_end + interval '1 hour' WHERE c_observation_id = $observation_id".command)(o2))
+        j0 <- sequence(g)
+        _  <- declareCompleteDirectly(o2)
+        j1 <- sequence(g)
+      yield
+        val expected = if breaks then brokenAfter(o2) else Unbroken
+        assertEquals(j0, expected.deepMerge(json"""{ "status": "ONGOING" }"""))
+        assertEquals(j1, expected)
+
+  checkVisitorLast("the observation after it", breaks = false): _ =>
+    gmosNorth.flatMap(start).void
+
+  checkVisitorLast("a flat after it", breaks = false): _ =>
+    gnirsFlat.flatMap(start).void
+
+  checkVisitorLast("another observation, if it slews back after that", breaks = true): o =>
+    gmosNorth.flatMap(start) *> slew(o)
 
   // The group that the ODB makes for the calibrations of an observation, whose
   // science takes two nights with a telluric after it on each.  `outside`, if

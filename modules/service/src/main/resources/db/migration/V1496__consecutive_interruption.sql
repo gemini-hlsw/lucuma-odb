@@ -4,6 +4,24 @@
 -- V0978 leads with c_chargeable.)
 CREATE INDEX i_visit_site_start ON t_visit (c_site, c_start);
 
+-- When the visit's observation was last known to be on its target: at its last
+-- slew, or when it last started or continued a step or started an exposure.  The
+-- telescope may move on after that, while the last exposure is read out, so a
+-- group's sequence ends there rather than with its last event.  NULL if none of
+-- these happened.
+CREATE FUNCTION visit_last_on_target(vid d_visit_id) RETURNS timestamp AS $$
+  SELECT MAX(x.c_effective_time)
+  FROM   t_execution_event x
+  LEFT JOIN t_step_execution p ON p.c_step_id = x.c_step_id
+  WHERE  x.c_visit_id = vid
+    AND  (
+           x.c_event_type = 'slew'
+           OR p.c_first_event_time = x.c_effective_time
+           OR x.c_step_stage       = 'continue'
+           OR x.c_dataset_stage    = 'start_expose'
+         )
+$$ LANGUAGE sql STABLE;
+
 -- When an observation that isn't in the group, at any depth, first took the
 -- telescope at the site from from_time up to, but not including, until_time, or
 -- NULL if none did.

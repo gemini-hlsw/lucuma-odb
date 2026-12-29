@@ -16646,10 +16646,13 @@ the longest among those still to start.  A visitor instrument observation has no
 setup, since it starts with its slew.
 
 An observation outside the group breaks the sequence if it takes the telescope at
-any time from the start of the first observation to the completion of the last,
-so also in the middle of one.  It takes the telescope when it slews (even if
-nothing follows), starts a step or continues a paused one.  A dark or bias does
-so only with an instrument that the group uses.
+any time from the start of the first observation to the last exposure of the last
+one, so also in the middle of one.  It may do so while that last exposure is read
+out.  It takes the telescope when it slews (even if nothing follows), starts a
+step or continues a paused one.  A dark or bias does so only with an instrument
+that the group uses.  When the last observation is a visitor instrument's, which
+records only its slews, it is taken to have finished if another observation takes
+the telescope, unless it slews back afterwards.
 
 The groups that the ODB creates for the calibrations of an observation are
 checked night by night instead, since the science may take several nights.  Each

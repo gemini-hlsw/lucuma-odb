@@ -1706,11 +1706,51 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     val g = consecutive(1, List(done(1, t0), done(2, t0 +| hours(2), start = Some(t0 +| minutes(20))), done(3, t0 +| hours(2) +| minutes(20))))
     assertEquals(sequence(g, t0 +| hours(3), limit = limit).progress.located, List(broken(2)))
 
+  // The observations of `n`, whose last exposure took `minutes` to read out.
+  def readOut(n: Node, m: Int): Node =
+    n.copy(facts = n.facts.view.mapValues: f =>
+      f.copy(
+        lastOnTarget = f.completionTime.map(_ -| minutes(m)),
+        nightRuns    = f.nightRuns.map(r => r.copy(lastOnTarget = r.end -| minutes(m)))
+      )
+    .toMap)
+
+  test("consecutive: another observation during the last readout of the group doesn't break the sequence"):
+    val o1 = readOut(done(1, t0 +| hours(1), start = Some(t0)), 2)
+    val o2 = readOut(done(2, t0 +| hours(3), start = Some(t0 +| minutes(70))), 2)
+    val g  = consecutive(1, List(o1, o2))
+    val p  = (t: Timestamp) => sequence(g, t0 +| hours(4), outside = List(t)).progress
+    assertEquals(summary(p(t0 +| hours(3) -| minutes(1))), complete(2, 2))
+    assertEquals(summary(p(t0 +| hours(3) -| minutes(2))), complete(2, 2))
+    assertEquals(p(t0 +| hours(3) -| minutes(3)).located, List(broken(2)))
+    // During the first's readout, it comes between the two.
+    assertEquals(p(t0 +| hours(1) -| minutes(1)).located, List(broken(1)))
+    // So it does when the second is yet to come.
+    val waiting = consecutive(1, List(o1, leaf(2)))
+    assertEquals(sequence(waiting, t0 +| minutes(65), outside = List(t0 +| minutes(59))).progress.located, List(broken(1)))
+
+  test("consecutive: another observation after the slew of the group's last, a visitor's, doesn't break the sequence"):
+    // Its charge ends hours later.
+    val v = done(2, t0 +| hours(8), start = Some(t0 +| minutes(10)))
+    val g = consecutive(1, List(done(1, t0), v.copy(facts = v.facts.view.mapValues(_.copy(lastOnTarget = Some(t0 +| minutes(10)))).toMap)))
+    assertEquals(summary(sequence(g, t0 +| hours(9), outside = List(t0 +| hours(1))).progress), complete(2, 2))
+
+  test("consecutive: a visitor observation that isn't declared complete is interrupted only if it slews back"):
+    val v = (lastSlew: Timestamp) =>
+      val n = leaf(2, ExecutionState.Ongoing, start = Some(t0 +| minutes(10)))
+      n.copy(facts = n.facts.view.mapValues(_.copy(lastOnTarget = Some(lastSlew))).toMap)
+    val g = (n: Node, others: List[Node]) => consecutive(1, done(1, t0) :: n :: others)
+    val p = (n: Node, others: List[Node]) => sequence(g(n, others), t0 +| hours(4), outside = List(t0 +| hours(1))).progress
+    assertEquals(p(v(t0 +| minutes(10)), Nil), GroupProgress.Ongoing(nn(1), pos(2), None, Nil, Nil))
+    assertEquals(p(v(t0 +| hours(2)), Nil).located, List(broken(2)))
+    // With another still to come, it breaks the sequence anyway.
+    assertEquals(p(v(t0 +| minutes(10)), List(leaf(3))).located, List(broken(2)))
+
   // Calibration groups, checked night by night
 
   // Observation 1, the science, observed for each of `runs`.
   def science(complete: Boolean, runs: (Timestamp, Timestamp)*): Node =
-    val rs   = runs.toList.map(NightRun(_, _))
+    val rs   = runs.toList.map((s, e) => NightRun(s, e, e))
     val node = leaf(
       1,
       if complete then ExecutionState.Completed else ExecutionState.Ongoing,
@@ -1774,6 +1814,18 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(p(t1 -| minutes(5)), Nil)
     assertEquals(p(t0 +| minutes(65)), List(broken(1)))
     assertEquals(p(t1 +| minutes(65)), List(broken(1)))
+
+  test("calibrations: another observation during the last readout of a night doesn't break the sequence"):
+    val g   = calibrations(
+      readOut(science(true, run0, run1), 2),
+      readOut(telluric(2, Some(t0 +| minutes(70))), 2),
+      readOut(telluric(3, Some(t1 +| minutes(70))), 2)
+    )
+    val p   = (t: Timestamp) => problems(sequence(g, t1 +| hours(2), outside = List(t)).progress)
+    assertEquals(p(t0 +| minutes(79)), Nil)
+    assertEquals(p(t1 +| minutes(79)), Nil)
+    assertEquals(p(t0 +| minutes(77)), List(broken(2)))
+    assertEquals(p(t1 +| minutes(59)), List(broken(1)))
 
   test("calibrations: a gap is too long only within a night"):
     val g = (gap: TimeSpan) => calibrations(science(true, run0), telluric(2, Some(t0 +| hours(1) +| gap)))

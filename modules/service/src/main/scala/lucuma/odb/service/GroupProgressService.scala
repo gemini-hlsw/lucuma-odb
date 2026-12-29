@@ -177,21 +177,28 @@ object GroupProgressService:
     /**
      * When the science of each observation was observed on each night, in order:
      * from its first science step that night to the end of the night's last visit
-     * with any.
+     * with any, and when it was last on its target then.
      */
     val SelectNightRuns: Query[List[Observation.Id], (Observation.Id, NightRun)] =
       sql"""
         SELECT
           v.c_observation_id,
-          MIN(p.c_first_event_time),
-          MAX(v.c_end)
+          MIN(p.c_first),
+          MAX(v.c_end),
+          MAX(COALESCE(visit_last_on_target(v.c_visit_id), v.c_end))
         FROM t_visit v
-        JOIN t_step_execution p ON p.c_observation_id = v.c_observation_id AND p.c_visit_id = v.c_visit_id
+        CROSS JOIN LATERAL (
+          SELECT MIN(s.c_first_event_time) AS c_first
+          FROM   t_step_execution s
+          WHERE  s.c_observation_id = v.c_observation_id
+            AND  s.c_visit_id       = v.c_visit_id
+            AND  s.c_sequence_type  = 'science'
+        ) p
         WHERE v.c_observation_id = ANY(${_gid[Observation.Id]})
-          AND p.c_sequence_type  = 'science'
+          AND p.c_first IS NOT NULL
         GROUP BY v.c_observation_id, observing_night_end(v.c_site, v.c_start)
-        ORDER BY v.c_observation_id, MIN(p.c_first_event_time)
-      """.query(observation_id *: (core_timestamp *: core_timestamp).to[NightRun])
+        ORDER BY v.c_observation_id, MIN(p.c_first)
+      """.query(observation_id *: (core_timestamp *: core_timestamp *: core_timestamp).to[NightRun])
 
     private val facts: Decoder[(Observation.Id, ObservationFacts)] =
       (observation_id                       *:
@@ -207,11 +214,12 @@ object GroupProgressService:
        time_span.opt                        *:
        core_timestamp.opt                   *:
        bool                                 *:
+       core_timestamp.opt                   *:
        lucuma.odb.util.Codecs.site.opt      *:
        instrument.opt
-      ).map: (oid, state, role, sci, own, science, ownSuspended, scienceSuspended, qa, start, setup, completion, endUnknown, visitSite, inst) =>
+      ).map: (oid, state, role, sci, own, science, ownSuspended, scienceSuspended, qa, start, setup, completion, endUnknown, lastOnTarget, visitSite, inst) =>
         // Where it was observed, if it has been; otherwise its instrument's site.
-        val f = ObservationFacts(state, role, sci, false, qa, start, setup, completion, endUnknown, visitSite.orElse(inst.map(_.site)))
+        val f = ObservationFacts(state, role, sci, false, qa, start, setup, completion, endUnknown, visitSite.orElse(inst.map(_.site)), lastOnTarget)
         // Inactive as the workflow decides it: set inactive before it started
         // (execution overrides the user state), or suspended by staff.
         val inactive =
@@ -290,6 +298,13 @@ object GroupProgressService:
             )
           END,
           COALESCE(t.c_completion_time IS NOT NULL AND l.c_unrecorded, false),
+          CASE WHEN t.c_completion_time IS NOT NULL OR oi.c_is_visitor THEN
+            (
+              SELECT MAX(visit_last_on_target(v.c_visit_id))
+              FROM   t_visit v
+              WHERE  v.c_observation_id = o.c_observation_id
+            )
+          END,
           l.c_site,
           o.c_instrument
         FROM t_observation o
