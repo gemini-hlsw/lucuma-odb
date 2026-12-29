@@ -41,6 +41,18 @@ trait PhotometricStandardsService[F[_]]:
    */
   def copyStandards(today: LocalDate)(using NoTransaction[F], SuperUserAccess): F[List[Observation.Id]]
 
+  /**
+   * For the given observations of a photometric standards program, removes
+   * each one's not-started copy in the calibration program of the given UTC
+   * date's semester, then copies again those that are Ready. Returns the new
+   * and the removed copies. Does nothing for any other program.
+   */
+  def replaceCopies(
+    pid:   Program.Id,
+    oids:  NonEmptyList[Observation.Id],
+    today: LocalDate
+  )(using Transaction[F], SuperUserAccess): F[(List[Observation.Id], List[Observation.Id])]
+
 object PhotometricStandardsService:
 
   /** The current semester, and the next one from the day before it starts. */
@@ -71,6 +83,10 @@ object PhotometricStandardsService:
           _    <- ResultT.liftF(NonEmptyList.fromList(tids).traverse_(ts => session.executeCommand(Statements.deleteUnusedTargets(ts))))
         yield ()).value
 
+      // The sweep and the edit path take turns per standards program. False when `sys` is not one.
+      private def lock(sys: Program.Id): F[Boolean] =
+        session.option(Statements.Lock)(sys).map(_.isDefined)
+
       // A transaction per observation: one that fails does not undo the others.
       private def each[A](what: String)(fa: Transaction[F] ?=> F[Result[A]])(using NoTransaction[F]): F[Option[A]] =
         services.transactionally(fa)
@@ -81,10 +97,40 @@ object PhotometricStandardsService:
         Semester.fromLocalDate(today).toList.flatTraverse: s =>
           for
             stale  <- services.transactionally(session.execute(Statements.SelectStale)(s))
-            _      <- stale.traverse_(copy => each(s"Removing photometric standard copy $copy")(removeCopy(copy)))
+            _      <- stale.traverse_(c => each(s"Removing photometric standard copy ${c._1}")(removeIfStale(s, c)))
             todo   <- services.transactionally(session.execute(Statements.SelectUncopied)(s))
-            copies <- todo.traverseFilter((oid, pid) => each(s"Copying photometric standard $oid into $pid")(copyStandard(oid, pid)))
+            copies <- todo.traverseFilter(u => each(s"Copying photometric standard ${u._1} into ${u._2}")(copyIfUncopied(s, u)).map(_.flatten))
           yield copies
+
+      // Both check again under the lock: the edit path may have got there first.
+      private def removeIfStale(s: Semester, stale: (Observation.Id, Program.Id))(using Transaction[F], SuperUserAccess): F[Result[Unit]] =
+        lock(stale._2) *> session.execute(Statements.SelectStale)(s).map(_.contains(stale))
+          .ifM(removeCopy(stale._1), Result.unit.pure[F])
+
+      private def copyIfUncopied(s: Semester, uncopied: (Observation.Id, Program.Id, Program.Id))(using Transaction[F]): F[Result[Option[Observation.Id]]] =
+        lock(uncopied._3) *> session.execute(Statements.SelectUncopied)(s).map(_.contains(uncopied))
+          .ifM(copyStandard(uncopied._1, uncopied._2).map(_.map(_.some)), Result(none[Observation.Id]).pure[F])
+
+      // A failure here fails the caller's transaction, which a failed copy has already rolled back.
+      private def orRaise[A](what: String)(r: Result[A]): F[A] =
+        r.toOption.liftTo[F](new RuntimeException(s"$what failed: $r"))
+
+      override def replaceCopies(
+        pid:   Program.Id,
+        oids:  NonEmptyList[Observation.Id],
+        today: LocalDate
+      )(using Transaction[F], SuperUserAccess): F[(List[Observation.Id], List[Observation.Id])] =
+        val nothing = (List.empty[Observation.Id], List.empty[Observation.Id])
+        Semester.fromLocalDate(today).fold(nothing.pure[F]): s =>
+          lock(pid).ifM(
+            for
+              old    <- oids.toList.flatTraverse(oid => session.execute(Statements.SelectCopies)(s, oid))
+              _      <- old.traverse_(copy => removeCopy(copy).flatMap(orRaise(s"Removing photometric standard copy $copy")))
+              todo   <- session.execute(Statements.SelectUncopied)(s).map(_.filter((oid, _, sys) => sys === pid && oids.contains_(oid)))
+              copies <- todo.traverse((oid, cal, _) => copyStandard(oid, cal).flatMap(orRaise(s"Copying photometric standard $oid into $cal")))
+            yield (copies, old),
+            nothing.pure[F]
+          )
 
   object Statements:
 
@@ -95,9 +141,17 @@ object PhotometricStandardsService:
           NOT IN (#${WorkflowStateQueries.ProtectedExecutionStates.map(s => s"'${s.tag}'").intercalate(", ")})
       """
 
-    val SelectUncopied: Query[Semester, (Observation.Id, Program.Id)] =
+    val Lock: Query[Program.Id, Unit] =
       sql"""
-        SELECT o.c_observation_id, c.c_program_id
+        SELECT pg_advisory_xact_lock(2, hashtext(c_program_id::text))
+        FROM   t_photometric_standards_program
+        WHERE  c_program_id = $program_id
+      """.query(void)
+
+    // The standard, its calibration program and its standards program.
+    val SelectUncopied: Query[Semester, (Observation.Id, Program.Id, Program.Id)] =
+      sql"""
+        SELECT o.c_observation_id, c.c_program_id, s.c_program_id
         FROM   t_photometric_standards_program s
         JOIN   t_photometric_calibration_program c ON c.c_instrument = s.c_instrument AND c.c_semester = $semester
         JOIN   t_observation o ON o.c_program_id = s.c_program_id AND o.c_instrument = s.c_instrument
@@ -113,18 +167,33 @@ object PhotometricStandardsService:
               AND  $NotStarted
           )
         ORDER BY o.c_observation_id
-      """.query(observation_id *: program_id)
+      """.query(observation_id *: program_id *: program_id)
 
-    // Not-started copies in the semester's programs whose standard is gone, deleted or not Ready.
-    val SelectStale: Query[Semester, Observation.Id] =
+    // Not-started copies in the semester's programs whose standard is gone, deleted or not Ready,
+    // each with its standards program.
+    val SelectStale: Query[Semester, (Observation.Id, Program.Id)] =
       sql"""
-        SELECT k.c_observation_id
+        SELECT k.c_observation_id, s.c_program_id
         FROM   t_photometric_calibration_program c
+        JOIN   t_photometric_standards_program s ON s.c_instrument = c.c_instrument
         JOIN   t_observation k ON k.c_program_id = c.c_program_id AND k.c_calibration_role = 'photometric'
         LEFT JOIN t_photometric_standard_copy l ON l.c_observation_id = k.c_observation_id
         LEFT JOIN t_observation o ON o.c_observation_id = l.c_standard_observation_id
         WHERE  c.c_semester = $semester
           AND  (o.c_observation_id IS NULL OR o.c_existence <> 'present' OR o.c_workflow_user_state IS DISTINCT FROM 'ready')
+          AND  $NotStarted
+        ORDER BY k.c_observation_id
+      """.query(observation_id *: program_id)
+
+    // The not-started copies of a standard in the semester's programs.
+    val SelectCopies: Query[(Semester, Observation.Id), Observation.Id] =
+      sql"""
+        SELECT k.c_observation_id
+        FROM   t_photometric_calibration_program c
+        JOIN   t_observation k ON k.c_program_id = c.c_program_id
+        JOIN   t_photometric_standard_copy l ON l.c_observation_id = k.c_observation_id
+        WHERE  c.c_semester = $semester
+          AND  l.c_standard_observation_id = $observation_id
           AND  $NotStarted
         ORDER BY k.c_observation_id
       """.query(observation_id)

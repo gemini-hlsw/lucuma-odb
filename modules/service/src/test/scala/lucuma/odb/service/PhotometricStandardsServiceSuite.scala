@@ -14,12 +14,15 @@ import lucuma.core.model.User
 import lucuma.odb.graphql.OdbSuite
 import lucuma.odb.graphql.TestUsers
 import lucuma.odb.util.Codecs.observation_id
+import lucuma.odb.util.Codecs.program_id
 import org.typelevel.otel4s.trace.Tracer
 import skunk.*
 import skunk.codec.all.*
 import skunk.syntax.all.*
 
 import java.time.LocalDate
+import java.time.ZoneOffset
+import scala.concurrent.duration.*
 
 class PhotometricStandardsServiceSuite extends OdbSuite:
 
@@ -85,10 +88,12 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
         ("G-2027A-CAL-GMOSS-01", a27._1, a27._2)
       ))
 
+  def sweepOn(today: String)(services: Services[IO]): IO[List[Observation.Id]] =
+    Services.asSuperUser:
+      services.photometricStandardsService.copyStandards(LocalDate.parse(today))
+
   def sweep(today: String): IO[List[Observation.Id]] =
-    withServices(serviceUser): services =>
-      Services.asSuperUser:
-        services.photometricStandardsService.copyStandards(LocalDate.parse(today))
+    withServices(serviceUser)(sweepOn(today))
 
   // Bypasses workflow validation, which needs a calculated observation.
   def setReady(oid: Observation.Id): IO[Unit] =
@@ -249,3 +254,91 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
       assertEquals(cs3, List(c1.last, c2.head))
       assertEquals(cs4, List(c1.last))
       assertEquals(cs5, List(c1.last))
+
+  // What the worker does with a queued change.
+  def editOn(pid: Program.Id, oid: Observation.Id, today: String)(services: Services[IO]): IO[(List[Observation.Id], List[Observation.Id])] =
+    services.transactionally:
+      Services.asSuperUser:
+        services.calibrationsService.recalculateCalibrations(pid, LocalDate.parse(today).atStartOfDay.toInstant(ZoneOffset.UTC), oid)
+
+  def edit(pid: Program.Id, oid: Observation.Id, today: String): IO[(List[Observation.Id], List[Observation.Id])] =
+    withServices(serviceUser)(editOn(pid, oid, today))
+
+  def copiesOf(std: Observation.Id): IO[List[Observation.Id]] =
+    copies.map(_.filter(_._2 === std.some).map(_._1))
+
+  test("a change replaces the not-started copy of a ready standard, and removes it when not ready"):
+    for
+      sys <- sysN
+      std <- standardOf("Edited", sys)
+      c1  <- sweep("2027-02-15")
+      e1  <- edit(sys, std, "2027-02-15")
+      cs1 <- copiesOf(std)
+      t1  <- targets
+      _   <- sql(s"UPDATE t_observation SET c_workflow_user_state = NULL WHERE c_observation_id = '$std'")
+      e2  <- edit(sys, std, "2027-02-15")
+      cs2 <- copiesOf(std)
+    yield
+      assertEquals(e1._2, List(c1.last))
+      assertEquals(cs1, e1._1)
+      assertEquals(cs1.length, 1)
+      assert(cs1 =!= List(c1.last))
+      assertEquals(t1.count(_ === "Edited"), 1)
+      assertEquals(e2, (Nil, cs1))
+      assertEquals(cs2, Nil)
+
+  test("a change keeps a started copy and makes one fresh copy"):
+    for
+      sys <- sysN
+      std <- standardOf("Edited started", sys)
+      c1  <- sweep("2027-02-15")
+      _   <- start(c1.last)
+      e1  <- edit(sys, std, "2027-02-15")
+      e2  <- edit(sys, std, "2027-02-15")
+      cs  <- copiesOf(std)
+    yield
+      assertEquals(e1._2, Nil)
+      assertEquals(e2._2, e1._1)
+      assertEquals(cs, List(c1.last) ++ e2._1)
+      assertEquals(cs.length, 2)
+
+  test("a change in another system program does nothing"):
+    for
+      sys <- sysN
+      std <- standardOf("Other", sys)
+      pid <- withSession:
+               _.unique(sql"""
+                 SELECT c_program_id FROM t_program
+                 WHERE  c_program_type = 'system'
+                   AND  c_program_id NOT IN (SELECT c_program_id FROM t_photometric_standards_program)
+                 LIMIT 1
+               """.query(program_id))
+      e   <- edit(pid, std, "2027-02-15")
+      cs  <- copiesOf(std)
+    yield
+      assertEquals(e, (Nil, Nil))
+      assertEquals(cs, Nil)
+
+  // Advisory locks of the standards programs that someone waits for.
+  val waiting: IO[Long] =
+    withSession(_.unique(sql"SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 2 AND NOT granted".query(int8)))
+
+  // On a session of its own, to run next to the others.
+  def fresh[A](f: Services[IO] => IO[A]): IO[A] =
+    (session, servicesFor(serviceUser)).tupled.use((s, p) => f(p(s)))
+
+  test("the sweep and a change wait for the same lock, and leave one copy"):
+    for
+      sys <- sysN
+      std <- standardOf("Locked", sys)
+      _   <- withFreshSession: s =>
+               s.transaction.use: _ =>
+                 for
+                   _  <- s.option(PhotometricStandardsService.Statements.Lock)(sys)
+                   f1 <- fresh(sweepOn("2027-02-15")).start
+                   f2 <- fresh(editOn(sys, std, "2027-02-15")).start
+                   _  <- (IO.sleep(100.millis) *> waiting).iterateUntil(_ === 2L)
+                 yield (f1, f2)
+             .flatMap((f1, f2) => f1.joinWithNever *> f2.joinWithNever)
+      cs  <- copiesOf(std)
+    yield assertEquals(cs.length, 1)

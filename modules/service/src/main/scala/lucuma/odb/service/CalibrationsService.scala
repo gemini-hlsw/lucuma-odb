@@ -46,6 +46,8 @@ import skunk.codec.text.text
 import skunk.syntax.all.*
 
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 trait CalibrationsService[F[_]] {
 
@@ -146,9 +148,9 @@ object CalibrationsService extends CalibrationObservations {
         referenceInstant: Instant,
         changedOids:      NonEmptyList[Observation.Id]
       )(using Transaction[F], SuperUserAccess): F[(List[Observation.Id], List[Observation.Id])] =
-        // A system program provides calibrations to other programs and gets none of its own.
+        // A system program gets no calibrations of its own: only a photometric standard's copy is replaced.
         session.unique(PerProgramPerConfigCalibrationsService.Statements.selectProgramType)(pid).flatMap:
-          case ProgramType.System => (List.empty[Observation.Id], List.empty[Observation.Id]).pure[F]
+          case ProgramType.System => photometricStandardsService.replaceCopies(pid, changedOids, LocalDate.ofInstant(referenceInstant, ZoneOffset.UTC))
           case _                  => generateCalibrations(pid, referenceInstant, changedOids)
 
       private def generateCalibrations(
