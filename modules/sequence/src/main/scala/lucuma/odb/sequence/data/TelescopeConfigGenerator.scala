@@ -131,6 +131,7 @@ object TelescopeConfigGenerator:
           r.offsetGenerator.getClass.getName.hashBytes,
           r.offsetGenerator.size.hashBytes,
           r.offsetGenerator.center.hashBytes,
+          r.offsetGenerator.shape.tag.hashBytes,
           r.seed.hashBytes,
           r.count.fold(Array.emptyByteArray)(_.hashBytes)
         )
@@ -217,23 +218,23 @@ object TelescopeConfigGenerator:
 
   val size: Optional[TelescopeConfigGenerator, Angle] =
     Optional[TelescopeConfigGenerator, Angle] {
-      case Random(OffsetGenerator.Random(z, _), _, _) => z.some
+      case Random(g, _, _)                            => g.size.some
       case Spiral(OffsetGenerator.Spiral(z, _), _)    => z.some
       case _                                          => none
     } { z => {
-      case Random(OffsetGenerator.Random(_, c), s, n) => Random(OffsetGenerator.Random(z, c), s, n)
+      case r @ Random(g, _, _)                        => r.copy(offsetGenerator = g.copy(size = z))
       case Spiral(OffsetGenerator.Spiral(_, c), s)    => Spiral(OffsetGenerator.Spiral(z, c), s)
       case tcg                                        => tcg
     }}
 
   val center: Optional[TelescopeConfigGenerator, Offset] =
     Optional[TelescopeConfigGenerator, Offset] {
-      case Random(OffsetGenerator.Random(_, c), _, _) => c.some
+      case Random(g, _, _)                            => g.center.some
       case Spiral(OffsetGenerator.Spiral(_, c), _)    => c.some
       case FixedGrid(g)                               => g.center.some
       case _                                          => none
     } { c => {
-      case Random(OffsetGenerator.Random(z, _), s, n) => Random(OffsetGenerator.Random(z, c), s, n)
+      case r @ Random(g, _, _)                        => r.copy(offsetGenerator = g.copy(center = c))
       case Spiral(OffsetGenerator.Spiral(z, _), s)    => Spiral(OffsetGenerator.Spiral(z, c), s)
       case FixedGrid(g)                               => FixedGrid(g.copy(center = c))
       case tcg                                        => tcg
@@ -241,11 +242,11 @@ object TelescopeConfigGenerator:
 
   val seed: Optional[TelescopeConfigGenerator, Long] =
     Optional[TelescopeConfigGenerator, Long] {
-      case Random(OffsetGenerator.Random(_, _), s, _) => s.some
+      case Random(_, s, _)                            => s.some
       case Spiral(OffsetGenerator.Spiral(_, _), s)    => s.some
       case _                                          => none
     } { s => {
-      case Random(OffsetGenerator.Random(z, c), _, n) => Random(OffsetGenerator.Random(z, c), s, n)
+      case r @ Random(_, _, _)                        => r.copy(seed = s)
       case Spiral(OffsetGenerator.Spiral(z, c), _)    => Spiral(OffsetGenerator.Spiral(z, c), s)
       case tcg                                        => tcg
     }}

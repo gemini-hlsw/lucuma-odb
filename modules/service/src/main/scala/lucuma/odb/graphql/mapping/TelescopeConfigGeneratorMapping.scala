@@ -77,7 +77,8 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
       SqlObject("size"),
       SqlObject("center"),
       SqlField("seed",          TelescopeConfigGeneratorView.Random.Seed),
-      SqlField("count",         TelescopeConfigGeneratorView.Random.Count)
+      SqlField("count",         TelescopeConfigGeneratorView.Random.Count),
+      SqlField("shape",         TelescopeConfigGeneratorView.Random.Shape)
     )
 
   lazy val SpiralTelescopeConfigGeneratorMapping: ObjectMapping =

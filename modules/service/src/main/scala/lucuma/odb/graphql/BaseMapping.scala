@@ -431,6 +431,7 @@ trait BaseMapping[F[_]]
   lazy val RadialVelocityType                      = schema.ref("RadialVelocity")
   lazy val FixedGridShapeType                      = schema.ref("FixedGridShape")
   lazy val FixedGridTelescopeConfigGeneratorType   = schema.ref("FixedGridTelescopeConfigGenerator")
+  lazy val RandomOffsetShapeType                   = schema.ref("RandomOffsetShape")
   lazy val RandomTelescopeConfigGeneratorType      = schema.ref("RandomTelescopeConfigGenerator")
   lazy val RecordDatasetResultType                 = schema.ref("RecordDatasetResult")
   lazy val RecordFlamingos2StepResultType          = schema.ref("RecordFlamingos2StepResult")

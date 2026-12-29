@@ -11,6 +11,7 @@ import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import grackle.syntax.*
 import lucuma.core.enums.FixedGridShape
+import lucuma.core.enums.RandomOffsetShape
 import lucuma.core.enums.TelescopeConfigGeneratorType
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
@@ -28,6 +29,7 @@ sealed trait TelescopeConfigGeneratorInput:
   def _seed:          Option[Long]   = None
   def _count:         Option[PosInt] = None
   def _shape:         FixedGridShape = FixedGridShape.ThreeByThree
+  def _randomShape:   RandomOffsetShape = RandomOffsetShape.Square
   def _stepP:         Angle          = Angle.Angle0
   def _stepQ:         Angle          = Angle.Angle0
 
@@ -65,7 +67,8 @@ object TelescopeConfigGeneratorInput:
     size:   Angle,
     center: Option[Offset],
     seed:   Option[Long],
-    count:  Option[PosInt]
+    count:  Option[PosInt],
+    shape:  RandomOffsetShape
   ) extends TelescopeConfigGeneratorInput:
     override def generatorType: TelescopeConfigGeneratorType =
       TelescopeConfigGeneratorType.Random
@@ -74,6 +77,10 @@ object TelescopeConfigGeneratorInput:
     override def _center: Offset     = center.getOrElse(Offset.Zero)
     override def _seed: Option[Long] = seed
     override def _count: Option[PosInt] = count
+    override def _randomShape: RandomOffsetShape = shape
+
+  private val RandomOffsetShapeBinding: Matcher[RandomOffsetShape] =
+    enumeratedBinding[RandomOffsetShape]
 
   private val RandomBinding: Matcher[TelescopeConfigGeneratorInput] =
     ObjectFieldsBinding.rmap:
@@ -81,8 +88,10 @@ object TelescopeConfigGeneratorInput:
         AngleInput.Binding("size", rSize),
         OffsetInput.Binding.Option("center", rCenter),
         LongBinding.Option("seed", rSeed),
-        PosIntBinding.Option("count", rCount)
-      ) => (rSize, rCenter, rSeed, rCount).parMapN(RandomInput.apply)
+        PosIntBinding.Option("count", rCount),
+        RandomOffsetShapeBinding.Option("shape", rShape)
+      ) => (rSize, rCenter, rSeed, rCount, rShape).parMapN: (size, center, seed, count, shape) =>
+        RandomInput(size, center, seed, count, shape.getOrElse(RandomOffsetShape.Square))
 
   case class SpiralInput(
     size:   Angle,
