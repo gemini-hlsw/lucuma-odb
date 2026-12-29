@@ -104,11 +104,11 @@ object PhotometricStandardsService:
 
       // Both check again under the lock: the edit path may have got there first.
       private def removeIfStale(s: Semester, stale: (Observation.Id, Program.Id))(using Transaction[F], SuperUserAccess): F[Result[Unit]] =
-        lock(stale._2) *> session.execute(Statements.SelectStale)(s).map(_.contains(stale))
+        lock(stale._2) *> session.execute(Statements.SelectStaleOne)(s, stale._1).map(_.contains(stale))
           .ifM(removeCopy(stale._1), Result.unit.pure[F])
 
       private def copyIfUncopied(s: Semester, uncopied: (Observation.Id, Program.Id, Program.Id))(using Transaction[F]): F[Result[Option[Observation.Id]]] =
-        lock(uncopied._3) *> session.execute(Statements.SelectUncopied)(s).map(_.contains(uncopied))
+        lock(uncopied._3) *> session.execute(Statements.SelectUncopiedOne)(s, uncopied._1).map(_.contains(uncopied))
           .ifM(copyStandard(uncopied._1, uncopied._2).map(_.map(_.some)), Result(none[Observation.Id]).pure[F])
 
       // A failure here fails the caller's transaction, which a failed copy has already rolled back.
@@ -149,7 +149,7 @@ object PhotometricStandardsService:
       """.query(void)
 
     // The standard, its calibration program and its standards program.
-    val SelectUncopied: Query[Semester, (Observation.Id, Program.Id, Program.Id)] =
+    private val Uncopied: Fragment[Semester] =
       sql"""
         SELECT o.c_observation_id, c.c_program_id, s.c_program_id
         FROM   t_photometric_standards_program s
@@ -167,11 +167,17 @@ object PhotometricStandardsService:
               AND  $NotStarted
           )
         ORDER BY o.c_observation_id
-      """.query(observation_id *: program_id *: program_id)
+      """
+
+    val SelectUncopied: Query[Semester, (Observation.Id, Program.Id, Program.Id)] =
+      Uncopied.query(observation_id *: program_id *: program_id)
+
+    val SelectUncopiedOne: Query[(Semester, Observation.Id), (Observation.Id, Program.Id, Program.Id)] =
+      sql"SELECT * FROM ($Uncopied) x WHERE x.c_observation_id = $observation_id".query(observation_id *: program_id *: program_id)
 
     // Not-started copies in the semester's programs whose standard is gone, deleted or not Ready,
     // each with its standards program.
-    val SelectStale: Query[Semester, (Observation.Id, Program.Id)] =
+    private val Stale: Fragment[Semester] =
       sql"""
         SELECT k.c_observation_id, s.c_program_id
         FROM   t_photometric_calibration_program c
@@ -183,7 +189,13 @@ object PhotometricStandardsService:
           AND  (o.c_observation_id IS NULL OR o.c_existence <> 'present' OR o.c_workflow_user_state IS DISTINCT FROM 'ready')
           AND  $NotStarted
         ORDER BY k.c_observation_id
-      """.query(observation_id *: program_id)
+      """
+
+    val SelectStale: Query[Semester, (Observation.Id, Program.Id)] =
+      Stale.query(observation_id *: program_id)
+
+    val SelectStaleOne: Query[(Semester, Observation.Id), (Observation.Id, Program.Id)] =
+      sql"SELECT * FROM ($Stale) x WHERE x.c_observation_id = $observation_id".query(observation_id *: program_id)
 
     // The not-started copies of a standard in the semester's programs.
     val SelectCopies: Query[(Semester, Observation.Id), Observation.Id] =

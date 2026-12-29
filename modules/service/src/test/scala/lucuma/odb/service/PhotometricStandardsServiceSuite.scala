@@ -302,6 +302,30 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
       assertEquals(cs, List(c1.last) ++ e2._1)
       assertEquals(cs.length, 2)
 
+  test("a change whose copy fails keeps the old copy"):
+    for
+      sys <- sysN
+      std <- standardOf("Edit fails", sys)
+      c1  <- sweep("2027-02-15")
+      _   <- sql(s"""
+               CREATE FUNCTION fail_edit() RETURNS trigger AS $$$$
+               BEGIN
+                 IF NEW.c_standard_observation_id = '$std' THEN RAISE EXCEPTION 'no copy'; END IF;
+                 RETURN NEW;
+               END $$$$ LANGUAGE plpgsql
+             """)
+      _   <- sql("CREATE TRIGGER fail_edit BEFORE INSERT ON t_photometric_standard_copy FOR EACH ROW EXECUTE FUNCTION fail_edit()")
+      e1  <- edit(sys, std, "2027-02-15").attempt
+      cs1 <- copiesOf(std)
+      _   <- sql("DROP TRIGGER fail_edit ON t_photometric_standard_copy")
+      e2  <- edit(sys, std, "2027-02-15")
+      cs2 <- copiesOf(std)
+    yield
+      assert(e1.isLeft)
+      assertEquals(cs1, List(c1.last))
+      assertEquals(e2._2, cs1)
+      assertEquals(cs2, e2._1)
+
   test("a change in another system program does nothing"):
     for
       sys <- sysN
