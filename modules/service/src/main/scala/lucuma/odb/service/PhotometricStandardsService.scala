@@ -27,10 +27,10 @@ trait PhotometricStandardsService[F[_]]:
 
 object PhotometricStandardsService:
 
-  /** The current semester, and the next one from a month before it starts. */
+  /** The current semester, and the next one from the day before it starts. */
   def semestersDue(today: LocalDate): List[Semester] =
     val current = Semester.fromLocalDate(today)
-    val next    = current.flatMap(_.next).filterNot(n => today.isBefore(n.start.localDate.minusMonths(1)))
+    val next    = current.flatMap(_.next).filterNot(n => today.isBefore(n.start.localDate.minusDays(1)))
     current.toList ++ next.toList
 
   def instantiate[F[_]: Concurrent](using Services[F]): PhotometricStandardsService[F] =
