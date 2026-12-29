@@ -12,6 +12,7 @@ import grackle.Result
 import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.ChargeClass
 import lucuma.core.enums.Instrument
+import lucuma.core.enums.ProgramType
 import lucuma.core.enums.Site
 import lucuma.core.enums.SlewStage
 import lucuma.core.model.Observation
@@ -157,8 +158,13 @@ object VisitService:
         observationId: Observation.Id
       ): EitherT[F, OdbError, ObsDescription] =
         EitherT:
-          session.option(Statements.SelectObsDescription)(observationId).map: od =>
-            Either.fromOption(od, OdbError.InvalidObservation(observationId, s"Observation '$observationId' not found or is not associated with any instrument.".some))
+          session.option(Statements.SelectObsDescription)(observationId).map:
+            case None                          =>
+              OdbError.InvalidObservation(observationId, s"Observation '$observationId' not found or is not associated with any instrument.".some).asLeft
+            case Some((_, ProgramType.System)) =>
+              OdbError.InvalidObservation(observationId, s"Observation '$observationId' is in a system program and cannot be executed.".some).asLeft
+            case Some((od, _))                 =>
+              od.asRight
 
       // The site's current chargeable visit, if any and it hasn't been ended.
       private def lookupChargeableVisit(
@@ -309,14 +315,17 @@ object VisitService:
       override def lookupOrInsertForObserve(
         input: RecordVisitInput
       )(using NoTransaction[F], Services.ServiceAccess): F[Result[Visit.Id]] =
-        generator
-          .materializeAndThen(input.observationId): ctx =>
-            (for
-              record <- EitherT.liftF(session.unique(Statements.ShouldRecordOriginalEstimate)(input.observationId))
-              visit  <- lookupOrInsertImpl(input.observationId, VisitOrigin.Observe, input.idempotencyKey, input.clientTime)
-              _      <- recordOriginalTimeEstimate(ctx).whenA(record)
-              _      <- EitherT.liftF(freezeItcResult(ctx))
-            yield visit.visitId).value
+        // Checked first so that a refused observation has no sequence materialized.
+        obsDescription(input.observationId)
+          .flatMapF: _ =>
+            generator.materializeAndThen(input.observationId): ctx =>
+              (for
+                record <- EitherT.liftF(session.unique(Statements.ShouldRecordOriginalEstimate)(input.observationId))
+                visit  <- lookupOrInsertImpl(input.observationId, VisitOrigin.Observe, input.idempotencyKey, input.clientTime)
+                _      <- recordOriginalTimeEstimate(ctx).whenA(record)
+                _      <- EitherT.liftF(freezeItcResult(ctx))
+              yield visit.visitId).value
+          .value
           .recover:
             case ClientTimeError() =>
               invalidVisitTime.asLeft
@@ -460,14 +469,16 @@ object VisitService:
             o
           )
 
-    val SelectObsDescription: Query[Observation.Id, ObsDescription] =
+    val SelectObsDescription: Query[Observation.Id, (ObsDescription, ProgramType)] =
       sql"""
-        SELECT c_instrument,
-               c_calibration_role
-          FROM t_observation
-         WHERE c_observation_id=$observation_id
-           AND c_instrument IS NOT NULL
-      """.query(obs_description)
+        SELECT o.c_instrument,
+               o.c_calibration_role,
+               p.c_program_type
+          FROM t_observation o
+          JOIN t_program p ON p.c_program_id = o.c_program_id
+         WHERE o.c_observation_id=$observation_id
+           AND o.c_instrument IS NOT NULL
+      """.query(obs_description *: program_type)
 
     val InsertVisit: Query[(Observation.Id, ObsDescription, VisitOrigin, Option[IdempotencyKey], Option[Timestamp]), VisitRecord] =
       sql"""
