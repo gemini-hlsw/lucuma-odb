@@ -101,3 +101,17 @@ class photometricStandardsPrograms extends OdbSuite:
       _   <- addSlewEventAs(svc, cid, SlewStage.StartSlew)
       _   <- recordVisitAs(svc, cid)
     yield ()
+
+  def defaultStatus(pid: Program.Id): IO[String] =
+    query(staff, s"query { program(programId: ${pid.asJson}) { defaultStatus } }")
+      .map(_.hcursor.downField("program").get[String]("defaultStatus").toOption.get)
+
+  test("a system program is inactive by default"):
+    for
+      sys <- fetchPid(staff, ref("SYS-PHOT-GMOS-N"))
+      pid <- createProgramAs(pi)
+      s0  <- defaultStatus(pid)
+      _   <- setProgramReference(staff, pid, """system: { description: "PHOT-GNIRS" }""")
+      s1  <- defaultStatus(pid)
+      s2  <- defaultStatus(sys)
+    yield assertEquals((s0, s1, s2), ("ACTIVE", "INACTIVE", "INACTIVE"))
