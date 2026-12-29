@@ -3,6 +3,7 @@
 
 package lucuma.odb.service
 
+import cats.data.NonEmptyList
 import cats.effect.Concurrent
 import cats.syntax.all.*
 import grackle.Result
@@ -11,6 +12,7 @@ import lucuma.core.enums.CloneSequenceMode
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.Semester
+import lucuma.core.model.Target
 import lucuma.odb.graphql.input.CopyObservationsInput
 import lucuma.odb.service.Services.SuperUserAccess
 import lucuma.odb.util.Codecs.*
@@ -32,9 +34,10 @@ trait PhotometricStandardsService[F[_]]:
   def ensureCalibrationPrograms(today: LocalDate)(using Transaction[F], SuperUserAccess): F[List[Program.Id]]
 
   /**
-   * Copies each Ready standard that has no copy in the calibration program of
-   * the given UTC date's semester into that program, and returns the copies.
-   * A standard that fails is logged and left for the next call.
+   * In the calibration program of the given UTC date's semester, removes the
+   * copies whose standard is deleted or no longer Ready, then copies each
+   * Ready standard that has no copy, and returns the new copies. A standard
+   * that fails is logged and left for the next call.
    */
   def copyStandards(today: LocalDate)(using NoTransaction[F], SuperUserAccess): F[List[Observation.Id]]
 
@@ -60,16 +63,28 @@ object PhotometricStandardsService:
           _      <- ResultT.liftF(session.execute(Statements.LinkCopy)(copy, copy, oid))
         yield copy).value
 
-      // A transaction per standard: one that fails does not undo the others.
+      private def removeCopy(copy: Observation.Id)(using Transaction[F], SuperUserAccess): F[Result[Unit]] =
+        (for
+          tids <- ResultT.liftF(session.execute(Statements.SelectCopyTargets)(copy, copy))
+          _    <- ResultT.liftF(session.execute(Statements.DetachCopy)(copy, copy))
+          _    <- ResultT(observationService.deleteCalibrationObservations(NonEmptyList.one(copy)))
+          _    <- ResultT.liftF(NonEmptyList.fromList(tids).traverse_(ts => session.executeCommand(Statements.deleteUnusedTargets(ts))))
+        yield ()).value
+
+      // A transaction per observation: one that fails does not undo the others.
+      private def each[A](what: String)(fa: Transaction[F] ?=> F[Result[A]])(using NoTransaction[F]): F[Option[A]] =
+        services.transactionally(fa)
+          .flatMap(r => Logger[F].warn(s"$what failed: $r").whenA(r.toOption.isEmpty).as(r.toOption))
+          .handleErrorWith(e => Logger[F].warn(e)(s"$what failed.").as(none))
+
       override def copyStandards(today: LocalDate)(using NoTransaction[F], SuperUserAccess): F[List[Observation.Id]] =
-        Semester.fromLocalDate(today).toList
-          .flatTraverse(s => services.transactionally(session.execute(Statements.SelectUncopied)(s)))
-          .flatMap:
-            _.traverseFilter: (oid, pid) =>
-              services.transactionally(copyStandard(oid, pid))
-                .flatMap: r =>
-                  Logger[F].warn(s"Copying photometric standard $oid into $pid failed: $r").whenA(r.toOption.isEmpty).as(r.toOption)
-                .handleErrorWith(e => Logger[F].warn(e)(s"Copying photometric standard $oid into $pid failed.").as(none))
+        Semester.fromLocalDate(today).toList.flatTraverse: s =>
+          for
+            stale  <- services.transactionally(session.execute(Statements.SelectStale)(s))
+            _      <- stale.traverse_(copy => each(s"Removing photometric standard copy $copy")(removeCopy(copy)))
+            todo   <- services.transactionally(session.execute(Statements.SelectUncopied)(s))
+            copies <- todo.traverseFilter((oid, pid) => each(s"Copying photometric standard $oid into $pid")(copyStandard(oid, pid)))
+          yield copies
 
   object Statements:
 
@@ -91,6 +106,44 @@ object PhotometricStandardsService:
           )
         ORDER BY o.c_observation_id
       """.query(observation_id *: program_id)
+
+    // Copies in the semester's programs whose standard is gone, deleted or not Ready.
+    val SelectStale: Query[Semester, Observation.Id] =
+      sql"""
+        SELECT k.c_observation_id
+        FROM   t_photometric_calibration_program c
+        JOIN   t_observation k ON k.c_program_id = c.c_program_id AND k.c_calibration_role = 'photometric'
+        LEFT JOIN t_photometric_standard_copy l ON l.c_observation_id = k.c_observation_id
+        LEFT JOIN t_observation o ON o.c_observation_id = l.c_standard_observation_id
+        WHERE  c.c_semester = $semester
+          AND  (o.c_observation_id IS NULL OR o.c_existence <> 'present' OR o.c_workflow_user_state IS DISTINCT FROM 'ready')
+        ORDER BY k.c_observation_id
+      """.query(observation_id)
+
+    val SelectCopyTargets: Query[(Observation.Id, Observation.Id), Target.Id] =
+      sql"""
+        SELECT c_target_id FROM t_asterism_target WHERE c_observation_id = $observation_id
+        UNION
+        SELECT c_blind_offset_target_id FROM t_observation
+        WHERE  c_observation_id = $observation_id AND c_blind_offset_target_id IS NOT NULL
+      """.query(target_id)
+
+    // Neither reference cascades, so they block deleting the observation.
+    val DetachCopy: Command[(Observation.Id, Observation.Id)] =
+      sql"""
+        WITH windows AS (
+          DELETE FROM t_timing_window WHERE c_observation_id = $observation_id
+        )
+        DELETE FROM t_obs_attachment_assignment WHERE c_observation_id = $observation_id
+      """.command
+
+    def deleteUnusedTargets(tids: NonEmptyList[Target.Id]): AppliedFragment =
+      sql"""
+        DELETE FROM t_target t
+        WHERE  t.c_target_id IN (${target_id.list(tids.length)})
+          AND  NOT EXISTS (SELECT 1 FROM t_asterism_target a WHERE a.c_target_id = t.c_target_id)
+          AND  NOT EXISTS (SELECT 1 FROM t_observation o WHERE o.c_blind_offset_target_id = t.c_target_id)
+      """.apply(tids.toList)
 
     // The copy, twice, then its standard.
     val LinkCopy: Command[(Observation.Id, Observation.Id, Observation.Id)] =

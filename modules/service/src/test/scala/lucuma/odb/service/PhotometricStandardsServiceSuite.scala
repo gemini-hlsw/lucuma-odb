@@ -154,3 +154,72 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
     yield
       assertEquals((c1.length, c2.length), (1, 1))
       assertEquals(cs.map(_._2).takeRight(2), List(ok.some, bad.some))
+
+  def sql(statement: String): IO[Unit] =
+    withSession(_.execute(sql"#$statement".command)).void
+
+  // Names of the targets in the calibration programs, other than the default.
+  val targets: IO[List[String]] =
+    withSession:
+      _.execute(sql"""
+        SELECT t.c_name
+        FROM t_photometric_calibration_program c
+        JOIN t_target t ON t.c_program_id = c.c_program_id
+        WHERE t.c_name <> 'No Name'
+        ORDER BY t.c_name
+      """.query(text))
+
+  def standardOf(name: String, sys: Program.Id): IO[Observation.Id] =
+    for
+      tid <- createTargetAs(staff, sys, name)
+      oid <- createGmosNorthImagingObservationAs(staff, sys, tid)
+      _   <- setReady(oid)
+    yield oid
+
+  test("removes the copy and targets of a standard that is deleted or not ready, and copies it again when ready"):
+    for
+      sys     <- sysN
+      gone    <- standardOf("Gone", sys)
+      unready <- standardOf("Unready", sys)
+      shared  <- standardOf("Shared", sys)
+      keep    <- copies.map(_.head._1)
+      c1      <- sweep("2026-12-29")
+      _       <- sql(s"""
+                   WITH u AS (SELECT set_config('lucuma.user', '${staff.id}', true))
+                   INSERT INTO t_asterism_target (c_program_id, c_observation_id, c_target_id)
+                   SELECT c_program_id, '$keep', c_target_id FROM t_asterism_target, u WHERE c_observation_id = '${c1.last}'
+                 """)
+      _       <- sql(s"INSERT INTO t_timing_window (c_observation_id, c_inclusion, c_start) VALUES ('${c1.head}', 'include', '2026-12-29')")
+      t1      <- targets
+      _       <- sql(s"UPDATE t_observation SET c_existence = 'deleted' WHERE c_observation_id IN ('$gone', '$shared')")
+      _       <- sql(s"UPDATE t_observation SET c_workflow_user_state = NULL WHERE c_observation_id = '$unready'")
+      c2      <- sweep("2026-12-29")
+      cs2     <- copies
+      t2      <- targets
+      _       <- setReady(unready)
+      c3      <- sweep("2026-12-29")
+      cs3     <- copies
+      t3      <- targets
+    yield
+      assertEquals(c1.length, 3)
+      assertEquals(t1, List("Gone", "Shared", "Unready"))
+      assertEquals(c2, Nil)
+      assertEquals(cs2.map(_._1).filter(c1.contains), Nil)
+      assertEquals(t2, List("Shared"))
+      assertEquals(c3.length, 1)
+      assertEquals(cs3.filter(_._1 === c3.head).map(_._2), List(unready.some))
+      assertEquals(t3, List("Shared", "Unready"))
+
+  test("leaves the copies in a past semester's program"):
+    for
+      sys <- sysN
+      std <- standardOf("Past", sys)
+      c1  <- sweep("2026-12-29")
+      c2  <- sweep("2027-02-15")
+      _   <- sql(s"UPDATE t_observation SET c_workflow_user_state = NULL WHERE c_observation_id = '$std'")
+      _   <- sweep("2027-02-15")
+      cs  <- copies
+    yield
+      assertEquals(c1.length, 1)
+      assertEquals(cs.filter(_._2 === std.some).map(c => (c._1, c._3)), List((c1.head, "G-2026B-CAL-GMOSN-01")))
+      assert(!c2.forall(cs.map(_._1).contains))
