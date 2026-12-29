@@ -5,6 +5,7 @@ package lucuma.odb.service
 
 import cats.effect.IO
 import cats.syntax.all.*
+import lucuma.core.enums.SequenceCommand
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.ProgramReference
@@ -223,3 +224,28 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
       assertEquals(c1.length, 1)
       assertEquals(cs.filter(_._2 === std.some).map(c => (c._1, c._3)), List((c1.head, "G-2026B-CAL-GMOSN-01")))
       assert(!c2.forall(cs.map(_._1).contains))
+
+  def start(copy: Observation.Id): IO[Unit] =
+    recordVisitAs(serviceUser, copy).flatMap(addSequenceEventAs(serviceUser, _, SequenceCommand.Start)).void
+
+  test("keeps a started copy, makes one fresh copy, and never removes the started one"):
+    for
+      sys <- sysN
+      std <- standardOf("Started", sys)
+      c1  <- sweep("2027-02-15")
+      _   <- start(c1.last)
+      c2  <- sweep("2027-02-15")
+      c3  <- sweep("2027-02-15")
+      of   = copies.map(_.filter(_._2 === std.some).map(_._1))
+      cs3 <- of
+      _   <- sql(s"UPDATE t_observation SET c_workflow_user_state = NULL WHERE c_observation_id = '$std'")
+      _   <- sweep("2027-02-15")
+      cs4 <- of
+      _   <- sql(s"UPDATE t_observation SET c_existence = 'deleted' WHERE c_observation_id = '$std'")
+      _   <- sweep("2027-02-15")
+      cs5 <- of
+    yield
+      assertEquals((c2.length, c3), (1, Nil))
+      assertEquals(cs3, List(c1.last, c2.head))
+      assertEquals(cs4, List(c1.last))
+      assertEquals(cs5, List(c1.last))

@@ -35,9 +35,9 @@ trait PhotometricStandardsService[F[_]]:
 
   /**
    * In the calibration program of the given UTC date's semester, removes the
-   * copies whose standard is deleted or no longer Ready, then copies each
-   * Ready standard that has no copy, and returns the new copies. A standard
-   * that fails is logged and left for the next call.
+   * not-started copies whose standard is deleted or no longer Ready, then
+   * copies each Ready standard that has no not-started copy, and returns the
+   * new copies. A standard that fails is logged and left for the next call.
    */
   def copyStandards(today: LocalDate)(using NoTransaction[F], SuperUserAccess): F[List[Observation.Id]]
 
@@ -88,6 +88,13 @@ object PhotometricStandardsService:
 
   object Statements:
 
+    // True when the copy `k` has not started executing: only such a copy counts or is removed.
+    val NotStarted: Fragment[Void] =
+      sql"""
+        (SELECT e.c_execution_state FROM v_execution_state e WHERE e.c_observation_id = k.c_observation_id)
+          NOT IN (#${WorkflowStateQueries.ProtectedExecutionStates.map(s => s"'${s.tag}'").intercalate(", ")})
+      """
+
     val SelectUncopied: Query[Semester, (Observation.Id, Program.Id)] =
       sql"""
         SELECT o.c_observation_id, c.c_program_id
@@ -103,11 +110,12 @@ object PhotometricStandardsService:
             WHERE  l.c_standard_observation_id = o.c_observation_id
               AND  k.c_program_id = c.c_program_id
               AND  k.c_existence = 'present'
+              AND  $NotStarted
           )
         ORDER BY o.c_observation_id
       """.query(observation_id *: program_id)
 
-    // Copies in the semester's programs whose standard is gone, deleted or not Ready.
+    // Not-started copies in the semester's programs whose standard is gone, deleted or not Ready.
     val SelectStale: Query[Semester, Observation.Id] =
       sql"""
         SELECT k.c_observation_id
@@ -117,6 +125,7 @@ object PhotometricStandardsService:
         LEFT JOIN t_observation o ON o.c_observation_id = l.c_standard_observation_id
         WHERE  c.c_semester = $semester
           AND  (o.c_observation_id IS NULL OR o.c_existence <> 'present' OR o.c_workflow_user_state IS DISTINCT FROM 'ready')
+          AND  $NotStarted
         ORDER BY k.c_observation_id
       """.query(observation_id)
 
