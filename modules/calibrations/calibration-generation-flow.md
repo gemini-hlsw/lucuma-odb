@@ -12,6 +12,11 @@ daemon drains the queue on startup, on NOTIFY, and on a periodic poll. This mean
 restart (startup reconciliation). There are two distinct calibration strategies
 depending on the instrument and calibration type.
 
+A third flow covers imaging **photometric standards** (GMOS for now). Staff write
+the standards in a system program, and the daemon keeps one copy of each in a
+calibration program made for the semester. See
+[Strategy 3](#strategy-3-photometric-standards-gmos-imaging).
+
 ## Trigger Chain
 
 Calibration generation begins when obscalc settles a non-calibration observation
@@ -45,12 +50,14 @@ sequenceDiagram
     Daemon->>Queue: markReady (guard c_last_invalidation) / markRetry on error
 ```
 
-The daemon (`CalibrationCalcDaemon`) runs three things:
+The daemon (`CalibrationCalcDaemon`) runs four things:
   - a **startup reset** (`calculating` → `pending`/`retry`) followed by a
     **startup drain** that loads batches until empty — this is the
     reconciliation that replays missed events;
   - an **event stream** on `ch_calibration_calc` (transitions to `pending`);
-  - a **poll stream** that periodically claims a batch.
+  - a **poll stream** that periodically claims a batch;
+  - a **photometric standards tick**, at startup and then hourly, outside the
+    queue (see [Strategy 3](#strategy-3-photometric-standards-gmos-imaging)).
 
 The `isCalibration(oid)` filter the daemon used to apply is now enforced by the
 DB trigger (`c_calibration_role IS NOT NULL`), so calibration observations never
@@ -122,11 +129,19 @@ is retained for callers that only have one oid. It loads all observations for
 the program, splits them by instrument type, and delegates to the appropriate
 service.
 
+A program of type `system` gets no calibrations of its own. Its observations
+still enter the queue, since they have no calibration role, but the only work
+done for them is `PhotometricStandardsService.replaceCopies`, which does nothing
+unless the program is a photometric standards program.
+
 ```mermaid
 flowchart TD
-    A[recalculateCalibrations] --> B[Fetch calibration targets from DB]
-    A --> C[Load all science observations]
-    A --> D[Load all calibration observations]
+    A[recalculateCalibrations] --> S{Program type?}
+    S -->|system| S2[replaceCopies: photometric standards only]
+    S -->|other| A2[generateCalibrations]
+    A2 --> B[Fetch calibration targets from DB]
+    A2 --> C[Load all science observations]
+    A2 --> D[Load all calibration observations]
     D --> E[Exclude Ongoing/Completed calibrations]
 
     C --> F{Split by instrument}
@@ -358,6 +373,117 @@ flowchart TD
     G --> H
 ```
 
+## Strategy 3: Photometric Standards (GMOS Imaging)
+
+`PhotometricStandardsService.scala`
+
+Staff write imaging photometric standards once, as plain observations in a
+system program per instrument (`SYS-PHOT-GMOS-N`, `SYS-PHOT-GMOS-S`). The daemon
+copies them into a calibration program made for each semester, where they can be
+observed. Unlike the two strategies above, this one does not depend on science
+observations: a copy exists because staff wrote a standard, not because a
+program needs it.
+
+### Tables
+
+| Table | Holds |
+|---|---|
+| `t_photometric_standards_program` | The standards (system) program of each instrument. Adding a row brings an instrument into this flow. |
+| `t_photometric_calibration_program` | The calibration program of each instrument and semester. |
+| `t_photometric_standard_copy` | The standard each copy was made from. Kept after the copy is executed. |
+
+None of them is in the GraphQL schema.
+
+### The rule
+
+Every standard that is present, marked `Ready` and of its program's instrument
+has exactly **one not-started copy** in the current semester's calibration
+program. A copy carries the `Photometric` calibration role, arrives `Ready`, and
+sits at the top level of the program.
+
+A **started copy** is one that has a visit or an execution event, or whose
+execution state in `v_execution_state` is `ongoing`, `completed` or
+`declared_complete` (`WorkflowStateQueries.ProtectedExecutionStates`, the rule
+of the deletion guards). A visit alone counts because the database refuses to
+delete an observation that has one. All of it is read live, so no obscalc run
+is needed. Every other copy is **not started**. A started copy stops counting
+towards the rule and is never touched again.
+
+### Hourly tick
+
+At startup and then every hour the daemon runs two steps. The semester comes
+from the UTC date.
+
+```mermaid
+flowchart TD
+    T[Tick: startup, then hourly] --> P[ensureCalibrationPrograms]
+    P --> P1[Create the current semester's program if missing]
+    P --> P2[Create the next semester's program from the day before it starts]
+    T --> C[copyStandards: current semester only]
+    C --> R[For each not-started copy whose standard is deleted or not Ready]
+    R --> R1[Delete the copy and the targets only it used]
+    C --> N[For each qualifying standard with no not-started copy]
+    N --> N1[Copy it with ObservationCopyService]
+    N1 --> N2[Set the Photometric role and record the link]
+```
+
+The sweep fills gaps and removes stale copies. It never replaces a copy. It is
+what makes a fresh copy after one is executed, fills a new semester's program on
+its first day, and repairs anything the queue missed. Each copy or removal runs
+in its own transaction: one that fails is logged and tried again an hour later.
+
+The sweep is the safety net, not the usual path, for a change to a standard.
+Any change to its row, the `Ready` state included, invalidates its obscalc
+(`observation_invalidate_trigger`), and the settling queues the standard, so the
+edit path below normally acts within seconds. The sweep is needed because a
+started copy and a new semester queue nothing: a copy has a calibration role,
+and no standard changed.
+
+A calibration program is of type `calibration`, has no PI, is named like
+`GMOS North Photometric Standards 2026B`, and is active for its semester. Its
+reference comes from the usual trigger (`G-2026B-CAL-GMOSN-nn`); the index is
+shared with any other calibration program of that instrument and semester.
+
+### Edit of a standard
+
+A standard has no calibration role, so an edit reaches the queue like a science
+edit and arrives at `replaceCopies` with the standards program's id.
+
+```mermaid
+flowchart TD
+    E[Queued change for a standard] --> L[Take the standards program's lock]
+    L --> D[Delete its not-started copy in the current semester's program]
+    D --> Q{Present, Ready, right instrument?}
+    Q -->|Yes| K[Copy again: the copy gets a new id]
+    Q -->|No| X[Leave it without a copy]
+```
+
+There is no comparison with the old copy, so the copy's observation id changes
+on every queue event for its standard. If a copy fails here, the whole
+transaction rolls back, the old copy stays, and the queue's retry policy
+applies.
+
+### Locking
+
+The sweep and the edit path both take
+`pg_advisory_xact_lock(2, hashtext(<standards program id>))`. The sweep takes it
+in each per-standard transaction and checks again that the work is still
+needed, so the two can never both make a copy.
+
+### Past and next semesters
+
+Only the current semester's program is reconciled. Next semester's program stays
+empty until its semester starts. A past semester's program and its copies are
+left as they are.
+
+### Known limits
+
+- The calibrations service has no file store (`S3FileService.noop` in its
+  `Main`), so a copy cannot bring files with it. Finder charts are not copied.
+  A custom SED on a target or a MOS mask is still copied as an attachment row
+  whose file does not exist: do not use them in a standard until the service
+  has a file store.
+
 ## Calibration Target Recalculation
 
 A separate flow handles updating a calibration's target when its observation
@@ -407,4 +533,5 @@ sequenceDiagram
 | Modify calibration observation | execution state NotStarted/NotDefined | Ongoing, Completed, DeclaredComplete |
 | Delete calibration observation | execution state NotStarted/NotDefined (no visits) | Ongoing, Completed, DeclaredComplete, or has visits |
 | Delete telluric calibration | Above, **and** parent science obs execution state NotStarted/NotDefined; or, during a telluric sync with a duration, any telluric without visits | Has visits; otherwise as above |
+| Replace or remove a photometric standard copy | execution state NotStarted/NotDefined | Ongoing, Completed, DeclaredComplete |
 | Directly transition a telluric via `setWorkflowState` | None (while ≤ Ready) | All transitions rejected; state mirrors science obs |
