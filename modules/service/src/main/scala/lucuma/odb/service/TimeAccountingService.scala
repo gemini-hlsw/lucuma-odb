@@ -226,36 +226,15 @@ object TimeAccountingService {
      * @return the end of the charged interval, when it extends past the last
      *         event
      */
-    def visitorEnd(now: Timestamp): Option[Timestamp] =
+    def visitorEnd(now: Timestamp): Option[Timestamp] = {
+      val dawn = night.nauticalTwilight.end
       for {
         last <- lastEvent.filter(_ => isVisitor)
-        end  <- visitorLimit(night, nextVisitStart, endedAt, now)
+        end  <- (nextVisitStart.toList ++ endedAt).minimumOption.map(_.min(dawn)).orElse(Option.when(now >= dawn)(dawn))
         if end > last
       } yield end
+    }
 
-  }
-
-  /**
-   * The time past which a visitor instrument visit isn't charged: when the
-   * visit was ended, the start of the next chargeable visit at the site or
-   * nautical dawn, whichever comes first.  It isn't known while the night is in
-   * progress, the visit hasn't been ended and no other visit has started.
-   *
-   * @param night the visit's observing night
-   * @param nextVisitStart start of the next chargeable visit at the same site,
-   *                       if any
-   * @param endedAt when the visit was ended (see `VisitService.endObserving`), if
-   *                it was
-   * @param now the current time
-   */
-  def visitorLimit(
-    night:          ObservingNight,
-    nextVisitStart: Option[Timestamp],
-    endedAt:        Option[Timestamp],
-    now:            Timestamp
-  ): Option[Timestamp] = {
-    val dawn = night.nauticalTwilight.end
-    (nextVisitStart.toList ++ endedAt).minimumOption.map(_.min(dawn)).orElse(Option.when(now >= dawn)(dawn))
   }
 
   /**

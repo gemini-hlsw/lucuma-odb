@@ -30,15 +30,13 @@ import lucuma.odb.util.Codecs.observation_id
 import lucuma.odb.util.Codecs.step_id
 import lucuma.odb.util.Codecs.time_span
 import lucuma.odb.util.Codecs.visit_id
-import skunk.codec.boolean.bool
-import skunk.codec.numeric.int8
 import skunk.syntax.all.*
 
 import java.time.LocalDate
 
 // What breaks a consecutive group's sequence.  The rules are tested in
 // lucuma.odb.logic.GroupProgressEvaluatorSuite.  These tests check which
-// observations count as coming in between (consecutive_interruption).
+// observations outside the group take the telescope (consecutive_interruption).
 class groupSequence extends GroupTestSupport:
 
   private def consecutiveGroup(pid: Program.Id, oids: List[Observation.Id], parent: Option[Group.Id] = None): IO[Group.Id] =
@@ -84,6 +82,20 @@ class groupSequence extends GroupTestSupport:
 
   private def start(oid: Observation.Id): IO[Visit.Id] =
     recordVisitAs(serviceUser, oid).flatTap(execute(_))
+
+  // The elements after which the group's sequence is broken, though that is
+  // permitted, and any violations.
+  private def breaks(gid: Group.Id): IO[Json] =
+    queryProgress(
+      pi,
+      s"""
+        query {
+          group(groupId: "$gid") {
+            progress { calculationState value { violations { code } permitted { code element { groupId observationId } } } }
+          }
+        }
+      """
+    ).map(_.hcursor.downFields("group", "progress").require[Json])
 
   // Completes a group of two observations, running `between` after the first
   // completes and before the second starts, and checks whether that broke the
@@ -247,8 +259,7 @@ class groupSequence extends GroupTestSupport:
   checkReadout("a slew alone during the last readout", breaks = true): _ =>
     gmosNorth.flatMap(slew)
 
-  // The group's observation was back on its target after it.
-  checkReadout("a slew before the last step", breaks = false, before = _ => visitor.flatMap(slew))(_ => IO.unit)
+  checkReadout("a slew in the middle of an observation, before its last step", breaks = true, before = _ => visitor.flatMap(slew))(_ => IO.unit)
 
   checkReadout("the observation before the group finishing its last step during the group's", breaks = false): earlier =>
     execute(earlier, StepStage.EndStep)
@@ -264,7 +275,7 @@ class groupSequence extends GroupTestSupport:
       g  <- consecutiveGroup(p, List(o1, o2))
       v  <- gmosNorth.flatMap(start)
       _  <- completeObservation(o1)
-      _  <- execute(v)
+      _  <- execute(v, StepStage.Continue)
       _  <- completeObservation(o2)
       js <- sequence(g)
     yield assertEquals(js, brokenAfter(o1))
@@ -299,6 +310,34 @@ class groupSequence extends GroupTestSupport:
       assertEquals(gj, Unbroken)
       assertEquals(sj, brokenAfter(s1))
 
+  test("broken by an observation between those of a subgroup, at the subgroup"):
+    for
+      p  <- createProgramAs(pi)
+      g  <- consecutiveGroup(p, Nil)
+      s1 <- newObservation(p)
+      s2 <- newObservation(p)
+      s  <- group(p, List(s1, s2), parent = g.some)
+      _  <- completeObservation(s1)
+      _  <- gmosNorth.flatMap(start)
+      _  <- completeObservation(s2)
+      js <- breaks(g)
+    yield assertEquals(js, json"""{ "violations": [], "permitted": [{ "code": "CONSECUTIVE", "element": { "groupId": $s, "observationId": null } }] }""")
+
+  test("broken by an observation in the middle of another"):
+    for
+      p  <- createProgramAs(pi)
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- consecutiveGroup(p, List(o1, o2))
+      ss <- scienceStepIds(serviceUser, o1)
+      v  <- recordVisitAs(serviceUser, o1)
+      _  <- ss.init.traverse_(addEndStepEvent(_, v))
+      _  <- gmosNorth.flatMap(start)
+      _  <- addEndStepEvent(ss.last, v)
+      _  <- completeObservation(o2)
+      js <- sequence(g)
+    yield assertEquals(js, brokenAfter(o1))
+
   test("a break before the next observation starts is found when the tree is recalculated"):
     for
       p  <- createProgramAs(pi)
@@ -313,8 +352,6 @@ class groupSequence extends GroupTestSupport:
     yield
       assertEquals(b, json"""{ "status": "ONGOING", "violations": [], "permitted": [] }""")
       assertEquals(a, brokenAfter(o1).deepMerge(json"""{ "status": "ONGOING" }"""))
-
-  // The sweep: finding the groups that an observation outside them interrupted.
 
   private def calculationState(gid: Group.Id): IO[String] =
     query(pi, s"""query { group(groupId: "$gid") { progress { calculationState } } }""")
@@ -332,68 +369,6 @@ class groupSequence extends GroupTestSupport:
       _  <- sequence(g)
     yield (p, g, o1, o2)
 
-  private def markCount(gid: Group.Id): IO[Long] =
-    withSession(_.unique(sql"SELECT COUNT(*) FROM t_group_standing_mark WHERE c_root_group_id = $group_id".query(int8))(gid))
-
-  private def hasOpenSequence(gid: Group.Id): IO[Boolean] =
-    withSession(_.unique(sql"SELECT c_sequence_since IS NOT NULL FROM t_group_standing WHERE c_group_id = $group_id".query(bool))(gid))
-
-  test("sweep: another program's observation marks the group it interrupts, once"):
-    for
-      (_, g, o1, _) <- waitingGroup
-      o             <- hasOpenSequence(g)
-      _             <- gmosNorth.flatMap(start)
-      s0            <- calculationState(g)
-      _             <- markInterruptedGroupsAs(serviceUser)
-      _             <- markInterruptedGroupsAs(serviceUser)
-      s1            <- calculationState(g)
-      m             <- markCount(g)
-      js            <- sequence(g)
-      c             <- hasOpenSequence(g)
-      // The break is known now, so the sweep has no more to find.
-      _             <- markInterruptedGroupsAs(serviceUser)
-      s2            <- calculationState(g)
-    yield
-      assert(o, "the sequence is open while it waits")
-      assertEquals((s0, s1, m), ("READY", "PENDING", 1L))
-      assertEquals(js, brokenAfter(o1).deepMerge(json"""{ "status": "ONGOING" }"""))
-      assert(!c, "the sequence is closed once broken")
-      assertEquals(s2, "READY")
-
-  test("sweep: an observation already under way that is resumed marks the group"):
-    for
-      v            <- gmosNorth.flatMap(start)
-      (_, g, _, _) <- waitingGroup
-      _            <- markInterruptedGroupsAs(serviceUser)
-      b            <- calculationState(g)
-      _            <- execute(v)
-      _            <- markInterruptedGroupsAs(serviceUser)
-      a            <- calculationState(g)
-    yield assertEquals((b, a), ("READY", "PENDING"))
-
-  test("sweep: a group interrupted inside another marks the whole tree"):
-    for
-      (p, s, _, _) <- waitingGroup
-      o            <- newObservation(p)
-      g            <- group(p, List(o))
-      _            <- query(pi, s"""mutation { updateGroups(input: { SET: { parentGroup: "$g" }, WHERE: { id: { EQ: "$s" } } }) { groups { id } } }""")
-      _            <- sequence(s)
-      _            <- gmosNorth.flatMap(start)
-      _            <- markInterruptedGroupsAs(serviceUser)
-      st           <- List(s, g).traverse(calculationState)
-      m            <- markCount(g)
-    yield assertEquals((st, m), (List("PENDING", "PENDING"), 1L))
-
-  test("sweep: what doesn't break the sequence marks nothing"):
-    for
-      (_, g, _, o2) <- waitingGroup
-      _             <- gnirsDark.flatMap(start)
-      _             <- inOtherProgram((u, p, t) => createGmosSouthLongSlitObservationAs(u, p, List(t))).flatMap(start)
-      _             <- acquireObservation(o2)
-      _             <- markInterruptedGroupsAs(serviceUser)
-      s             <- calculationState(g)
-    yield assertEquals(s, "READY")
-
   test("the first science step of an observation marks its group, but not its acquisition or a later step"):
     for
       (_, g, _, o2) <- waitingGroup
@@ -403,13 +378,10 @@ class groupSequence extends GroupTestSupport:
       _             <- addStepEventAs(serviceUser, ss(0), v, StepStage.StartStep)
       s1            <- calculationState(g)
       _             <- sequence(g)
-      ob            <- hasOpenSequence(g)
       _             <- addStepEventAs(serviceUser, ss(0), v, StepStage.EndStep)
       _             <- addStepEventAs(serviceUser, ss(1), v, StepStage.StartStep)
       s2            <- calculationState(g)
-    yield
-      assertEquals((s0, s1, s2), ("READY", "PENDING", "READY"))
-      assert(!ob, "nothing is awaited once the science has started")
+    yield assertEquals((s0, s1, s2), ("READY", "PENDING", "READY"))
 
   test("an event that moves the start of the science earlier marks the group, but not one of a later step"):
     for
@@ -513,18 +485,7 @@ class groupSequence extends GroupTestSupport:
       s  <- longestGap(g)
     yield assertEquals(s, 30.minTimeSpan)
 
-  test("sweep: a group that isn't waiting has no open sequence"):
-    for
-      (_, g, _, o2) <- waitingGroup
-      _             <- completeObservation(o2)
-      _             <- withSession(_.execute(sql"INSERT INTO t_group_standing_mark (c_root_group_id) VALUES ($group_id)".command)(g))
-      js            <- sequence(g)
-      o             <- hasOpenSequence(g)
-    yield
-      assertEquals(js, Unbroken)
-      assert(!o)
-
-  test("a visitor observation starts at its slew, which marks the group and ends its wait"):
+  test("a visitor observation starts at its slew, which marks the group"):
     for
       p  <- createProgramAs(pi)
       t  <- createTargetWithProfileAs(pi, p)
@@ -533,18 +494,14 @@ class groupSequence extends GroupTestSupport:
       g  <- consecutiveGroup(p, List(o1, o2))
       _  <- completeObservation(o1)
       _  <- sequence(g)
-      ob <- hasOpenSequence(g)
       _  <- addSlewEventAs(serviceUser, o2, SlewStage.StartSlew)
       s  <- calculationState(g)
       js <- sequence(g)
-      oa <- hasOpenSequence(g)
     yield
-      assert(ob, "the sequence is open while it waits")
       assertEquals(s, "PENDING")
       assertEquals(js, json"""{ "status": "ONGOING", "violations": [], "permitted": [] }""")
-      assert(!oa, "nothing is awaited once the visitor observation has started")
 
-  test("what follows a visitor observation is checked though its charge has no recorded end yet"):
+  test("broken by an observation after a visitor observation whose charge has no recorded end yet"):
     for
       p  <- createProgramAs(pi)
       t  <- createTargetWithProfileAs(pi, p)
@@ -564,7 +521,8 @@ class groupSequence extends GroupTestSupport:
     ObservingNight.fromSiteAndLocalDate(Site.GN, LocalDate.now().plusDays(days)).nauticalTwilight.end
 
   // Moves the observation's only visit, with its first event to `start` and the
-  // rest to `end`.  (The visit's own start and end follow its events.)
+  // rest to `end`.  (The visit's own start and end follow its events, but those
+  // of its steps don't.)
   private def moveVisit(oid: Observation.Id, start: Timestamp, end: Timestamp): IO[Unit] =
     withSession: s =>
       s.execute(sql"UPDATE t_visit SET c_recorded_time = $core_timestamp WHERE c_observation_id = $observation_id".command)((start, oid)) *>
@@ -577,24 +535,30 @@ class groupSequence extends GroupTestSupport:
           WHERE  c_observation_id = $observation_id
         ) r
         WHERE  e.c_execution_event_id = r.c_execution_event_id
-      """.command)((start, end, oid)).void
-
-  // Ends observing at the site at a time that `endObserving` might reject.
-  private def endObservingAt(when: Timestamp): IO[Unit] =
-    withSession(_.execute(sql"INSERT INTO t_observing_end (c_site, c_recorded_time) VALUES ('gn', $core_timestamp)".command)(when)).void
+      """.command)((start, end, oid)) *>
+      s.execute(sql"""
+        UPDATE t_step_execution p
+        SET    c_first_event_time = e.c_first,
+               c_last_event_time  = e.c_last
+        FROM   (
+          SELECT c_step_id, MIN(c_effective_time) AS c_first, MAX(c_effective_time) AS c_last
+          FROM   t_execution_event
+          WHERE  c_observation_id = $observation_id
+          GROUP BY c_step_id
+        ) e
+        WHERE  p.c_step_id = e.c_step_id
+      """.command)(oid).void
 
   // Completes a group of a visitor observation, whose charge never gets a
-  // recorded end, and another.  The visitor's first and last slews, the start of
-  // the other and, optionally, of an observation outside the group and when
-  // observing at the site was ended are in minutes from dawn.
+  // recorded end, and another.  The visitor's slew, the start of the other and,
+  // optionally, of an observation outside the group are in minutes from dawn.
   private def checkUnrecorded(
     name:    String,
     breaks:  Boolean,
     night:   Long,
-    slews:   (Int, Int),
+    slewed:  Int,
     next:    Int,
-    outside: Option[Int] = None,
-    ended:   Option[Int] = None
+    outside: Option[Int] = None
   ): Unit =
     test(s"after a visitor observation with no recorded end, ${if breaks then "broken by" else "not broken by"} $name"):
       def at(minutes: Int): Timestamp =
@@ -605,94 +569,19 @@ class groupSequence extends GroupTestSupport:
         o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.AlopekeSpeckle, t)
         o2 <- newObservation(p)
         g  <- consecutiveGroup(p, List(o1, o2))
-        _  <- slew(o1) *> slew(o1)
+        _  <- slew(o1)
         _  <- declareCompleteDirectly(o1)
-        _  <- moveVisit(o1, at(slews._1), at(slews._2))
-        _  <- ended.traverse_(m => endObservingAt(at(m)))
+        _  <- moveVisit(o1, at(slewed), at(slewed))
         _  <- outside.traverse_(m => gmosNorth.flatMap(o => start(o) *> moveVisit(o, at(m), at(m + 5))))
         _  <- completeObservation(o2)
         _  <- moveVisit(o2, at(next), at(next + 5))
         js <- sequence(g)
       yield assertEquals(js, if breaks then brokenAfter(o1) else Unbroken)
 
-  // As when staff correct its charge first, which time accounting then leaves
-  // alone.
-  checkUnrecorded("the next observation starting long after its slew", breaks = false, night = -10, slews = (-480, -480), next = -390)
+  // It may have been observing until then.
+  checkUnrecorded("the next observation starting long after its slew", breaks = false, night = -10, slewed = -480, next = -390)
 
-  checkUnrecorded("another observation ending it long before the next", breaks = true, night = -11, slews = (-480, -480), next = -390, outside = Some(-440))
-
-  checkUnrecorded("observing ended long before the next", breaks = true, night = -18, slews = (-480, -480), next = -390, ended = Some(-440))
-
-  checkUnrecorded("observing ended shortly before the next", breaks = false, night = -19, slews = (-480, -480), next = -390, ended = Some(-400))
-
-  // The visitor instrument was back on its target after the other visit.
-  checkUnrecorded("another observation starting before its last slew", breaks = false, night = -12, slews = (-480, -460), next = -390, outside = Some(-470))
-
-  checkUnrecorded("another observation starting with its last slew", breaks = true, night = -15, slews = (-480, -460), next = -440, outside = Some(-460))
-
-  checkUnrecorded("a short gap after a last slew later than dawn", breaks = false, night = -13, slews = (10, 10), next = 30)
-
-  // The next observation's setup is estimated at 16 minutes, so it may start up
-  // to 46 minutes later.
-  checkUnrecorded("a gap of 45 minutes after a last slew later than dawn", breaks = false, night = -16, slews = (10, 10), next = 55)
-
-  checkUnrecorded("a gap of 50 minutes after a last slew later than dawn", breaks = true, night = -14, slews = (10, 10), next = 60)
-
-  checkUnrecorded("another observation 40 minutes into a gap of 45 minutes", breaks = true, night = -17, slews = (10, 10), next = 55, outside = Some(50))
-
-  test("a group waiting on a visitor observation that may still be observing is evaluated again at dawn"):
-    val end = dawn(10)
-    for
-      p  <- createProgramAs(pi)
-      t  <- createTargetWithProfileAs(pi, p)
-      o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.AlopekeSpeckle, t)
-      o2 <- newObservation(p)
-      g  <- consecutiveGroup(p, List(o1, o2))
-      _  <- slew(o1)
-      _  <- declareCompleteDirectly(o1)
-      _  <- moveVisit(o1, end.plusSecondsOption(-3600L).get, end.plusSecondsOption(-3600L).get)
-      js <- sequence(g)
-      o  <- hasOpenSequence(g)
-      r  <- withSession(_.unique(sql"SELECT c_reevaluate_at FROM t_group_standing_calc WHERE c_group_id = $group_id".query(core_timestamp.opt))(g))
-    yield
-      assertEquals(js, json"""{ "status": "ONGOING", "violations": [], "permitted": [] }""")
-      assert(!o, "nothing can break the sequence while the visitor may still be observing")
-      assertEquals(r, end.some)
-
-  // A calculated group whose visitor observation completed at its slew, with no
-  // recorded end.
-  private val waitingOnVisitor: IO[Group.Id] =
-    for
-      p  <- createProgramAs(pi)
-      t  <- createTargetWithProfileAs(pi, p)
-      o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.AlopekeSpeckle, t)
-      o2 <- newObservation(p)
-      g  <- consecutiveGroup(p, List(o1, o2))
-      _  <- slew(o1)
-      _  <- declareCompleteDirectly(o1)
-      _  <- sequence(g)
-    yield g
-
-  test("a visit or the end of observing marks a group waiting on a visitor observation's end, at its site"):
-    def marks(what: IO[Unit]): IO[(String, String)] =
-      for
-        g <- waitingOnVisitor
-        b <- calculationState(g)
-        _ <- what
-        a <- calculationState(g)
-      yield (b, a)
-    def end(site: String): IO[Unit] =
-      query(serviceUser, s"mutation { endObserving(input: { site: $site }) { site } }").void
-    for
-      visit <- marks(gmosNorth.flatMap(start).void)
-      south <- marks(inOtherProgram((u, p, t) => createGmosSouthLongSlitObservationAs(u, p, List(t))).flatMap(start).void)
-      ended <- marks(end("GN"))
-      other <- marks(end("GS"))
-    yield
-      assertEquals(visit, ("READY", "PENDING"))
-      assertEquals(south, ("READY", "READY"))
-      assertEquals(ended, ("READY", "PENDING"))
-      assertEquals(other, ("READY", "READY"))
+  checkUnrecorded("another observation long before the next", breaks = true, night = -11, slewed = -480, next = -390, outside = Some(-440))
 
   // As `check`, but the first observation is a visitor's and nothing ends its
   // charge before the second, which is a visitor's too if `visitorNext`.
@@ -730,7 +619,7 @@ class groupSequence extends GroupTestSupport:
   checkVisitor("a dark on another instrument while it observes", breaks = false): _ =>
     gnirsDark.flatMap(start).void
 
-  checkVisitor("a dark on the group's instrument while it observes", breaks = false): _ =>
+  checkVisitor("a dark on the group's instrument while it observes", breaks = true): _ =>
     gmosDark.flatMap(start).void
 
   checkVisitor("the observation before it finishing its last step", breaks = false): before =>

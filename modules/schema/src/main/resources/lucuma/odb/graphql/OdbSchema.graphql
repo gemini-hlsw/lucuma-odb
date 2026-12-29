@@ -16634,10 +16634,10 @@ type CadenceTiming implements GroupTiming {
 }
 
 """
-Each observation after the first starts as soon as possible after the one
-before it completes, with nothing in between, and all of them complete on one
-observing night.  It has no `nights` of its own, since it always means a single
-night.
+The group's observations, including those inside its subgroups, form one
+sequence.  Each after the first starts as soon as possible after the one before
+it completes, with nothing in between, and all of them complete on one observing
+night.  It has no `nights` of its own, since it always means a single night.
 
 The next observation must start within its estimated setup time (its slew and
 acquisition) plus 30 minutes of the last completion.  Until one is being
@@ -16645,10 +16645,11 @@ acquired, the setup is that of the next one in an ordered group, and otherwise
 the longest among those still to start.  A visitor instrument observation has no
 setup, since it starts with its slew.
 
-An observation outside the group comes in between if it takes the telescope's
-light, by a slew (even one that nothing follows) or a science or GCAL step, or
-takes a dark or bias with an instrument that the group uses.  A dark or bias
-with any other instrument doesn't.
+An observation outside the group breaks the sequence if it takes the telescope at
+any time from the start of the first observation to the completion of the last,
+so also in the middle of one.  It takes the telescope when it slews (even if
+nothing follows), starts a step or continues a paused one.  A dark or bias does
+so only with an instrument that the group uses.
 """
 type ConsecutiveTiming implements GroupTiming {
   "Always `CONSECUTIVE`."
@@ -16886,10 +16887,10 @@ enum GroupConstraintViolationCode {
   MAXIMUM_INTERVAL
 
   """
-  The sequence of a consecutive group was broken: another observation came
-  between two of its elements, or too long passed after one completed before
-  the next started.  Located at the element before the break, which is a single
-  violation however many of these happened.
+  The sequence of a consecutive group was broken: another observation took
+  the telescope before the group was done, or too long passed after one of its
+  observations completed before the next started.  Located at the element it broke
+  in or after, which is a single violation however many of these happened.
   """
   CONSECUTIVE
 
@@ -17102,7 +17103,8 @@ type GroupConstraintViolation {
   """
   For `ORDER`, the element that completed before an earlier one.  For
   `MINIMUM_INTERVAL` and `MAXIMUM_INTERVAL`, the element whose start the
-  interval is measured from.  For `CONSECUTIVE`, the element before the break.
+  interval is measured from.  For `CONSECUTIVE`, the element that
+  the sequence broke in or after.
   For `REJECTED_ELEMENT`, the rejected element.
   """
   element: GroupElementId

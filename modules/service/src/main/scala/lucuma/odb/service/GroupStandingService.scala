@@ -9,7 +9,6 @@ import cats.effect.Ref
 import cats.syntax.all.*
 import io.circe.Json
 import lucuma.core.enums.GroupStandingStatus
-import lucuma.core.enums.Site
 import lucuma.core.model.Group
 import lucuma.core.model.Program
 import lucuma.core.model.group.GroupProgress
@@ -18,7 +17,6 @@ import lucuma.core.util.Timestamp
 import lucuma.odb.data.GroupTree
 import lucuma.odb.logic.GroupChanges
 import lucuma.odb.logic.GroupProgressEvaluator
-import lucuma.odb.logic.GroupProgressEvaluator.Evaluation
 import lucuma.odb.service.Services.ServiceAccess
 import lucuma.odb.service.Services.Syntax.*
 import lucuma.odb.util.Codecs.*
@@ -28,7 +26,6 @@ import skunk.circe.codec.json.jsonb
 import skunk.codec.boolean.bool
 import skunk.codec.numeric.int4
 import skunk.codec.numeric.int8
-import skunk.data.Completion
 import skunk.exception.PostgresErrorException
 import skunk.implicits.*
 
@@ -58,14 +55,6 @@ trait GroupStandingService[F[_]]:
    */
   def refresh(max: Int)(using ServiceAccess, NoTransaction[F]): F[Int]
 
-  /**
-   * Marks the trees of the consecutive groups whose sequence an observation
-   * outside the group has broken since it was last calculated, for `refresh`
-   * to recalculate.  The observation may be in another program, so it marks
-   * nothing itself.  Returns how many trees were marked.
-   */
-  def markInterrupted(using ServiceAccess, NoTransaction[F]): F[Int]
-
 object GroupStandingService:
 
   // The changes found recalculating a tree of the program, kept to email once
@@ -93,13 +82,6 @@ object GroupStandingService:
                     Logger[F]
                       .warn(s"Stopping the group standing refresh, whose database session failed, with ${rest.length} trees left for the next one")
                       .as(count.asRight[(List[Group.Id], Int)])
-
-      override def markInterrupted(using ServiceAccess, NoTransaction[F]): F[Int] =
-        services
-          .transactionally(session.execute(Statements.MarkInterrupted))
-          .map:
-            case Completion.Insert(n) => n
-            case _                    => 0
 
       // Recalculates one tree: Some(whether it was recalculated) to go on with
       // the next, or None to stop.  A tree that fails is scheduled for a retry.
@@ -214,11 +196,12 @@ object GroupStandingService:
             case Some(b: GroupTree.Branch) =>
               for
                 evs    <- groupProgressService.selectEvaluations(List(GroupService.ProgramTree(pid, tree, b.allGroupIds)))
-                ss      = GroupProgressEvaluator.standings(List(b), evs.view.mapValues(_.progress).toMap)
+                prog    = evs.view.mapValues(_.progress).toMap
+                ss      = GroupProgressEvaluator.standings(List(b), prog)
                 before <- selectStoredProgress(root, evs.keys.toList)
                 cs      = GroupChanges.changes(before, evs)
                 _      <- pending.set(Option.when(cs.nonEmpty)(Changes(pid, b, cs)))
-                _      <- store(root, ss, evs)
+                _      <- store(root, ss, prog, evs.values.flatMap(_.reevaluateAt).minOption)
               yield ()
             case _                         =>
               deleteTree(root)
@@ -242,22 +225,20 @@ object GroupStandingService:
         session.execute(Statements.DeleteOthers)(root, Nil, root) *>
         session.execute(Statements.DeleteCalc)(root).void
 
-      // The tree is re-evaluated at the earliest time that passing alone could
-      // change the progress of a group in it, and so perhaps a standing.  Every
+      // `reevaluateAt` is the earliest time passing alone could change the
+      // progress of a group in the tree, and so perhaps a standing.  Every
       // group counts, even one inside a complete or unschedulable group: its
       // standing is decided, but its own progress isn't.
       private def store(
-        root:        Group.Id,
-        standings:   Map[Group.Id, GroupStanding],
-        evaluations: Map[Group.Id, Evaluation]
+        root:         Group.Id,
+        standings:    Map[Group.Id, GroupStanding],
+        progress:     Map[Group.Id, GroupProgress],
+        reevaluateAt: Option[Timestamp]
       ): F[Unit] =
-        val reevaluateAt = evaluations.values.flatMap(_.reevaluateAt).minOption
         // In group order, so that two refreshers upserting the same rows lock
         // them in the same order.
         val rows = standings.toList.sortBy(_._1).map: (gid, s) =>
-          val e = evaluations.get(gid)
-          val q = e.flatMap(_.openSequence)
-          (gid, root, s.status, s.decidingGroup, e.map(_.progress), q.map(_.site), q.map(_.since))
+          (gid, root, s.status, s.decidingGroup, progress.get(gid))
         session.execute(Statements.SetReady)(root, reevaluateAt) *>
         session.execute(Statements.DeleteOthers)(root, standings.keys.toList, root) *>
         session.execute(Statements.upsert(rows.length))(rows) *>
@@ -297,24 +278,6 @@ object GroupStandingService:
         ORDER BY bool_or(c_order IS NULL) DESC, MIN(c_order)
         LIMIT  $int4
       """.query(group_id)
-
-    // Only the groups with an open sequence are looked at (V1497).  A tree that
-    // is marked already will be recalculated anyway, so that marks don't pile up
-    // while it waits for a retry.  The recalculation finds the same
-    // interruption, since it uses the same function, and closes the sequence.
-    // (What took the light before the last completion, during a readout or a
-    // visitor observation, was already found when the tree was calculated.)
-    val MarkInterrupted: Command[Void] =
-      sql"""
-        INSERT INTO t_group_standing_mark (c_root_group_id)
-        SELECT DISTINCT s.c_root_group_id
-        FROM   t_group_standing s
-        WHERE  s.c_sequence_since IS NOT NULL
-          AND  NOT EXISTS (
-                 SELECT 1 FROM t_group_standing_mark m WHERE m.c_root_group_id = s.c_root_group_id
-               )
-          AND  consecutive_interruption(s.c_group_id, s.c_sequence_site, s.c_sequence_since, s.c_sequence_since, now() :: timestamp) IS NOT NULL
-      """.command
 
     // The tree's lock, in a namespace of its own (V1294's group_open_hole
     // uses namespace 1).
@@ -446,24 +409,20 @@ object GroupStandingService:
           AND c_progress IS NOT NULL
       """.query(group_id *: jsonb)
 
-    def upsert(n: Int): Command[List[(Group.Id, Group.Id, GroupStandingStatus, Option[Group.Id], Option[GroupProgress], Option[Site], Option[Timestamp])]] =
+    def upsert(n: Int): Command[List[(Group.Id, Group.Id, GroupStandingStatus, Option[Group.Id], Option[GroupProgress])]] =
       sql"""
         INSERT INTO t_group_standing (
           c_group_id,
           c_root_group_id,
           c_standing,
           c_deciding_group_id,
-          c_progress,
-          c_sequence_site,
-          c_sequence_since
-        ) VALUES ${(group_id *: group_id *: group_standing_status *: group_id.opt *: group_progress.opt *: site.opt *: core_timestamp.opt).values.list(n)}
+          c_progress
+        ) VALUES ${(group_id *: group_id *: group_standing_status *: group_id.opt *: group_progress.opt).values.list(n)}
         ON CONFLICT (c_group_id) DO UPDATE SET
           c_root_group_id     = EXCLUDED.c_root_group_id,
           c_standing          = EXCLUDED.c_standing,
           c_deciding_group_id = EXCLUDED.c_deciding_group_id,
-          c_progress          = EXCLUDED.c_progress,
-          c_sequence_site     = EXCLUDED.c_sequence_site,
-          c_sequence_since    = EXCLUDED.c_sequence_since
+          c_progress          = EXCLUDED.c_progress
       """.command
 
     val SetReady: Command[(Group.Id, Option[Timestamp])] =
