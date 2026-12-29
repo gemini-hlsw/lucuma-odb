@@ -11,14 +11,13 @@ import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.Site
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
-import lucuma.core.model.group.GroupConstraints
 import lucuma.core.model.group.GroupProgress
-import lucuma.core.model.group.GroupTiming
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.odb.data.GroupTree
 import lucuma.odb.logic.GroupProgressEvaluator
+import lucuma.odb.logic.GroupProgressEvaluator.NightRun
 import lucuma.odb.logic.GroupProgressEvaluator.ObservationFacts
 import lucuma.odb.service.workflow.ObservationValidationInfo
 import lucuma.odb.syntax.instrument.*
@@ -78,7 +77,8 @@ object GroupProgressService:
         else
           for
             now     <- timeService.transactionTime
-            facts   <- selectFacts(subtrees.flatMap(_._2.flatMap(_.allObservations)))
+            fs      <- selectFacts(subtrees.flatMap(_._2.flatMap(_.allObservations)))
+            facts   <- addNightRuns(subtrees.flatMap(_._2), fs)
             waivers <- groupConstraintWaiverService.selectActive(subtrees.flatMap(_._2.flatMap(_.allGroupIds)))
             breaks  <- selectInterruptions(subtrees.flatMap(_._2), facts, now)
           yield subtrees.flatMap: (pt, branches) =>
@@ -90,13 +90,31 @@ object GroupProgressService:
         if oids.isEmpty then Map.empty[Observation.Id, ObservationFacts].pure[F]
         else session.execute(Statements.SelectFacts)(oids).map(_.toMap)
 
+      // Adds the nights on which each science observation was observed, for those
+      // in the groups that are checked night by night.
+      private def addNightRuns(
+        trees: List[GroupTree.Branch],
+        facts: Map[Observation.Id, ObservationFacts]
+      ): F[Map[Observation.Id, ObservationFacts]] =
+        val science: List[Observation.Id] =
+          trees
+            .flatMap(_.allBranches)
+            .filter(GroupProgressEvaluator.isCheckedByNight)
+            .flatMap(_.allObservations)
+            .filter(oid => facts.get(oid).exists(f => f.isStarted && f.calibrationRole.isEmpty))
+        if science.isEmpty then facts.pure[F]
+        else
+          session.execute(Statements.SelectNightRuns)(science).map: rows =>
+            rows.groupMap(_._1)(_._2).foldLeft(facts):
+              case (fs, (oid, runs)) => fs.updatedWith(oid)(_.map(_.copy(nightRuns = runs)))
+
       // For each consecutive group in `trees`, when an observation outside it
       // took the telescope during its sequence: the first time in each range
-      // between the starts and completions of its observations (see
-      // `GroupProgressEvaluator.evaluate`).  The sequence lasts until the last
-      // completion once all of them are complete, and otherwise until now, but
-      // is searched for no longer than `MaxSpan` after the last start or
-      // completion.
+      // between the starts and completions of its observations, on each night for
+      // one with night runs (see `GroupProgressEvaluator.evaluate`).  The sequence
+      // lasts until the last completion once all of them are complete, and
+      // otherwise until now, but is searched for no longer than `MaxSpan` after
+      // the last start or completion.
       private def selectInterruptions(
         trees: List[GroupTree.Branch],
         facts: Map[Observation.Id, ObservationFacts],
@@ -105,14 +123,14 @@ object GroupProgressService:
         val ranges: List[Statements.Range] =
           for
             b               <- trees.flatMap(_.allBranches)
-            if b.constraints.isConsecutive
+            if GroupProgressEvaluator.isConsecutive(b.constraints)
             inGroup          = b.allObservations.mapFilter(facts.get)
             done             = inGroup.filter(f => f.isComplete && f.completionTime.isDefined)
             // The completions come first, so that one at the time of another's
             // start, as a visitor observation's may be, begins no range.
-            steps            = (done.fproductLeft(_.completionTime) ++ inGroup.fproductLeft(_.sequenceStart))
-                                 .mapFilter((t, f) => t.tupleRight(f))
-                                 .sortBy(_._1)
+            ends             = done.mapFilter(f => f.completionTime.tupleRight(f)) ++ inGroup.flatMap(f => f.nightRuns.map(r => (r.end, f)))
+            starts           = inGroup.mapFilter(f => f.sequenceStart.tupleRight(f)) ++ inGroup.flatMap(f => f.nightRuns.map(r => (r.start, f)))
+            steps            = (ends ++ starts).sortBy(_._1)
             (last, _)       <- steps.lastOption.toList
             end              = if done.size === inGroup.size then last else (last +| MaxSpan).min(now)
             ((from, f), to) <- steps.zip(steps.drop(1).map(_._1) :+ end)
@@ -126,17 +144,11 @@ object GroupProgressService:
             .execute(Statements.SelectInterruptions)(ranges.distinct)
             .map(_.groupMap(_._1)(_._2))
 
-  // A consecutive group is held to one night, so an outside observation later than
-  // this after its last start or completion makes no difference: the group is
-  // broken anyway.
+  // A consecutive group is held to one night, or checked night by night, so an
+  // outside observation later than this after its last start or completion makes
+  // no difference.
   private val MaxSpan: TimeSpan =
     24.hourTimeSpan
-
-  extension (c: GroupConstraints)
-    private def isConsecutive: Boolean =
-      c match
-        case GroupConstraints.And(_, GroupTiming.Consecutive(_)) => true
-        case _                                                   => false
 
   object Statements:
 
@@ -161,6 +173,25 @@ object GroupProgressService:
         .query(group_id *: core_timestamp)
         .contramap: rs =>
           (rs.map(_.groupId), Arr.fromFoldable(rs.map(_.site)), rs.map(_.from), rs.map(_.to))
+
+    /**
+     * When the science of each observation was observed on each night, in order:
+     * from its first science step that night to the end of the night's last visit
+     * with any.
+     */
+    val SelectNightRuns: Query[List[Observation.Id], (Observation.Id, NightRun)] =
+      sql"""
+        SELECT
+          v.c_observation_id,
+          MIN(p.c_first_event_time),
+          MAX(v.c_end)
+        FROM t_visit v
+        JOIN t_step_execution p ON p.c_observation_id = v.c_observation_id AND p.c_visit_id = v.c_visit_id
+        WHERE v.c_observation_id = ANY(${_gid[Observation.Id]})
+          AND p.c_sequence_type  = 'science'
+        GROUP BY v.c_observation_id, observing_night_end(v.c_site, v.c_start)
+        ORDER BY v.c_observation_id, MIN(p.c_first_event_time)
+      """.query(observation_id *: (core_timestamp *: core_timestamp).to[NightRun])
 
     private val facts: Decoder[(Observation.Id, ObservationFacts)] =
       (observation_id                       *:

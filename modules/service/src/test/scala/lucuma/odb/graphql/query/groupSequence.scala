@@ -8,6 +8,7 @@ import cats.effect.IO
 import cats.syntax.all.*
 import io.circe.Json
 import io.circe.literal.*
+import lucuma.core.enums.CalibrationRole
 import lucuma.core.enums.Site
 import lucuma.core.enums.SlewStage
 import lucuma.core.enums.StepStage
@@ -524,18 +525,22 @@ class groupSequence extends GroupTestSupport:
   // rest to `end`.  (The visit's own start and end follow its events, but those
   // of its steps don't.)
   private def moveVisit(oid: Observation.Id, start: Timestamp, end: Timestamp): IO[Unit] =
+    withSession(_.unique(sql"SELECT c_visit_id FROM t_visit WHERE c_observation_id = $observation_id".query(visit_id))(oid))
+      .flatMap(moveTo(_, start, end))
+
+  private def moveTo(vid: Visit.Id, start: Timestamp, end: Timestamp): IO[Unit] =
     withSession: s =>
-      s.execute(sql"UPDATE t_visit SET c_recorded_time = $core_timestamp WHERE c_observation_id = $observation_id".command)((start, oid)) *>
+      s.execute(sql"UPDATE t_visit SET c_recorded_time = $core_timestamp WHERE c_visit_id = $visit_id".command)((start, vid)) *>
       s.execute(sql"""
         UPDATE t_execution_event e
         SET    c_recorded_time = CASE WHEN r.c_rank = 1 THEN $core_timestamp ELSE $core_timestamp END
         FROM   (
           SELECT c_execution_event_id, ROW_NUMBER() OVER (ORDER BY c_effective_time, c_execution_event_id) AS c_rank
           FROM   t_execution_event
-          WHERE  c_observation_id = $observation_id
+          WHERE  c_visit_id = $visit_id
         ) r
         WHERE  e.c_execution_event_id = r.c_execution_event_id
-      """.command)((start, end, oid)) *>
+      """.command)((start, end, vid)) *>
       s.execute(sql"""
         UPDATE t_step_execution p
         SET    c_first_event_time = e.c_first,
@@ -543,11 +548,87 @@ class groupSequence extends GroupTestSupport:
         FROM   (
           SELECT c_step_id, MIN(c_effective_time) AS c_first, MAX(c_effective_time) AS c_last
           FROM   t_execution_event
-          WHERE  c_observation_id = $observation_id
+          WHERE  c_visit_id = $visit_id
           GROUP BY c_step_id
         ) e
         WHERE  p.c_step_id = e.c_step_id
-      """.command)(oid).void
+      """.command)(vid).void
+
+  // The group that the ODB makes for the calibrations of an observation, whose
+  // science takes two nights with a telluric after it on each.  `outside`, if
+  // given, is when an observation outside the group is taken, in minutes from the
+  // first of those dawns.
+  private def checkNights(name: String, breaks: Boolean, night: Long, outside: Option[Int]): Unit =
+    test(s"science on two nights, each with its telluric, is ${if breaks then "broken by" else "not broken by"} $name"):
+      def at(days: Long, minutes: Int): Timestamp =
+        dawn(night + days).plusSecondsOption(minutes * 60L).get
+      for
+        p  <- createProgramAs(pi)
+        o  <- newObservation(p)
+        t1 <- newObservation(p)
+        t2 <- newObservation(p)
+        g  <- consecutiveGroup(p, List(o, t1, t2))
+        ss <- scienceStepIds(serviceUser, o)
+        v1 <- recordVisitAs(serviceUser, o)
+        _  <- addEndStepEvent(ss.head, v1)
+        _  <- moveTo(v1, at(0, -300), at(0, -300))
+        _  <- completeObservation(t1)
+        _  <- moveVisit(t1, at(0, -290), at(0, -280))
+        _  <- outside.traverse_(m => gmosNorth.flatMap(x => start(x) *> moveVisit(x, at(0, m), at(0, m + 1))))
+        v2 <- recordVisitAs(serviceUser, o)
+        _  <- ss.tail.traverse_(addEndStepEvent(_, v2))
+        _  <- moveTo(v2, at(1, -300), at(1, -240))
+        _  <- completeObservation(t2)
+        _  <- moveVisit(t2, at(1, -230), at(1, -220))
+        _  <- setObservationCalibrationRole(List(t1, t2), CalibrationRole.Telluric)
+        _  <- updateGroupSystem(g, true)
+        _  <- setGroupCalibrationRoles(g, List(CalibrationRole.Telluric))
+        js <- sequence(g)
+      yield assertEquals(js, if breaks then brokenAfter(o) else Unbroken)
+
+  checkNights("nothing", breaks = false, night = -20, outside = None)
+
+  checkNights("another observation between the nights", breaks = false, night = -23, outside = Some(-200))
+
+  checkNights("another observation between the science and its telluric", breaks = true, night = -26, outside = Some(-295))
+
+  test("a telluric whose science wasn't taken that night is wasted, but breaks nothing"):
+    def at(days: Long, minutes: Int): Timestamp =
+      dawn(-29 + days).plusSecondsOption(minutes * 60L).get
+    for
+      p  <- createProgramAs(pi)
+      t1 <- newObservation(p)
+      o  <- newObservation(p)
+      t2 <- newObservation(p)
+      g  <- consecutiveGroup(p, List(t1, o, t2))
+      _  <- completeObservation(t1)
+      _  <- moveVisit(t1, at(0, -300), at(0, -290))
+      x  <- gmosNorth
+      _  <- start(x) *> moveVisit(x, at(0, -285), at(0, -284))
+      _  <- completeObservation(o)
+      _  <- moveVisit(o, at(1, -300), at(1, -240))
+      _  <- completeObservation(t2)
+      _  <- moveVisit(t2, at(1, -230), at(1, -220))
+      _  <- setObservationCalibrationRole(List(t1, t2), CalibrationRole.Telluric)
+      _  <- updateGroupSystem(g, true)
+      _  <- setGroupCalibrationRoles(g, List(CalibrationRole.Telluric))
+      js <- sequence(g)
+    yield assertEquals(js, Unbroken)
+
+  test("the first science step of a later visit marks its group"):
+    for
+      p  <- createProgramAs(pi)
+      o  <- newObservation(p)
+      g  <- consecutiveGroup(p, List(o))
+      ss <- scienceStepIds(serviceUser, o)
+      v1 <- recordVisitAs(serviceUser, o)
+      _  <- addEndStepEvent(ss(0), v1)
+      _  <- sequence(g)
+      v2 <- recordVisitAs(serviceUser, o)
+      s0 <- calculationState(g)
+      _  <- addEndStepEvent(ss(1), v2)
+      s1 <- calculationState(g)
+    yield assertEquals((s0, s1), ("READY", "PENDING"))
 
   // Completes a group of a visitor observation, whose charge never gets a
   // recorded end, and another.  The visitor's slew, the start of the other and,

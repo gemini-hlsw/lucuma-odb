@@ -16650,6 +16650,11 @@ any time from the start of the first observation to the completion of the last,
 so also in the middle of one.  It takes the telescope when it slews (even if
 nothing follows), starts a step or continues a paused one.  A dark or bias does
 so only with an instrument that the group uses.
+
+The groups that the ODB creates for the calibrations of an observation are
+checked night by night instead, since the science may take several nights.  Each
+night with science has a sequence of its own, and needs a telluric (if the group
+has any).  A telluric on a night without science is wasted, but breaks nothing.
 """
 type ConsecutiveTiming implements GroupTiming {
   "Always `CONSECUTIVE`."
@@ -16897,7 +16902,9 @@ enum GroupConstraintViolationCode {
   """
   In a same-night or consecutive group, completions fell on different nights, or
   the night of the completions ends (or ends before the minimum interval passes)
-  with elements still to observe.
+  with elements still to observe.  In a group that the ODB created for the
+  calibrations of an observation, a night had science but no telluric, or the
+  night on which the science completed ended with tellurics still to observe.
   """
   SAME_NIGHT
 

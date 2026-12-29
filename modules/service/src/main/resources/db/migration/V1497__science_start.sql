@@ -37,6 +37,10 @@ CREATE FUNCTION observation_group_has_timing(
 -- when that step gets its execution row.  (The execution state moved to ongoing
 -- before then, with the acquisition.)  Events may arrive in any order, so one that
 -- comes later may still move the start earlier.
+--
+-- The first science step of each later visit marks the tree too, since the groups
+-- of per-observation calibrations are checked night by night, and so need to know
+-- on which nights the science was observed.
 CREATE FUNCTION group_standing_science_start_mark()
   RETURNS TRIGGER AS $$
 BEGIN
@@ -44,6 +48,7 @@ BEGIN
        SELECT 1
        FROM   t_step_execution s
        WHERE  s.c_observation_id  = NEW.c_observation_id
+         AND  s.c_visit_id        = NEW.c_visit_id
          AND  s.c_sequence_type   = 'science'
          AND  s.c_execution_order < NEW.c_execution_order
      )

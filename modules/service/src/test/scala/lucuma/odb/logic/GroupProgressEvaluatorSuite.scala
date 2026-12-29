@@ -35,6 +35,7 @@ import lucuma.core.model.group.GroupWindowInterval
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.odb.data.GroupTree
+import lucuma.odb.logic.GroupProgressEvaluator.NightRun
 import lucuma.odb.service.TimeAccountingService.nauticalTwilight
 import munit.FunSuite
 
@@ -1704,6 +1705,136 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     // Both gaps are 20 minutes; only the second begins after the change.
     val g = consecutive(1, List(done(1, t0), done(2, t0 +| hours(2), start = Some(t0 +| minutes(20))), done(3, t0 +| hours(2) +| minutes(20))))
     assertEquals(sequence(g, t0 +| hours(3), limit = limit).progress.located, List(broken(2)))
+
+  // Calibration groups, checked night by night
+
+  // Observation 1, the science, observed for each of `runs`.
+  def science(complete: Boolean, runs: (Timestamp, Timestamp)*): Node =
+    val rs   = runs.toList.map(NightRun(_, _))
+    val node = leaf(
+      1,
+      if complete then ExecutionState.Completed else ExecutionState.Ongoing,
+      Option.when(complete)(rs.last.end),
+      start = rs.headOption.map(_.start)
+    )
+    node.copy(facts = node.facts.view.mapValues(_.copy(nightRuns = rs)).toMap)
+
+  def telluric(n: Long, start: Option[Timestamp] = None): Node =
+    leaf(
+      n,
+      start.fold(ExecutionState.NotStarted)(_ => ExecutionState.Completed),
+      start.map(_ +| minutes(10)),
+      start   = start,
+      role    = Some(CalibrationRole.Telluric),
+      science = Some(1)
+    )
+
+  // The group that the ODB makes for the science observation and its tellurics.
+  def calibrations(children: Node*): Node =
+    val n = consecutive(1, children.toList, strict = false)
+    Node(n.branch.copy(system = true, calibrationRoles = List(CalibrationRole.Telluric)), n.facts)
+
+  // Every violation of the group, permitted or not.
+  def problems(p: GroupProgress): List[Violation] =
+    p.located ++ p.permitted
+
+  // An hour of science on the first night, and on the second.
+  val run0: (Timestamp, Timestamp) = (t0, t0 +| hours(1))
+  val run1: (Timestamp, Timestamp) = (t1, t1 +| hours(1))
+
+  test("calibrations: science on two nights, each with its telluric, is fine"):
+    val g = calibrations(
+      science(true, run0, run1),
+      telluric(2, Some(t0 +| minutes(70))),
+      telluric(3, Some(t1 +| minutes(70)))
+    )
+    val p = sequence(g, t1 +| hours(2)).progress
+    assertEquals(summary(p), complete(3, 3))
+    assertEquals(problems(p), Nil)
+    // The same observations in a group of the user's are split across nights.
+    val user = Node(g.branch.copy(system = false, calibrationRoles = Nil), g.facts)
+    assertEquals(sequence(user, t1 +| hours(2)).progress.located, List(tonight))
+
+  test("calibrations: between nights, the group waits without a limit"):
+    val g = calibrations(science(false, run0), telluric(2, Some(t0 +| minutes(70))), telluric(3))
+    List(t0 +| hours(3), night0End +| hours(1), t1).foreach: now =>
+      val e = sequence(g, now, outside = List(t0 +| hours(2)))
+      assertEquals(problems(e.progress), Nil, s"$now")
+      assertEquals(summary(e.progress), ongoing(1, 3, Some(interval(t0 +| minutes(80)))), s"$now")
+
+  test("calibrations: another observation breaks the sequence only within a night"):
+    val g = calibrations(
+      science(true, run0, run1),
+      telluric(2, Some(t0 +| minutes(70))),
+      telluric(3, Some(t1 +| minutes(70)))
+    )
+    val now = t1 +| hours(2)
+    val p   = (t: Timestamp) => problems(sequence(g, now, outside = List(t)).progress)
+    assertEquals(p(t0 +| hours(2)), Nil)
+    assertEquals(p(t1 -| minutes(5)), Nil)
+    assertEquals(p(t0 +| minutes(65)), List(broken(1)))
+    assertEquals(p(t1 +| minutes(65)), List(broken(1)))
+
+  test("calibrations: a gap is too long only within a night"):
+    val g = (gap: TimeSpan) => calibrations(science(true, run0), telluric(2, Some(t0 +| hours(1) +| gap)))
+    assertEquals(problems(sequence(g(minutes(30)), t0 +| hours(4)).progress), Nil)
+    assertEquals(problems(sequence(g(minutes(31)), t0 +| hours(4)).progress), List(broken(1)))
+
+  test("calibrations: a night of science without a telluric is split, once it ends"):
+    val g = calibrations(science(false, run0), telluric(2))
+    assertEquals(sequence(g, t0 +| hours(2)).progress.located, Nil)
+    assertEquals(sequence(g, t0 +| hours(2)).reevaluateAt, Some(night0End))
+    assertEquals(sequence(g, night0End).progress.located, List(tonight))
+    // A telluric on a later night, along with more science, doesn't help.
+    val later = calibrations(science(true, run0, run1), telluric(2, Some(t1 +| minutes(70))))
+    assertEquals(sequence(later, t1 +| hours(2)).progress.located, List(tonight))
+    assertEquals(summary(sequence(later, t1 +| hours(2), waivers = List(waiver(tonight))).progress), complete(2, 2))
+
+  test("calibrations: a telluric on another night than the science leaves only the science's night short"):
+    val after  = calibrations(science(true, run0), telluric(2, Some(t1)))
+    assertEquals(sequence(after, t1 +| hours(1)).progress.located, List(tonight))
+    val before = calibrations(science(true, run1), telluric(2, Some(t0)))
+    assertEquals(sequence(before, t1 +| hours(2)).progress.located, List(Violation.Waivable.SameNight(nightAt(t1))))
+
+  test("calibrations: once the science is complete, its remaining telluric is due that night"):
+    val g = calibrations(science(true, run0), telluric(2))
+    val w = GroupWindow(Some(interval(t0 +| hours(1), t0 +| minutes(90))), interval(t0 +| hours(1), dawn0))
+    assertEquals(sequence(g, t0 +| minutes(65)).progress, GroupProgress.Ongoing(nn(1), pos(2), Some(w), Nil, Nil))
+    assertEquals(problems(sequence(g, t0 +| minutes(91)).progress), List(broken(1)))
+    assertEquals(sequence(g, night0End).progress.located, List(tonight))
+
+  test("calibrations: after a telluric, the science should follow but doesn't have to"):
+    val g    = calibrations(leaf(1), telluric(2, Some(t0)), telluric(3))
+    val open = interval(t0 +| minutes(10))
+    val e    = sequence(g, t0 +| minutes(15))
+    val w    = GroupWindow(Some(interval(t0 +| minutes(10), t0 +| minutes(40))), open)
+    assertEquals(e.progress, GroupProgress.Ongoing(nn(1), pos(3), Some(w), Nil, Nil))
+    assertEquals(e.reevaluateAt, Some(t0 +| minutes(40)))
+    // Once it can't, or another observation is taken, the telluric is wasted.
+    val wasted = GroupProgress.Ongoing(nn(1), pos(3), Some(GroupWindow(Some(open), open)), Nil, Nil)
+    assertEquals(sequence(g, t0 +| minutes(41)), GroupProgressEvaluator.Evaluation(wasted, None))
+    assertEquals(sequence(g, t0 +| minutes(20), outside = List(t0 +| minutes(15))).progress, wasted)
+    assertEquals(sequence(g, night0End).progress, wasted)
+
+  test("calibrations: after a wasted telluric, science and a telluric on another night need no waiver"):
+    val g   = (third: Node) => calibrations(science(true, run1), telluric(2, Some(t0)), third)
+    val out = List(t0 +| minutes(5), t0 +| hours(1))
+    val p   = sequence(g(telluric(3, Some(t1 +| minutes(70)))), t1 +| hours(2), out).progress
+    assertEquals(summary(p), complete(3, 3))
+    assertEquals(problems(p), Nil)
+    // But that night's science does need its telluric.
+    val late = sequence(g(telluric(3)), nightEndAt(t1), out).progress
+    assertEquals(late.located, List(Violation.Waivable.SameNight(nightAt(t1))))
+
+  test("calibrations: a group with no tellurics needs none"):
+    val g = calibrations(science(true, run0, run1))
+    val p = sequence(g, t1 +| hours(2), outside = List(t0 +| hours(3))).progress
+    assertEquals(summary(p), complete(1, 1))
+    assertEquals(problems(p), Nil)
+
+  test("calibrations: science declared complete with no known runs is on the night it completed"):
+    val g = calibrations(leaf(1, ExecutionState.DeclaredComplete, Some(t0)), telluric(2, Some(t0 +| minutes(10))))
+    assertEquals(problems(sequence(g, t1).progress), Nil)
 
   // Re-evaluation: the time from which time passing alone may change a
   // group's progress, which is stored along with it.

@@ -112,6 +112,17 @@ import lucuma.odb.service.TimeAccountingService.nauticalTwilight
  *   - A same-night group must have all of its observations at one site, and
  *     its completions must fall on the same observing night there.  A
  *     consecutive group is held to the same rule.
+ *   - A per-observation calibration group is the exception, since its science
+ *     may take several nights, each with tellurics of its own.  It is checked
+ *     night by night instead (`isCheckedByNight`).  Its sequence is that of each
+ *     night on its own, in which the science observation takes part on every
+ *     night that it was observed.  A night with science needs a telluric that
+ *     completes that night, or else it is a same-night violation: once it ends,
+ *     or as soon as no telluric can be taken any more.  So is the last night of
+ *     the science, if it ends with tellurics still to observe though the science
+ *     is complete.  A night with a telluric but no science is no violation: the
+ *     telluric is wasted, and the science may be taken with another one on another
+ *     night.  A group with no tellurics needs none.
  *   - A group with observations-per-night limits must likewise have all of
  *     its observations at one site.  Every completion of its elements falls
  *     on the observing night of its completion time there (a subgroup, which
@@ -182,7 +193,10 @@ object GroupProgressEvaluator:
    * `GroupProgressService.Statements.SelectFacts`.)  `endUnknown` is
    * true for a complete visitor observation whose charge has no recorded end,
    * so that it may still have been observing after `completionTime`.
-   * `site` is where it was or would be observed, if known.
+   * `site` is where it was or would be observed, if known.  `nightRuns` are
+   * when its science was observed on each night, in order.  They are known only
+   * for the science observation of a group that is checked night by night
+   * (`isCheckedByNight`).
    */
   final case class ObservationFacts(
     executionState:  ExecutionState,
@@ -194,7 +208,8 @@ object GroupProgressEvaluator:
     setupTime:       Option[TimeSpan],
     completionTime:  Option[Timestamp],
     endUnknown:      Boolean,
-    site:            Option[Site]
+    site:            Option[Site],
+    nightRuns:       List[NightRun] = Nil
   ):
     def isStarted: Boolean =
       executionState match
@@ -219,6 +234,26 @@ object GroupProgressEvaluator:
   object ObservationFacts:
     val NotStarted: ObservationFacts =
       ObservationFacts(ExecutionState.NotStarted, None, None, false, None, None, None, None, false, None)
+
+  /**
+   * When the science of an observation was observed on one night: from the start
+   * of its first science step to its last event, that night.
+   */
+  final case class NightRun(start: Timestamp, end: Timestamp)
+
+  /**
+   * Whether the group is checked night by night, rather than held to a single
+   * night: a consecutive group that the ODB made for the calibrations of an
+   * observation, which gets new tellurics for each visit of its science.
+   */
+  def isCheckedByNight(branch: GroupTree.Branch): Boolean =
+    branch.system &&
+      branch.calibrationRoles.exists(ObsExtract.PerObservationCalibrationRoles.contains) &&
+      isConsecutive(branch.constraints)
+
+  /** Whether the group has consecutive timing. */
+  def isConsecutive(constraints: GroupConstraints): Boolean =
+    constraints.fold(a => GroupTiming.consecutive.getOption(a.timing).isDefined, _ => false)
 
   /**
    * A group's progress as of `now`, and `reevaluateAt`, the earliest time
@@ -266,7 +301,8 @@ object GroupProgressEvaluator:
    * each consecutive group, times at which an observation outside it took the
    * telescope at its site.  They must hold at least the first such time in each
    * range between the starts (`ObservationFacts.sequenceStart`) and completions
-   * of its observations, taken together in order.
+   * of its observations, and the starts and ends of their `nightRuns`, taken
+   * together in order.
    */
   def evaluate(
     trees:         List[GroupTree.Branch],
@@ -502,6 +538,184 @@ object GroupProgressEvaluator:
     def windowStart: Option[Timestamp] =
       openNight.filter(_ => max.exists(openCount >= _)).flatMap((n, _) => site.map(nextDusk(n, _)))
 
+  // The observations of a consecutive group that should follow one another, each
+  // with the element of the group that holds it, and when to stop looking for an
+  // observation outside the group that interrupts them.
+  private final class Sequence(members: List[(Element, Member)], until: Timestamp):
+
+    private val starts: List[(Timestamp, Element, Member)] =
+      members.mapFilter((e, m) => m.start.map((_, e, m))).sortBy(_._1)
+
+    val completions: List[(Timestamp, Element, Member)] =
+      members.mapFilter((e, m) => m.completion.map((_, e, m))).sortBy(_._1)
+
+    // The elements in or after which an observation outside the group took the
+    // telescope, at one of the times `outside`.  Each is located at the last
+    // member to have started or completed by then.  (When one completes just as
+    // another starts, as a visitor observation may, that is the one that starts.)
+    def interrupted(outside: List[Timestamp]): List[GroupConstraintViolation] =
+      val steps = (completions ++ starts).sortBy(_._1)
+      steps
+        .zip(steps.drop(1).map(_._1) :+ until)
+        .collect:
+          case ((from, e, _), to) if outside.exists(t => t >= from && t < to) => GroupConstraintViolation.Waivable.Consecutive(e.id)
+
+    // The elements after which the next member started too late, by `gapEnd`, the
+    // latest that one with the given setup may start after a completion.  Each
+    // start follows the last completion of the members started before it.  There is
+    // no gap between them if any of those is still executing or completed
+    // afterwards, and it isn't measured after one whose end is unknown.
+    def startedLate(gapEnd: (Timestamp, TimeSpan) => Timestamp): List[GroupConstraintViolation] =
+      starts.zipWithIndex.drop(1).mapFilter: (next, i) =>
+        starts
+          .take(i)
+          .traverse((_, e, m) => m.completion.map((_, e, m)))
+          .flatMap(_.maxByOption(_._1))
+          .collect:
+            case (t, e, m) if !m.endUnknown && t <= next._1 && next._1 > gapEnd(t, next._3.setup) => GroupConstraintViolation.Waivable.Consecutive(e.id)
+
+    // The last completion while the sequence waits for a member to start, if its
+    // end is known.
+    def waitingAfter: Option[(Timestamp, Element)] =
+      val executing = members.exists((_, m) => m.start.isDefined && m.completion.isEmpty)
+      completions.lastOption.collect:
+        case (t, e, m) if !executing && !m.endUnknown => (t, e)
+
+  // A group that is checked night by night (`isCheckedByNight`): its elements that
+  // are science observations, each with its runs, and its tellurics.  `site` is
+  // that of the group, if it has a single one.  Without one it has no nights, but
+  // then it is unschedulable anyway.
+  private final class NightByNight(
+    science:   List[(Element, List[NightRun])],
+    tellurics: List[Element],
+    site:      Option[Site],
+    now:       Timestamp
+  ):
+
+    private def nightOf(t: Timestamp): Option[LocalObservingNight] =
+      site.map(night(_, t))
+
+    // The runs of the science.  An observation with none known, such as one
+    // declared complete before its science started, is taken to have been observed
+    // just when it completed.
+    private val runs: List[(Element, NightRun)] =
+      science.flatMap: (e, rs) =>
+        (if rs.nonEmpty then rs else e.completion.map(t => NightRun(t, t)).toList).tupleLeft(e)
+
+    private val scienceNights: Set[LocalObservingNight] =
+      runs.flatMap((_, r) => nightOf(r.start)).toSet
+
+    private val telluricNights: Set[LocalObservingNight] =
+      tellurics.flatMap(_.completion).flatMap(nightOf).toSet
+
+    private val scienceComplete: Boolean =
+      science.forall((e, _) => e.complete)
+
+    private val telluricsRemain: Boolean =
+      tellurics.exists(!_.complete)
+
+    private def ended(n: LocalObservingNight): Boolean =
+      site.exists(s => now >= nightEnd(n, s))
+
+    // Every night with science, in order.
+    private val nights: List[LocalObservingNight] =
+      scienceNights.toList.sorted
+
+    // Whether a night with science is still short of a telluric, or is the last of
+    // the science and has tellurics left.
+    private def isShort(n: LocalObservingNight): Boolean =
+      (tellurics.nonEmpty && !telluricNights.contains(n)) ||
+      (scienceComplete && telluricsRemain && nights.lastOption.contains(n))
+
+    // Whether a telluric may still be taken that night.  There may be none left
+    // yet while the science isn't complete, since it gets more.
+    private def canMakeUp(n: LocalObservingNight): Boolean =
+      !ended(n) && (telluricsRemain || !scienceComplete)
+
+    // The nights that stay short, waived or not.
+    val shortNights: List[ObservingNight] =
+      nights.filter(n => isShort(n) && !canMakeUp(n)).flatMap(n => site.map(n.atSite))
+
+    val nightEnds: List[Timestamp] =
+      nights.flatMap(n => site.map(nightEnd(n, _)))
+
+    // The night in progress, if it has science and still needs a telluric.
+    private val tonight: Option[LocalObservingNight] =
+      nights.lastOption.filter(n => isShort(n) && canMakeUp(n))
+
+    // The night in progress, if it has a telluric but no science yet.
+    private val telluricOnly: Option[LocalObservingNight] =
+      telluricNights.maxOption.filter(n => !scienceNights.contains(n) && !ended(n) && !scienceComplete)
+
+    val dawnTonight: Option[Timestamp] =
+      (tonight, site).mapN((n, s) => dawn(n, s))
+
+    // The science being observed: the last run of an observation that isn't
+    // complete, on the night in progress and with no telluric since.
+    private def isExecuting(e: Element, r: NightRun): Boolean =
+      !e.complete &&
+      science.exists((s, rs) => s.id === e.id && rs.lastOption.contains(r)) &&
+      nightOf(r.start).exists(!ended(_)) &&
+      !tellurics.exists(_.start.exists(_ >= r.end))
+
+    val executing: Boolean =
+      runs.exists(isExecuting) || tellurics.exists(_.executing)
+
+    // The members of the sequence of night `n`: the runs of the science and the
+    // tellurics.  Those yet to start aren't on any night.
+    private def sequence(n: LocalObservingNight): Sequence =
+      val scienceMembers =
+        runs.filter((_, r) => nightOf(r.start).contains(n)).flatMap: (e, r) =>
+          val last = e.complete && !runs.exists((o, s) => o.id === e.id && s.start > r.start)
+          e.members.map: m =>
+            e -> m.copy(
+              start      = r.start.some,
+              completion = if isExecuting(e, r) then None else if last then m.completion else r.end.some,
+              acquiring  = false
+            )
+      val telluricMembers =
+        tellurics.flatMap(e => e.members.tupleLeft(e)).filter((_, m) => m.start.flatMap(nightOf).contains(n))
+      val members         = scienceMembers ++ telluricMembers
+      // While the night is short, the group waits for more until it ends.
+      // Otherwise the sequence is over with the last of what was observed.
+      val observed        = members.flatMap((_, m) => m.start.toList ++ m.completion) ++ runs.collect { case (_, r) if nightOf(r.start).contains(n) => r.end }
+      val end             = if isShort(n) then site.fold(now)(s => now.min(nightEnd(n, s))) else observed.maxOption.getOrElse(now)
+      Sequence(members, end)
+
+    // One for each night with science.  Tellurics alone make no sequence that
+    // could be broken.
+    val sequences: List[Sequence] =
+      nights.map(sequence)
+
+    // The last completion on any night.
+    val last: Option[(Timestamp, Element)] =
+      (nights ++ telluricNights).distinct
+        .flatMap(sequence(_).completions)
+        .sortBy(_._1)
+        .lastOption
+        .map((t, e, _) => (t, e))
+
+    // The last completion of the night in progress, while the group needs a
+    // telluric then.
+    val waitingAfter: Option[(Timestamp, Element)] =
+      tonight.flatMap(sequence(_).waitingAfter)
+
+    // The completion of the last telluric of the night in progress, while the
+    // science could still follow it, and that night's dawn.  If it doesn't, the
+    // telluric is merely wasted.
+    val scienceMayFollow: Option[(Timestamp, Timestamp)] =
+      for
+        n      <- telluricOnly
+        s      <- site
+        (t, _) <- sequence(n).waitingAfter
+      yield (t, dawn(n, s))
+
+    // The members that may come next that night: the science if there is only a
+    // telluric so far, and otherwise the tellurics.
+    val awaited: List[Member] =
+      if telluricOnly.isDefined then science.filterNot((e, _) => e.complete).flatMap((e, _) => e.members)
+      else tellurics.flatMap(_.next)
+
   private def evaluateBranch(
     branch: GroupTree.Branch,
     inputs: Inputs
@@ -541,7 +755,7 @@ object GroupProgressEvaluator:
       NonEmptyList.fromList(elements).fold(empty(Nil)): all =>
         branch.constraints match
           case c: GroupConstraints.And =>
-            waivedAway(all, active).fold(evaluateAnd(branch.groupId, c, all, started, active, inputs))(empty)
+            waivedAway(all, active).fold(evaluateAnd(branch.groupId, c, all, started, isCheckedByNight(branch), active, inputs))(empty)
           case GroupConstraints.Or(n)  =>
             evaluateOr(branch.groupId, n, all, started)
 
@@ -665,13 +879,15 @@ object GroupProgressEvaluator:
   // An AND group, which requires every one of `all`, its elements that aren't
   // left out, rejected ones included unless a waiver accepts their rejection,
   // under its constraints `c`.  `started` is whether anything in the group has
-  // started it.  `waivers` are the group's active waivers, and `inputs` those
-  // of the evaluation as a whole.
+  // started it, and `byNight` whether it is checked night by night
+  // (`isCheckedByNight`).  `waivers` are the group's active waivers, and `inputs`
+  // those of the evaluation as a whole.
   private def evaluateAnd(
     id:      Group.Id,
     c:       GroupConstraints.And,
     all:     NonEmptyList[Element],
     started: Boolean,
+    byNight: Boolean,
     waivers: List[GroupConstraintWaiver],
     inputs:  Inputs
   ): (Evaluation, Element) =
@@ -701,7 +917,7 @@ object GroupProgressEvaluator:
       GroupTiming.cadence.getOption(c.timing)
 
     val consecutive: Boolean =
-      GroupTiming.consecutive.getOption(c.timing).isDefined
+      isConsecutive(c)
 
     val strict: Boolean =
       c.timing.fold(_ => false, _.strict, _.strict)
@@ -802,22 +1018,38 @@ object GroupProgressEvaluator:
           minimumWaived = n => isWaived(ObservationsPerNightMinimum(n))
         )
 
-    // A consecutive group's sequence: the observations it counts at any depth,
-    // each with the element of this group that holds it.
-    val sequence: List[(Element, Member)] =
+    // For a group checked night by night, which it is.  It is held to the rule
+    // for each night in place of a single night.
+    val nightByNight: Option[NightByNight] =
+      Option.when(byNight):
+        val (tellurics, science) = viable.partition(_.id.toOption.flatMap(inputs.facts.get).exists(_.calibrationRole.isDefined))
+        NightByNight(
+          science   = science.map(e => (e, e.id.toOption.flatMap(inputs.facts.get).foldMap(_.nightRuns))),
+          tellurics = tellurics,
+          site      = Option.when(sites.size == 1)(sites.head),
+          now       = now
+        )
+
+    // A consecutive group's observations at any depth, each with the element of
+    // this group that holds it.
+    val members: List[(Element, Member)] =
       if consecutive then viable.flatMap(e => e.members.tupleLeft(e)) else Nil
 
-    val memberStarts: List[(Timestamp, Element, Member)] =
-      sequence.mapFilter((e, m) => m.start.map((_, e, m))).sortBy(_._1)
-
-    val memberCompletions: List[(Timestamp, Element, Member)] =
-      sequence.mapFilter((e, m) => m.completion.map((_, e, m))).sortBy(_._1)
+    // A consecutive group's sequence, or that of each night for one checked night
+    // by night.  It lasts until its last completion, or until now if it isn't done.
+    val sequences: List[Sequence] =
+      nightByNight.fold {
+        val done = members.traverse(_._2.completion).flatMap(_.maxOption)
+        if consecutive then List(Sequence(members, done.getOrElse(now))) else Nil
+      }(_.sequences)
 
     // The last completion, before which the next element can't start.  In a
     // consecutive group, it is that of any observation in it.
     val last: Option[(Timestamp, Element)] =
-      if consecutive then memberCompletions.lastOption.map((t, e, _) => (t, e))
-      else completions.lastOption
+      nightByNight.fold(
+        if consecutive then sequences.flatMap(_.completions).sortBy(_._1).lastOption.map((t, e, _) => (t, e))
+        else completions.lastOption
+      )(_.last)
 
     // A waiver takes effect only when the violation it names is found, so
     // that `waived` (below) lists every waiver that shaped the progress.  The
@@ -845,47 +1077,26 @@ object GroupProgressEvaluator:
     // The setup of the next member to start: that of one acquiring, if any, even
     // out of order, and otherwise the longest among those that may be next.
     val nextSetup: TimeSpan =
-      val acquiring = sequence.map(_._2).filter(_.acquiring)
-      val next      = if acquiring.nonEmpty then acquiring else nextMembers(viable, c.ordered)
+      val acquiring = nightByNight.fold(members.map(_._2))(_.awaited).filter(_.acquiring)
+      val next      = if acquiring.nonEmpty then acquiring else nightByNight.fold(nextMembers(viable, c.ordered))(_.awaited)
       next.map(_.setup).maxOption.getOrElse(TimeSpan.Zero)
 
     // When observations outside a consecutive group took the telescope.
     val outside: List[Timestamp] =
       inputs.interruptions.getOrElse(id, Nil)
 
-    // The elements in or after which one did, during the sequence, which lasts
-    // until its last completion, or until now if it isn't done.  Each is located
-    // at the last member to have started or completed by then.  (When one
-    // completes just as another starts, as a visitor observation may, that is the
-    // one that starts.)
     val interrupted: List[GroupConstraintViolation] =
-      val steps = (memberCompletions ++ memberStarts).sortBy(_._1)
-      val end   = if sequence.forall(_._2.completion.isDefined) then steps.lastOption.fold(now)(_._1) else now
-      steps
-        .zip(steps.drop(1).map(_._1) :+ end)
-        .collect:
-          case ((from, e, _), until) if outside.exists(t => t >= from && t < until) => Consecutive(e.id)
+      sequences.flatMap(_.interrupted(outside))
 
-    // The elements after which the next member started too late.  Each start
-    // follows the last completion of the members started before it.  There is no
-    // gap between them if any of those is still executing or completed
-    // afterwards, and it isn't measured after one whose end is unknown.
     val startedLate: List[GroupConstraintViolation] =
-      memberStarts.zipWithIndex.drop(1).mapFilter: (next, i) =>
-        memberStarts
-          .take(i)
-          .traverse((_, e, m) => m.completion.map((_, e, m)))
-          .flatMap(_.maxByOption(_._1))
-          .collect:
-            case (t, e, m) if !m.endUnknown && t <= next._1 && next._1 > gapEnd(t, next._3.setup) => Consecutive(e.id)
+      sequences.flatMap(_.startedLate(gapEnd))
 
     // The last completion of a consecutive group while it waits for its next
     // member to start, if its end is known.
     val waitingAfter: Option[(Timestamp, Element)] =
-      val executing = sequence.exists((_, m) => m.start.isDefined && m.completion.isEmpty)
-      val unstarted = sequence.exists((_, m) => m.start.isEmpty)
-      memberCompletions.lastOption.collect:
-        case (t, e, m) if unstarted && !executing && !m.endUnknown => (t, e)
+      nightByNight.fold(
+        if members.exists((_, m) => m.start.isEmpty) then sequences.collectFirstSome(_.waitingAfter) else None
+      )(_.waitingAfter)
 
     // The violation of a sequence broken since the last completion: the longest
     // gap has passed, or an outside observation came (which `interrupted` finds
@@ -899,6 +1110,15 @@ object GroupProgressEvaluator:
     val latestStart: Option[Timestamp] =
       (for max <- maxInterval; (s, _) <- lastStart yield s +| max)
         .orElse(waitingAfter.map((t, _) => gapEnd(t, nextSetup)))
+
+    // In a group checked night by night, the latest that the science should start
+    // for the telluric before it not to be wasted, while it still can.  It only
+    // limits the preferred window.
+    val scienceStart: Option[Timestamp] =
+      nightByNight
+        .flatMap(_.scienceMayFollow)
+        .collect { case (t, d) if !outside.exists(_ >= t) => gapEnd(t, nextSetup).min(d) }
+        .filter(_ >= now)
 
     // The latest that it may start: the same, if the timing is strict and a
     // waiver hasn't accepted its violation.
@@ -947,11 +1167,20 @@ object GroupProgressEvaluator:
     // completions on a single night that isn't waived.  A group spanning
     // sites is a violation of its own, so the group has one site, known from
     // its completions even when the observations still to do have no
-    // instrument yet.
+    // instrument yet.  A group checked night by night is held to the night in
+    // progress while that is short.
     def sameNightDawn: Option[Timestamp] =
-      sameNightsHeld match
-        case List(n) if sameNight && sites.size == 1 => Some(dawn(n.toLocalObservingNight, n.site))
-        case _                                       => None
+      nightByNight.fold(
+        sameNightsHeld match
+          case List(n) if sameNight && sites.size == 1 => Some(dawn(n.toLocalObservingNight, n.site))
+          case _                                       => None
+      )(_.dawnTonight)
+
+    // The nights of the violations of a same-night group, waived or not.
+    def sameNightViolations: List[ObservingNight] =
+      nightByNight.fold(
+        sameNightsHeld.dropRight(1) ++ sameNightsHeld.lastOption.filter(endsShort) ++ sameNightsWaived
+      )(_.shortNights)
 
     // The window, once the group has a completion to follow and something
     // limits it.  (There is none when the limits leave nothing, but then the
@@ -968,7 +1197,7 @@ object GroupProgressEvaluator:
     // look like no limit, and there is no preferred interval.
     val nextWindow: Option[GroupWindow] =
       for
-        start0    <- nextStart if !remaining.exists(_.executing)
+        start0    <- nextStart if !nightByNight.fold(remaining.exists(_.executing))(_.executing)
         (s, _)    <- lastStart
         timed      = consecutive || (cadence.isDefined && !executing)
         if timed || sameNight || perNight.isDefined
@@ -976,7 +1205,7 @@ object GroupProgressEvaluator:
         dawns      = sameNightDawn.toList ++ Option.when(nightShort)(perNight.flatMap(_.openNightDawn)).flatten.toList
         allowed   <- GroupWindowInterval.from(start, (nextLatestStart.filter(_ => timed).toList ++ dawns.map(_.max(start))).minOption)
         target     = (start :: minInterval.filter(_ => timed).map(s +| _).toList).max
-        preferred  = GroupWindowInterval.from(target, (latestStart.filter(_ => timed).toList ++ dawns).minOption)
+        preferred  = GroupWindowInterval.from(target, (latestStart.filter(_ => timed).toList ++ scienceStart ++ dawns).minOption)
       yield GroupWindow(preferred, allowed)
 
     // The interval violations, each with the element that started too soon or
@@ -1010,11 +1239,7 @@ object GroupProgressEvaluator:
         startedLate,
         brokenAfterLast.toList,
         if (cadence.isDefined || sameNight || perNight.isDefined) && sites.size > 1 then List(MultipleSites) else Nil,
-        if sameNight then
-          sameNightsHeld.dropRight(1).map(SameNight(_)) ++
-            sameNightsHeld.lastOption.filter(endsShort).map(SameNight(_)) ++
-            sameNightsWaived.map(SameNight(_))
-        else Nil,
+        if sameNight then sameNightViolations.map(SameNight(_)) else Nil,
         perNight.toList.flatMap(_.minimumViolations(nextStart)).map(ObservationsPerNightMinimum(_)),
         perNight.toList.flatMap(_.maximumViolations).map(ObservationsPerNightMaximum(_))
       ).flatten.distinct
@@ -1049,8 +1274,9 @@ object GroupProgressEvaluator:
     val reevaluateAt: Option[Timestamp] =
       (
         latestStart.toList ++
+        scienceStart.toList ++
         perNight.flatMap(_.openNightEnd).toList ++
-        (if sameNight then sameNights.map(n => nightEnd(n.toLocalObservingNight, n.site)) else Nil)
+        (if sameNight then nightByNight.fold(sameNights.map(n => nightEnd(n.toLocalObservingNight, n.site)))(_.nightEnds) else Nil)
       ).filter(t => t >= now && t < Timestamp.Max).minOption
 
     (Evaluation(progress, reevaluateAt, intervalMisses.toMap), groupElement(id, progress.status, c.ordered, viable, viable, completions, started))
