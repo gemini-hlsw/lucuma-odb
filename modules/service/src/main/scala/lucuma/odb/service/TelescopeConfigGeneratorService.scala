@@ -202,18 +202,18 @@ object TelescopeConfigGeneratorService:
             case TelescopeConfigGeneratorType.NoGenerator => TelescopeConfigGenerator.NoGenerator.asRight
             case TelescopeConfigGeneratorType.Enumerated  => ().asLeft
             case TelescopeConfigGeneratorType.Random      => TelescopeConfigGenerator.Random(OffsetGenerator.Random(z, c, rs), s, n).asRight
-            case TelescopeConfigGeneratorType.Spiral      => TelescopeConfigGenerator.Spiral(OffsetGenerator.Spiral(z, c), s).asRight
-            case TelescopeConfigGeneratorType.Uniform     => TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(a, b)).asRight
+            case TelescopeConfigGeneratorType.Spiral      => TelescopeConfigGenerator.Spiral(OffsetGenerator.Spiral(z, c), s, n).asRight
+            case TelescopeConfigGeneratorType.Uniform     => TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(a, b), n).asRight
             case TelescopeConfigGeneratorType.FixedGrid   => TelescopeConfigGenerator.FixedGrid(OffsetGenerator.FixedGrid(sh, sp, sq, c)).asRight
       } {
         case Right(TelescopeConfigGenerator.NoGenerator)                                             =>
           row(TelescopeConfigGeneratorType.NoGenerator)
         case Right(TelescopeConfigGenerator.Random(OffsetGenerator.Random(z, c, rs), s, n))          =>
           row(TelescopeConfigGeneratorType.Random, size = z, center = c, seed = s, count = n, randomShape = rs)
-        case Right(TelescopeConfigGenerator.Spiral(OffsetGenerator.Spiral(z, c), s))                 =>
-          row(TelescopeConfigGeneratorType.Spiral, size = z, center = c, seed = s)
-        case Right(TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(a, b)))                  =>
-          row(TelescopeConfigGeneratorType.Uniform, cornerA = a, cornerB = b)
+        case Right(TelescopeConfigGenerator.Spiral(OffsetGenerator.Spiral(z, c), s, n))              =>
+          row(TelescopeConfigGeneratorType.Spiral, size = z, center = c, seed = s, count = n)
+        case Right(TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(a, b), n))               =>
+          row(TelescopeConfigGeneratorType.Uniform, cornerA = a, cornerB = b, count = n)
         case Right(TelescopeConfigGenerator.FixedGrid(OffsetGenerator.FixedGrid(sh, sp, sq, c)))     =>
           row(TelescopeConfigGeneratorType.FixedGrid, center = c, shape = sh, stepP = sp, stepQ = sq)
         case Left(()) | Right(TelescopeConfigGenerator.Enumerated(_))                                =>

@@ -5215,6 +5215,9 @@ type SpiralTelescopeConfigGenerator {
   size: Angle!
   center: Offset!
   seed: Long!
+
+  "When set, this many positions are generated once and then repeat."
+  count: PosInt
 }
 
 input SpiralTelescopeConfigGeneratorInput {
@@ -5226,6 +5229,12 @@ input SpiralTelescopeConfigGeneratorInput {
 
   "Random generator seed, which will default to a random value if not specified."
   seed: Long
+
+  """
+  When set, this many positions are generated once and then repeat.  Otherwise
+  there are as many positions as the sequence needs.
+  """
+  count: PosInt
 }
 
 """
@@ -5262,15 +5271,23 @@ then distributed across this region as evenly as possible.
 type UniformTelescopeConfigGenerator {
   cornerA: Offset!
   cornerB: Offset!
+
+  "When set, this many positions are generated once and then repeat."
+  count: PosInt
 }
 
 """
 Defines the region over which the pattern of offsets will be distributed.
-The number of points is determined by integration time calculator results.
 """
 input UniformTelescopeConfigGeneratorInput {
   cornerA: OffsetInput!
   cornerB: OffsetInput!
+
+  """
+  When set, this many positions are generated once and then repeat.  Otherwise
+  there are as many positions as the sequence needs.
+  """
+  count: PosInt
 }
 
 enum FixedGridShape {

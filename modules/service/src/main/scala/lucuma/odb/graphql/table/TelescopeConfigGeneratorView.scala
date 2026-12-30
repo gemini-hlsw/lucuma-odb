@@ -50,6 +50,7 @@ trait TelescopeConfigGeneratorView[F[_]] extends BaseMapping[F]:
       val StepQ: ColumnRef         = col("c_fixed_grid_step_q", angle_µas)
 
     val TelescopeConfigGeneratorType: ColumnRef = col("c_type", telescope_config_generator_type)
+    val Count: ColumnRef                        = col("c_count", int4_pos.opt)
 
     val UniformCornerAP: ColumnRef       = col("c_uniform_corner_a_p", angle_µas)
     val UniformCornerAQ: ColumnRef       = col("c_uniform_corner_a_q", angle_µas)

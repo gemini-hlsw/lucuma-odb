@@ -16,6 +16,7 @@ import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
 import lucuma.core.model.sequence.TelescopeConfig
+import lucuma.core.model.sequence.imaging.PatternGenerator
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.syntax.hash.*
 import munit.CatsEffectSuite
@@ -175,6 +176,28 @@ class TelescopeConfigGeneratorSuite extends CatsEffectSuite with ScalaCheckEffec
       edited,
       TelescopeConfigGenerator.Random(OffsetGenerator.Random(Angle.fromMicroarcseconds(2), offset(1, 0), RandomOffsetShape.Circle), 1)
     )
+
+  test("spiral and uniform with a count repeat their positions"):
+    val three = Some(PosInt.unsafeFrom(3))
+    val size  = Angle.signedMicroarcseconds.reverseGet(20_000_000)
+    val spiral  = OffsetGenerator.Spiral(size, Offset.Zero)
+    val uniform = OffsetGenerator.Uniform(offset(0, 0), offset(2, 0))
+    List[(TelescopeConfigGenerator, OffsetGenerator)](
+      TelescopeConfigGenerator.Spiral(spiral, 0, three) -> spiral,
+      TelescopeConfigGenerator.Uniform(uniform, three)  -> uniform
+    ).traverse_ : (gen, og) =>
+      assertEquals(gen.toPatternGenerator, PatternGenerator.Computed(og, 0L, three))
+      gen.generate(7).map: lst =>
+        val offsets = lst.map(_.offset)
+        assertEquals(offsets, List.tabulate(7)(i => offsets(i % 3)))
+        assertEquals(offsets.distinct.size, 3)
+
+  test("spiral and uniform hashes depend on the count only when it is set"):
+    val four    = Some(PosInt.unsafeFrom(4))
+    val spiral  = TelescopeConfigGenerator.Spiral(OffsetGenerator.Spiral(Angle.fromMicroarcseconds(1), Offset.Zero), 0)
+    val uniform = TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(offset(0, 0), offset(2, 0)))
+    val hashes  = List[TelescopeConfigGenerator](spiral, spiral.copy(count = four), uniform, uniform.copy(count = four)).map(_.md5.toList)
+    assertEquals(hashes.distinct.size, 4)
 
   test("spiral"):
     randomGeneratorTest(

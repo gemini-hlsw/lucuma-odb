@@ -287,4 +287,18 @@ class imagingSegments extends OdbSuite:
   rejected("all on sky", "{ generator: 0, purpose: OBJECT, count: 1 }, { generator: 1, purpose: SKY }", "Only an object segment may take all the positions.")
   rejected("all beside another object segment", "{ generator: 0, purpose: OBJECT }, { generator: 1, purpose: OBJECT, count: 1 }", "When a segment takes all the positions, every other segment must be sky.")
   rejected("guiding on a list of positions", "{ generator: 0, purpose: OBJECT, count: 1 }, { generator: 3, purpose: SKY, count: 1, guiding: ENABLED }", "A segment on an explicit list of positions uses the guide state of each position.")
+  test("invalid: too many positions in a spiral or uniform count"):
+    List(
+      "spiral: { size: { arcseconds: 10 }, count: 1001 }",
+      "uniform: { cornerA: { p: { arcseconds: 1 }, q: { arcseconds: 1 } }, cornerB: { p: { arcseconds: 0 }, q: { arcseconds: 0 } }, count: 1001 }"
+    ).traverse_ : generator =>
+      for
+        oid <- create("{ grouped: { } }")
+        _   <- expect(
+                 pi,
+                 updateQuery(oid, s"{ grouped: { pattern: { generators: [ { $generator } ] segments: [ { generator: 0, purpose: OBJECT, count: 1 } ] } } }"),
+                 List("Argument 'input.SET.observingMode.gmosSouthImaging.variant.grouped.pattern' is invalid: A pattern may take at most 1000 positions each time it repeats.").asLeft
+               )
+      yield ()
+
   rejected("too many positions", "{ generator: 0, purpose: OBJECT, count: 1 }, { generator: 1, purpose: SKY, count: 2000000000 }", "A pattern may take at most 1000 positions each time it repeats.")
