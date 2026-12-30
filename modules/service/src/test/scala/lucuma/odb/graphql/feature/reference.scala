@@ -13,6 +13,7 @@ import io.circe.literal.*
 import lucuma.core.enums.GeminiCallForProposalsType
 import lucuma.core.enums.Instrument
 import lucuma.core.enums.ObservingModeType
+import lucuma.core.enums.ScienceSubtype
 import lucuma.core.enums.SubaruCallForProposalsType
 import lucuma.core.model.CallForProposals
 import lucuma.core.model.Observation
@@ -25,6 +26,9 @@ import lucuma.core.model.User
 import lucuma.core.model.sequence.Dataset
 import lucuma.core.model.sequence.DatasetReference
 import lucuma.core.syntax.string.*
+import lucuma.odb.util.Codecs.science_subtype
+import skunk.codec.text.text
+import skunk.syntax.all.*
 
 
 class reference extends OdbSuite with query.ExecutionTestSupportForGmos {
@@ -1397,5 +1401,15 @@ class reference extends OdbSuite with query.ExecutionTestSupportForGmos {
         pid <- createProgramAs(pi)
         ref <- setProgramReference(staff, pid, s"""engineering: { semester: "2025B", instrument: ${inst.tag.toScreamingSnakeCase} }""")
       yield assert(ref.exists(_.label.startsWith(s"G-2025B-ENG-${inst.referenceName}-")))
+
+  // The letters live in the function: a lookup table is empty during a restore.
+  test("there is a letter in format_science_reference for every science subtype"):
+    val letters =
+      withSession: s =>
+        ScienceSubtype.values.toList.traverse: t =>
+          s.unique(
+            sql"SELECT format_science_reference('2025B', 1, 'science', $science_subtype, NULL)".query(text.opt)
+          )(t).tupleLeft(t)
+    assertIO(letters, ScienceSubtype.values.toList.map(t => t -> s"G-2025B-0001-${t.letter}".some))
 
 }
