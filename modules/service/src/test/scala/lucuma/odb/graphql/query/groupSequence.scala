@@ -310,6 +310,20 @@ class groupSequence extends GroupTestSupport:
       js <- sequence(g)
     yield assertEquals(js, brokenAfter(o1))
 
+  test("broken by an observation that starts a step again, after it failed before the group"):
+    for
+      p  <- createProgramAs(pi)
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- consecutiveGroup(p, List(o1, o2))
+      // On another instrument, since a visit on the same one abandons its step.
+      v  <- gnirs.flatMap(start)
+      _  <- completeObservation(o1)
+      _  <- execute(v)
+      _  <- completeObservation(o2)
+      js <- sequence(g)
+    yield assertEquals(js, brokenAfter(o1))
+
   test("not broken by observations before and after the group"):
     for
       p  <- createProgramAs(pi)

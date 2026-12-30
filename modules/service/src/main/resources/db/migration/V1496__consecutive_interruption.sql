@@ -17,7 +17,7 @@ CREATE FUNCTION visit_last_on_target(vid d_visit_id) RETURNS timestamp AS $$
     AND  (
            x.c_event_type = 'slew'
            OR p.c_first_event_time = x.c_effective_time
-           OR x.c_step_stage       = 'continue'
+           OR x.c_step_stage IN ('start_step', 'continue')
            OR x.c_dataset_stage    = 'start_expose'
          )
 $$ LANGUAGE sql STABLE;
@@ -29,7 +29,8 @@ $$ LANGUAGE sql STABLE;
 -- An observation takes the telescope when it
 --
 --  * slews, even if nothing more comes of it,
---  * starts a step, which is the step's first event, or
+--  * starts a step, which is the step's first event or, when one that failed is
+--    executed again, another start_step, or
 --  * continues a step that was paused.
 --
 -- A dark or bias takes it only on an instrument that the group uses.  On any
@@ -71,7 +72,7 @@ CREATE FUNCTION consecutive_interruption(
       AND  (
              x.c_event_type = 'slew'
              OR (
-               (p.c_first_event_time = x.c_effective_time OR x.c_step_stage = 'continue')
+               (p.c_first_event_time = x.c_effective_time OR x.c_step_stage IN ('start_step', 'continue'))
                AND (
                  s.c_step_type NOT IN ('dark', 'bias')
                  OR EXISTS (SELECT 1 FROM elements m WHERE m.c_instrument = v.c_instrument)
