@@ -4,21 +4,12 @@
 package lucuma.odb.sequence.data
 
 import cats.Eq
-import cats.Monad
 import cats.data.NonEmptyList
 import cats.derived.*
-import cats.effect.Sync
-import cats.effect.std.Random as CatsRandom
-import cats.syntax.applicative.*
 import cats.syntax.eq.*
-import cats.syntax.flatMap.*
-import cats.syntax.functor.*
 import cats.syntax.option.*
 import eu.timepit.refined.cats.*
-import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
-import lucuma.core.enums.OffsetPurpose
-import lucuma.core.enums.StepGuideState
 import lucuma.core.enums.TelescopeConfigGeneratorType
 import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
@@ -55,52 +46,6 @@ sealed trait TelescopeConfigGenerator:
       case Spiral(og, seed, n) => PatternGenerator.Computed(og, seed, n)
       case Uniform(og, n)      => PatternGenerator.Computed(og, 0L, n)
       case FixedGrid(og)       => PatternGenerator.Computed(og, 0L, none)
-
-  /**
-   * Generates `count` positions, all with the given `purpose`: whether a
-   * position is on the object or the sky follows from which generator (object
-   * or sky) produced it.
-   */
-  def generate[F[_]: Sync](
-    count:             NonNegInt,
-    purpose:           OffsetPurpose,
-    defaultGuideState: StepGuideState = StepGuideState.Enabled
-  ): F[List[TelescopeConfig]] =
-    // The positions wrap when there are fewer than `count`.
-    def withSeededRandom(seed: Long)(
-      fa: (Monad[F], CatsRandom[F]) ?=> F[NonEmptyList[Offset]]
-    ): F[List[TelescopeConfig]] =
-      CatsRandom.scalaUtilRandomSeedLong(seed).flatMap: r =>
-        given CatsRandom[F] = r
-        fa.map: os =>
-          LazyList.continually(os.toList).flatten.take(count.value).toList
-            .map(o => TelescopeConfig(o, defaultGuideState, purpose))
-
-    PosInt.unapply(count.value).fold(List.empty[TelescopeConfig].pure[F]): posN =>
-      this match
-        case NoGenerator     =>
-          List.empty[TelescopeConfig].pure[F]
-
-        case Enumerated(lst) =>
-          // Enumerated positions come with an explicit guide state so the
-          // default is ignored.
-          LazyList.continually(lst.toList).flatten.take(count.value).toList.map(_.copy(purpose = purpose)).pure[F]
-
-        case Random(og, s, n) =>
-          withSeededRandom(s):
-            og.generate[F](n.getOrElse(posN))
-
-        case Spiral(og, s, n) =>
-          withSeededRandom(s):
-            og.generate[F](n.getOrElse(posN))
-
-        case Uniform(og, n)  =>
-          withSeededRandom(0L):
-            og.generate[F](n.getOrElse(posN))
-
-        case FixedGrid(og)   =>
-          withSeededRandom(0L):
-            og.generate[F](posN)
 
 object TelescopeConfigGenerator:
 

@@ -5221,7 +5221,7 @@ type SpiralTelescopeConfigGenerator {
 }
 
 input SpiralTelescopeConfigGeneratorInput {
-  "Radius defining the circular area in which all offsets will be placed."
+  "Diameter of the circular area in which all offsets will be placed."
   size: AngleInput!
 
   "Center of the spiral pattern.  Defaults to (0, 0)."
