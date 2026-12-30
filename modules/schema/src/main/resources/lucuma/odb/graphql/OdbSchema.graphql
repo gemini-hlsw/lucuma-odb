@@ -16649,10 +16649,10 @@ An observation outside the group breaks the sequence if it takes the telescope a
 any time from the start of the first observation to the last exposure of the last
 one, so also in the middle of one.  It may do so while that last exposure is read
 out.  It takes the telescope when it slews (even if nothing follows), starts a
-step or continues a paused one.  A dark or bias does so only with an instrument
-that the group uses.  When the last observation is a visitor instrument's, which
-records only its slews, it is taken to have finished if another observation takes
-the telescope, unless it slews back afterwards.
+step or continues a paused one.  A dark or bias never does, whatever its
+instrument.  When the last observation is a visitor instrument's, which records
+only its slews, it is taken to have finished if another observation takes the
+telescope, unless it slews back afterwards.
 
 The groups that the ODB creates for an observation and its tellurics are checked
 night by night instead, since the science may take several nights.  Each night

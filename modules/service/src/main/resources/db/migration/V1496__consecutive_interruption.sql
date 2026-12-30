@@ -33,9 +33,9 @@ $$ LANGUAGE sql STABLE;
 --    executed again, another start_step, or
 --  * continues a step that was paused.
 --
--- A dark or bias takes it only on an instrument that the group uses.  On any
--- other instrument it disturbs nothing.  This is decided by the steps executed,
--- not by the observation's calibration role or whether its visit is chargeable.
+-- A dark or bias never does, since it needs neither the telescope nor its light.
+-- This is decided by the steps executed, not by the observation's calibration
+-- role or whether its visit is chargeable.
 --
 -- The later events of a step already under way take nothing.  An observation
 -- from before the group may still be reading out and writing its last dataset
@@ -54,7 +54,7 @@ CREATE FUNCTION consecutive_interruption(
     JOIN   t_group g ON g.c_parent_id = m.c_group_id
   ),
   elements AS (
-    SELECT o.c_observation_id, o.c_instrument
+    SELECT o.c_observation_id
     FROM   members m
     JOIN   t_observation o ON o.c_group_id = m.c_group_id
     WHERE  o.c_existence = 'present'
@@ -73,10 +73,7 @@ CREATE FUNCTION consecutive_interruption(
              x.c_event_type = 'slew'
              OR (
                (p.c_first_event_time = x.c_effective_time OR x.c_step_stage IN ('start_step', 'continue'))
-               AND (
-                 s.c_step_type NOT IN ('dark', 'bias')
-                 OR EXISTS (SELECT 1 FROM elements m WHERE m.c_instrument = v.c_instrument)
-               )
+               AND s.c_step_type NOT IN ('dark', 'bias')
              )
            )
     ORDER BY x.c_effective_time

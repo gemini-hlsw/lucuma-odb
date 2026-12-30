@@ -222,10 +222,10 @@ class groupSequence extends GroupTestSupport:
   check("a flat on another instrument", breaks = true): _ =>
     gnirsFlat.flatMap(start).void
 
-  check("a dark on the group's instrument", breaks = true): _ =>
+  check("a dark on the group's instrument", breaks = false): _ =>
     gmosDark.flatMap(start).void
 
-  check("a bias on the group's instrument", breaks = true): _ =>
+  check("a bias on the group's instrument", breaks = false): _ =>
     gmosBias.flatMap(start).void
 
   // As `check`, but with something running before the first observation's last
@@ -776,7 +776,7 @@ class groupSequence extends GroupTestSupport:
   checkVisitor("a dark on another instrument while it observes", breaks = false): _ =>
     gnirsDark.flatMap(start).void
 
-  checkVisitor("a dark on the group's instrument while it observes", breaks = true): _ =>
+  checkVisitor("a dark on the group's instrument while it observes", breaks = false): _ =>
     gmosDark.flatMap(start).void
 
   checkVisitor("the observation before it finishing its last step", breaks = false): before =>
