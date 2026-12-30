@@ -1,9 +1,9 @@
 -- An AND group times its observations in one of three ways: not at all
 -- (no_timing), at a cadence (a minimum and maximum interval), or consecutively,
 -- one right after another.  Until now the interval, strictness and night
--- columns could be combined freely, and a maximum interval of zero stood for
--- consecutive.  The timing type now says which it is, and each type's checks
--- keep the settings of the others out.
+-- columns could be combined freely, and nothing could say consecutive.  The
+-- timing type now says which it is, and each type's checks keep the settings of
+-- the others out.
 
 -- As in V1473: run t_group's deferred constraint triggers at the end of each
 -- statement, since a table with pending trigger events can't be altered.
@@ -89,24 +89,29 @@ CREATE TRIGGER group_standing_visitor_start_mark_trigger
 -- Existing groups.  These settings imply an AND group, since
 -- group_or_constraints_check (V1473) keeps them unset for an OR group.
 
--- 1. A maximum interval of zero meant consecutive, which has no intervals or
---    night limits of its own.  (It was never a same-night group too, since a
---    maximum interval rules that out.)  The minimum can only have been zero
---    or unset.
+-- 1. A maximum interval of zero has limited nothing until now.  The ODB gives it
+--    to the per-observation calibration groups, whose tellurics are taken along
+--    with the science, so one with tellurics is consecutive, which has no
+--    intervals or night limits of its own.  (It was never a same-night group
+--    too, since a maximum interval rules that out.)
 --
---    The per-observation calibration groups had one too, but only the tellurics
---    are taken along with the science.  A group with none has no timing.
+--    Any other group loses it, and has no timing.  A calibration group without
+--    tellurics has nothing to take along.  In a user's group it says nothing
+--    about what the user wants, since Explore gives it to every new AND group,
+--    and as a consecutive group it could become unschedulable.  Its night limits
+--    are kept.  The minimum can only have been zero or unset.
 UPDATE t_group g
 SET    c_min_interval = NULL,
        c_max_interval = NULL
-WHERE  g.c_system
-AND    g.c_max_interval = interval '0'
-AND    NOT EXISTS (
-  SELECT 1
-  FROM   t_observation o
-  WHERE  o.c_group_id         = g.c_group_id
-  AND    o.c_calibration_role = 'telluric'
-  AND    o.c_existence        = 'present'
+WHERE  g.c_max_interval = interval '0'
+AND    NOT (
+  g.c_system AND EXISTS (
+    SELECT 1
+    FROM   t_observation o
+    WHERE  o.c_group_id         = g.c_group_id
+    AND    o.c_calibration_role = 'telluric'
+    AND    o.c_existence        = 'present'
+  )
 );
 
 UPDATE t_group
