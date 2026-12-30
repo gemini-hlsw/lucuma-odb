@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import io.circe.Decoder
 import io.circe.Json
 import lucuma.core.enums.CalibrationRole
+import lucuma.core.enums.GroupTimingType
 import lucuma.core.enums.ScienceBand
 import lucuma.core.model.Group
 import lucuma.core.model.Observation
@@ -143,6 +144,16 @@ trait TelluricCalibrationsTestSupport:
           }"""
     ).flatMap: c =>
       c.hcursor.downField("group").as[GroupNameAndRoles].leftMap(f => new RuntimeException(f.message)).liftTo[IO]
+
+  protected def queryGroupTiming(gid: Group.Id): IO[GroupTimingType] =
+    query(
+      serviceUser,
+      s"""query {
+            group(groupId: "$gid") {
+              constraints { ... on AndGroupConstraints { timing { type } } }
+            }
+          }"""
+    ).map(_.hcursor.downFields("group", "constraints", "timing", "type").require[GroupTimingType])
 
   protected def queryCalibrationsWithRole(pid: Program.Id, calibrationRole: CalibrationRole): IO[List[Observation.Id]] =
     query(

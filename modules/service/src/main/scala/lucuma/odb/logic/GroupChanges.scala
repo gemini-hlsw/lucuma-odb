@@ -29,10 +29,10 @@ object GroupChanges:
   enum Cause:
 
     /**
-     * The group's intervals were made strict, so that its interval misses now
-     * block it, or no longer strict (`strict` false), so that they don't.
+     * The group's timing was made strict, so that its timing misses now block
+     * it, or no longer strict (`strict` false), so that they don't.
      */
-    case IntervalsStrict(strict: Boolean)
+    case TimingStrict(strict: Boolean)
 
     /** These violations, which blocked the group, no longer apply. */
     case NoLongerApply(violations: NonEmptyList[GroupConstraintViolation])
@@ -86,8 +86,8 @@ object GroupChanges:
       Option.when(statusChanged && newMisses.isEmpty && granted.isEmpty && withdrawn.isEmpty):
         val becameStrict  = becameUnschedulable && after.blockingViolations.exists(before.permitted.contains)
         val becameLenient = leftUnschedulable && before.blockingViolations.exists(after.permitted.contains)
-        if becameStrict then Cause.IntervalsStrict(true)
-        else if becameLenient then Cause.IntervalsStrict(false)
+        if becameStrict then Cause.TimingStrict(true)
+        else if becameLenient then Cause.TimingStrict(false)
         else NonEmptyList.fromList(resolved).fold(Cause.Other)(Cause.NoLongerApply(_))
 
     private[GroupChanges] def isEmpty: Boolean =

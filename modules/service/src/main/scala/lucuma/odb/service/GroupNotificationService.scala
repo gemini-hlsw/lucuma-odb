@@ -99,6 +99,7 @@ object GroupNotificationService:
         case Waivable.Order(e)           => e.some
         case Waivable.MinimumInterval(e) => e.some
         case Waivable.MaximumInterval(e) => e.some
+        case Waivable.Consecutive(e)     => e.some
         case Waivable.RejectedElement(e) => e.some
         case _                           => none
     val details = c.details.values.toList.collect:

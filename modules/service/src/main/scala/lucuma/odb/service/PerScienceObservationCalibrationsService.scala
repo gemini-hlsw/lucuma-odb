@@ -11,6 +11,7 @@ import eu.timepit.refined.types.numeric.NonNegShort
 import eu.timepit.refined.types.numeric.PosInt
 import eu.timepit.refined.types.string.NonEmptyString
 import lucuma.core.enums.CalibrationRole
+import lucuma.core.enums.GroupTimingType
 import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.enums.ObservingModeType
 import lucuma.core.enums.TelluricSlot
@@ -22,6 +23,7 @@ import lucuma.core.model.IsUserDefinedTelluric
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.TelluricCount
+import lucuma.core.model.group.GroupTiming
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
 import lucuma.odb.data.AltairConfiguration
@@ -139,22 +141,39 @@ object PerScienceObservationCalibrationsService:
         Option.unless(isFlamingos2Imaging(config))(CalibrationRole.Telluric).toList ++
           GeneratedDayCals.filter(_.wantedBy(config)).map(_.calibrationRole)
 
+      // The science and its tellurics are taken one right after another.  Without
+      // tellurics, the science has only daytime calibrations, which are taken
+      // whenever suits, so the group has no timing.
+      private def groupTiming(hasTellurics: Boolean): GroupTiming =
+        if hasTellurics then GroupTiming.Consecutive(strict = false) else GroupTiming.Default
+
       private def newScienceCalibrationGroup(
         pid:           Program.Id,
-        config:        CalibrationConfigSubset,
-        oid:           Observation.Id,
+        obs:           ObsExtract[CalibrationConfigSubset],
         parentGroupId: Option[Group.Id],
         parentIndex:   Option[NonNegShort]
       )(using Transaction[F]): F[Group.Id] =
         newObsCalibrationGroup(
           pid,
-          groupNameForObservation(config, oid),
+          groupNameForObservation(obs.data, obs.id),
           parentGroupId,
           parentIndex,
-          TimeSpan.Zero.some,
-          obsCalibrationGroupRoles(config),
-          oid
+          groupTiming(obs.requiresTelluric),
+          obsCalibrationGroupRoles(obs.data),
+          obs.id
         )
+
+      // Brings the group's timing in line with its tellurics, which come and go
+      // with the science configuration.  An observed one stays in the group,
+      // though the science no longer asks for any.
+      private def syncGroupTiming(
+        obs: ObsExtract[CalibrationConfigSubset],
+        gid: Group.Id
+      ): F[Unit] =
+        for
+          hasTellurics <- if obs.requiresTelluric then true.pure[F] else findGroupTellurics(gid).map(_.nonEmpty)
+          _            <- session.execute(Statements.updateGroupTiming)(groupTiming(hasTellurics).timingType, gid)
+        yield ()
 
       // The obsDuration (typically the next visit) decides the telluric count.
       private def telluricDuration(
@@ -336,8 +355,7 @@ object PerScienceObservationCalibrationsService:
             .fold(
               newScienceCalibrationGroup(
                 pid,
-                obs.data,
-                obs.id,
+                obs,
                 findParentGroupForObservation(tree, obs.id),
                 obsIndexMap.get(obs.id)
               )
@@ -503,6 +521,7 @@ object PerScienceObservationCalibrationsService:
               for
                 tResult <- syncTelluricObservation(pid, obs, gid, requiresTelluric, syncExisting = true)
                 dResult <- syncDaytimeCalibrations(pid, obs, gid)
+                _       <- syncGroupTiming(obs, gid)
               yield (tResult._1 ++ dResult._1, tResult._2 ++ dResult._2)
 
             // A new group is only created once something will go in it. An empty group
@@ -926,6 +945,7 @@ object PerScienceObservationCalibrationsService:
                                                         tResult <- if obs.requiresTelluric then syncTelluricObservation(pid, obs, gid, true, syncExisting = false)
                                                                    else (List.empty[Observation.Id], List.empty[Observation.Id]).pure[F]
                                                         dResult <- syncDaytimeCalibrations(pid, obs, gid)
+                                                        _       <- syncGroupTiming(obs, gid)
                                                       yield (tResult._1 ++ dResult._1, tResult._2 ++ dResult._2))
                                                   case (Some(gid), None) =>
                                                     // A suspended executing science keeps its group,
@@ -946,6 +966,24 @@ object PerScienceObservationCalibrationsService:
           } yield result
 
       object Statements:
+
+        // Does nothing when the timing is already of this type, so that the group
+        // isn't edited by every recalculation.  Neither type that these groups
+        // have uses the settings that are cleared.
+        val updateGroupTiming: Command[(GroupTimingType, Group.Id)] =
+          sql"""
+            UPDATE t_group
+            SET    c_timing_type       = $group_timing_type,
+                   c_strict_timing     = false,
+                   c_min_interval      = NULL,
+                   c_max_interval      = NULL,
+                   c_same_night        = false,
+                   c_min_obs_per_night = NULL,
+                   c_max_obs_per_night = NULL
+            WHERE  c_group_id = $group_id
+              AND  c_timing_type IS DISTINCT FROM $group_timing_type
+          """.command
+             .contramap((tpe, gid) => (tpe, gid, tpe))
 
         val selectSuspendedCalibrations: Query[(Group.Id, List[CalibrationRole]), Observation.Id] =
           sql"""

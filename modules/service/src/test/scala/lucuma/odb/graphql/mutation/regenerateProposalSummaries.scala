@@ -22,6 +22,7 @@ import lucuma.core.enums.TimeAccountingCategory
 import lucuma.core.model.PartnerLink
 import lucuma.core.model.Program
 import lucuma.core.model.User
+import lucuma.core.syntax.timespan.*
 import lucuma.core.util.Enumerated
 import lucuma.core.util.TimeSpan
 import lucuma.odb.data.OdbError
@@ -194,7 +195,7 @@ class regenerateProposalSummaries extends OdbSuite
       )
 
   lazy val fixture: Json =
-    decode[Json](Using.resource(Source.fromResource("lucuma/odb/summary/payload-v2.json"))(_.mkString)).toOption.get
+    decode[Json](Using.resource(Source.fromResource("lucuma/odb/summary/payload-v3.json"))(_.mkString)).toOption.get
 
   test("submission enqueues one pending job per partner"):
     for
@@ -255,7 +256,7 @@ class regenerateProposalSummaries extends OdbSuite
 
     for
       pid      <- setupProposal()
-      _        <- createGroupAs(pi, pid)
+      _        <- createGroupAs(pi, pid, maximumInterval = 2.hourTimeSpan.some)
       _        <- createGroupAs(pi, pid, minRequired = NonNegShort.unsafeFrom(1).some)
       _        <- submitProposal(pi, pid)
       prepared <- nextAll(pid)
@@ -268,6 +269,7 @@ class regenerateProposalSummaries extends OdbSuite
         val f = groupOf(fix, tpe)
         assertContains(p, f)
         assertContains(p, f, "constraints")
+        assertContains(p, f, "constraints", "timing")
       assertEquals(
         payload.downField("attachments").as[List[Json]].map(_.flatMap(_.hcursor.downField("fileName").as[String].toOption)),
         List("science.pdf", "team.pdf").asRight

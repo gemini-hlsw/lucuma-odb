@@ -2796,24 +2796,24 @@ trait DatabaseOperations { this: OdbSuite =>
     )
 
   // The `constraints` of a group's properties: an OR group with a minimum,
-  // otherwise an AND group with whichever of the rest are given, if any.
+  // otherwise an AND group, with a cadence if any of the rest are given.
   def groupConstraintsInput(
     minRequired:     Option[NonNegShort],
     minimumInterval: Option[TimeSpan] = None,
     maximumInterval: Option[TimeSpan] = None,
-    strictIntervals: Option[Boolean]  = None
+    strict:          Option[Boolean]  = None
   ): String =
     minRequired match
       case Some(n) =>
-        require(minimumInterval.isEmpty && maximumInterval.isEmpty && strictIntervals.isEmpty, "An OR group can have no other constraints.")
+        require(minimumInterval.isEmpty && maximumInterval.isEmpty && strict.isEmpty, "An OR group can have no other constraints.")
         s"constraints: { or: { minimumRequired: ${n.value} } }"
       case None    =>
-        val and = List(
+        val cadence = List(
           minimumInterval.map(ts => s"minimumInterval: { microseconds: \"${ts.toMicroseconds}\" }"),
           maximumInterval.map(ts => s"maximumInterval: { microseconds: \"${ts.toMicroseconds}\" }"),
-          strictIntervals.map(b => s"strictIntervals: $b")
+          strict.map(b => s"strict: $b")
         ).flatten
-        if and.isEmpty then "" else and.mkString("constraints: { and: { ", " ", " } }")
+        if cadence.isEmpty then "" else cadence.mkString("constraints: { and: { timing: { cadence: { ", " ", " } } } }")
 
   def createGroupAs(
     user: User,
@@ -2825,7 +2825,7 @@ trait DatabaseOperations { this: OdbSuite =>
     maximumInterval: Option[TimeSpan] = None,
     initialContents: Option[List[Either[Group.Id, Observation.Id]]] = None,
     name: Option[String] = None,
-    strictIntervals: Option[Boolean] = None
+    strict: Option[Boolean] = None
   ): IO[Group.Id] =
     query(
       user = user,
@@ -2837,7 +2837,7 @@ trait DatabaseOperations { this: OdbSuite =>
               SET: {
                 parentGroup: ${parentGroupId.asJson.spaces2}
                 parentGroupIndex: ${parentIndex.map(_.value).asJson.spaces2}
-                ${groupConstraintsInput(minRequired, minimumInterval, maximumInterval, strictIntervals)}
+                ${groupConstraintsInput(minRequired, minimumInterval, maximumInterval, strict)}
                 ${name.foldMap(n => s"name: ${n.asJson.spaces2}")}
               }
               ${

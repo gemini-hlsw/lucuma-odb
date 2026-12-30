@@ -48,7 +48,7 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
       """
     assert(js.as[GroupProgress].isLeft)
 
-  test("a window ending before it starts doesn't decode"):
+  test("a window whose latest start is before its earliest doesn't decode"):
     val valid =
       json"""
         {
@@ -56,8 +56,8 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "completed": 0,
           "required": 1,
           "nextWindow": {
-            "preferred": { "start": ${Timestamp.Min}, "end": ${Timestamp.Max} },
-            "allowed":   { "start": ${Timestamp.Min}, "end": null }
+            "preferred": { "startAfter": ${Timestamp.Min}, "startBy": ${Timestamp.Max} },
+            "allowed":   { "startAfter": ${Timestamp.Min}, "startBy": null }
           },
           "violations": []
         }
@@ -70,8 +70,8 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "completed": 0,
           "required": 1,
           "nextWindow": {
-            "preferred": { "start": ${Timestamp.Max}, "end": ${Timestamp.Min} },
-            "allowed":   { "start": ${Timestamp.Min}, "end": null }
+            "preferred": { "startAfter": ${Timestamp.Max}, "startBy": ${Timestamp.Min} },
+            "allowed":   { "startAfter": ${Timestamp.Min}, "startBy": null }
           },
           "violations": []
         }
@@ -95,7 +95,7 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
     assert(waiver("REJECTED_ELEMENT", Json.Null).as[GroupConstraintWaiver].isLeft)
     assert(waiver("INSUFFICIENT_ELEMENTS", Json.Null).as[GroupConstraintWaiver].isLeft)
 
-  test("an ongoing group must say whether it has a window, whether that has a preferred interval, and where each interval ends"):
+  test("an ongoing group must say whether it has a window, whether that has a preferred interval, and the limits of each interval"):
     val progress = (window: Json) =>
       json"""
         {
@@ -106,11 +106,12 @@ class GroupProgressSuite extends DisciplineSuite with ArbitraryInstances {
           "violations": []
         }
       """
-    val interval = json"""{ "start": ${Timestamp.Min}, "end": null }"""
+    val interval = json"""{ "startAfter": ${Timestamp.Min}, "startBy": null }"""
     assert(progress(json"""{ "preferred": null, "allowed": $interval }""").as[GroupProgress].isRight)
     assert(progress(json"""{ "allowed": $interval }""").as[GroupProgress].isLeft)
-    assert(progress(json"""{ "preferred": null, "allowed": { "start": ${Timestamp.Min} } }""").as[GroupProgress].isLeft)
-    assert(progress(json"""{ "preferred": { "start": ${Timestamp.Min} }, "allowed": $interval }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": null, "allowed": { "startAfter": ${Timestamp.Min} } }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": null, "allowed": { "startBy": null } }""").as[GroupProgress].isLeft)
+    assert(progress(json"""{ "preferred": { "startAfter": ${Timestamp.Min} }, "allowed": $interval }""").as[GroupProgress].isLeft)
     assert(progress(Json.Null).as[GroupProgress].isRight)
     assert(progress(Json.Null).mapObject(_.remove("nextWindow")).as[GroupProgress].isLeft)
 

@@ -1,7 +1,8 @@
 // Copyright (c) 2016-2026 Association of Universities for Research in Astronomy, Inc. (AURA)
 // For license information see LICENSE or https://opensource.org/licenses/BSD-3-Clause
 
-package lucuma.odb.graphql.query
+package lucuma.odb.graphql
+package query
 
 import cats.effect.IO
 import cats.effect.Resource
@@ -15,9 +16,11 @@ import lucuma.core.model.Group
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.User
+import lucuma.core.model.Visit
 import lucuma.core.syntax.string.*
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
+import lucuma.core.util.Timestamp
 import lucuma.itc.IntegrationTime
 import lucuma.odb.util.Codecs.observation_id
 import skunk.syntax.all.*
@@ -75,7 +78,7 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
       minimumInterval = minI,
       maximumInterval = maxI,
       initialContents = Some(oids.map(_.asRight)),
-      strictIntervals = Option.when(strict)(true)
+      strict          = Option.when(strict)(true)
     )
 
   // Runs `body` as `root`'s tree is written to t_group_standing_calc, after
@@ -128,16 +131,39 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
       )
     )
 
+  // When the observation started: its first execution event other than a slew.
+  def startTime(oid: Observation.Id): IO[Timestamp] =
+    query(pi, s"""query { observation(observationId: "$oid") { execution { timestamps { startTime } } } }""")
+      .map(_.hcursor.downFields("observation", "execution", "timestamps", "startTime").require[Timestamp])
+
   // Moves an observation's execution two hours into the past, as if that much
-  // time had gone by since.  Nothing marks the tree.
+  // time had gone by since.  The visit times follow from the events, but those
+  // of the steps don't.  Nothing marks the tree: the steps are moved without
+  // their triggers, which would.
   def ageVisits(oid: Observation.Id): IO[Unit] =
     withSession: s =>
-      s.execute(sql"""
-        UPDATE t_visit
-        SET    c_start = c_start - interval '2 hours',
-               c_end   = c_end   - interval '2 hours'
-        WHERE  c_observation_id = $observation_id
-      """.command)(oid).void
+      s.transaction.surround:
+        s.execute(sql"""
+          UPDATE t_execution_event
+          SET    c_client_time   = c_client_time   - interval '2 hours',
+                 c_recorded_time = c_recorded_time - interval '2 hours'
+          WHERE  c_observation_id = $observation_id
+        """.command)(oid) *>
+        s.execute(sql"SET LOCAL session_replication_role = 'replica'".command) *>
+        s.execute(sql"""
+          UPDATE t_step_execution
+          SET    c_first_event_time = c_first_event_time - interval '2 hours',
+                 c_last_event_time  = c_last_event_time  - interval '2 hours'
+          WHERE  c_observation_id = $observation_id
+        """.command)(oid).void
+
+  // Takes the observation's first acquisition step alone, in a new visit.
+  def acquireObservation(oid: Observation.Id): IO[Visit.Id] =
+    for
+      s <- firstAcquisitionStepId(serviceUser, oid)
+      v <- recordVisitAs(serviceUser, oid)
+      _ <- addEndStepEvent(s, v)
+    yield v
 
   def startObservation(oid: Observation.Id): IO[Unit] =
     for

@@ -5,6 +5,8 @@ package lucuma.odb.graphql.query
 
 import cats.effect.IO
 import cats.syntax.foldable.*
+import cats.syntax.order.*
+import cats.syntax.traverse.*
 import io.circe.Json
 import io.circe.literal.*
 import io.circe.syntax.*
@@ -26,6 +28,7 @@ import lucuma.odb.util.Codecs.core_timestamp
 import lucuma.odb.util.Codecs.group_constraint_waiver_id
 import lucuma.odb.util.Codecs.group_id
 import lucuma.odb.util.Codecs.observation_id
+import lucuma.odb.util.Codecs.step_id
 import lucuma.odb.util.Codecs.user_id
 import skunk.codec.boolean.bool
 import skunk.codec.temporal.date
@@ -44,7 +47,7 @@ class groupProgress extends GroupTestSupport:
             status
             completed
             required
-            nextWindow { preferred { start end } allowed { start end } }
+            nextWindow { preferred { startAfter startBy } allowed { startAfter startBy } }
             violations { code }
           } }
         }
@@ -59,7 +62,7 @@ class groupProgress extends GroupTestSupport:
       .map(_.hcursor.downFields("observation", "execution", "timestamps", "completionTime").require[Timestamp])
 
   def setSameNight(gid: Group.Id): IO[Unit] =
-    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { sameNight: true } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
+    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { noTiming: { nights: { type: SAME_NIGHT } } } } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   def setOrdered(gid: Group.Id): IO[Unit] =
     query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { ordered: true } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
@@ -103,20 +106,22 @@ class groupProgress extends GroupTestSupport:
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2), minI = Some(1.hrTimeSpan))
       _  <- completeObservation(o1)
+      s  <- startTime(o1)
       t  <- completionTime(o1)
       js <- progress(g)
     yield assertEquals(
       js.hcursor.downField("nextWindow").focus,
-      Some(json"""{ "preferred": { "start": ${t +| 1.hrTimeSpan}, "end": null }, "allowed": { "start": $t, "end": null } }""")
+      Some(json"""{ "preferred": { "startAfter": ${s +| 1.hrTimeSpan}, "startBy": null }, "allowed": { "startAfter": $t, "startBy": null } }""")
     )
 
-  test("ongoing: the preferred window runs from the completion to the maximum interval"):
+  test("ongoing: the preferred window runs from the completion to the maximum interval after the start"):
     for
       p  <- createProgram
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan))
       _  <- completeObservation(o1)
+      s  <- startTime(o1)
       t  <- completionTime(o1)
       js <- progress(g)
     yield assertEquals(
@@ -127,13 +132,35 @@ class groupProgress extends GroupTestSupport:
           "completed": 1,
           "required": 2,
           "nextWindow": {
-            "preferred": { "start": $t, "end": ${t +| 1.hrTimeSpan} },
-            "allowed":   { "start": $t, "end": null }
+            "preferred": { "startAfter": $t, "startBy": ${s +| 1.hrTimeSpan} },
+            "allowed":   { "startAfter": $t, "startBy": null }
           },
           "violations": []
         }
       """
     )
+
+  test("a cadence is measured from the start of the science, after the acquisition"):
+    for
+      p  <- createProgram
+      o1 <- newObservation(p)
+      o2 <- newObservation(p)
+      g  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan))
+      ss <- scienceStepIds(serviceUser, o1)
+      v  <- acquireObservation(o1)
+      a  <- progress(g)
+      _  <- ss.traverse(sid => addEndStepEvent(sid, v))
+      e  <- startTime(o1)
+      s  <- withSession(_.unique(sql"SELECT MIN(c_effective_time) FROM t_execution_event WHERE c_step_id = $step_id".query(core_timestamp))(ss.head))
+      js <- progress(g)
+    yield
+      assertEquals(a.hcursor.downField("status").require[String], "ONGOING")
+      assertEquals(a.hcursor.downField("nextWindow").focus, Some(Json.Null))
+      assert(e < s, "its execution starts with the acquisition")
+      assertEquals(
+        js.hcursor.downFields("nextWindow", "preferred", "startBy").require[Timestamp],
+        s +| 1.hrTimeSpan
+      )
 
   test("complete: the minimum is met"):
     for
@@ -428,7 +455,7 @@ class groupProgress extends GroupTestSupport:
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2))
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { maximumObservationsPerNight: 1 } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { noTiming: { nights: { type: PER_NIGHT, maximum: 1 } } } } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- completeObservation(o1)
       _  <- completeObservation(o2)
       c  <- completionTime(o1)
@@ -524,7 +551,7 @@ class groupProgress extends GroupTestSupport:
       o1 <- newObservation(p)
       o2 <- newObservation(p)
       g  <- group(p, List(o1, o2))
-      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { maximumObservationsPerNight: 1 } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
+      _  <- query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { noTiming: { nights: { type: PER_NIGHT, maximum: 1 } } } } } }, WHERE: { id: { EQ: "$g" } } }) { groups { id } } }""")
       _  <- completeObservation(o1)
       _  <- completeObservation(o2)
       c  <- completionTime(o1)
@@ -567,7 +594,7 @@ class groupProgress extends GroupTestSupport:
       js <- progress(g)
     yield assertEquals(
       js.hcursor.downFields("violations").focus.get,
-      json"""[{ "code": "SAME_NIGHT_MULTIPLE_SITES" }]"""
+      json"""[{ "code": "MULTIPLE_SITES" }]"""
     )
 
   test("an observation declared complete without ever having been observed is left out"):
@@ -584,21 +611,21 @@ class groupProgress extends GroupTestSupport:
       (Some(Json.fromString("COMPLETE")), Some(Json.fromInt(1)))
     )
 
-  test("a visitor observation completes where its time charge ends"):
+  test("a visitor observation starts at its slew, and completes where its time charge ends"):
     for
       p  <- createProgram
       t  <- createTargetWithProfileAs(pi, p)
-      o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.ZorroSpeckle, t)
+      o1 <- createVisitorModeObservationAs(pi, p, VisitorObservingModeType.AlopekeSpeckle, t)
       o2 <- newObservation(p)
-      g  <- group(p, List(o1, o2), minI = Some(1.hrTimeSpan))
+      g  <- group(p, List(o1, o2), minI = Some(3.hrTimeSpan))
       _  <- addSlewEventAs(serviceUser, o1, SlewStage.StartSlew)
       _  <- declareCompleteDirectly(o1)
       _  <- setVisitorEndDirectly(o1, 2.hrTimeSpan)
       c  <- completionTime(o1) // the slew
       js <- progress(g)
     yield assertEquals(
-      js.hcursor.downFields("nextWindow", "preferred", "start").focus,
-      Some(c +| 3.hrTimeSpan).map(_.asJson)
+      List("preferred", "allowed").map(i => js.hcursor.downFields("nextWindow", i, "startAfter").focus),
+      List(c +| 3.hrTimeSpan, c +| 2.hrTimeSpan).map(t => Some(t.asJson))
     )
 
   test("empty: a group with only inactive observations"):
@@ -635,10 +662,10 @@ class groupProgress extends GroupTestSupport:
     s"""
       query {
         group(groupId: "$gid") {
-          constraints { ... on AndGroupConstraints { strictIntervals } }
+          constraints { ... on AndGroupConstraints { timing { ... on CadenceTiming { strict } } } }
           progress { calculationState value {
             status
-            nextWindow { preferred { start end } allowed { start end } }
+            nextWindow { preferred { startAfter startBy } allowed { startAfter startBy } }
             violations { code }
             permitted { code element { observationId } }
           } }
@@ -649,11 +676,11 @@ class groupProgress extends GroupTestSupport:
   def strictness(gid: Group.Id): IO[Json] =
     queryProgress(pi, strictnessQuery(gid)).map(_.hcursor.downField("group").focus.getOrElse(Json.Null))
 
-  def setStrictIntervals(gid: Group.Id, strict: Boolean): IO[Unit] =
-    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { strictIntervals: $strict } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
+  def setStrict(gid: Group.Id, strict: Boolean): IO[Unit] =
+    query(pi, s"""mutation { updateGroups(input: { SET: { constraints: { and: { timing: { cadence: { strict: $strict } } } } }, WHERE: { id: { EQ: "$gid" } } }) { groups { id } } }""").void
 
   // A group whose second observation started within the minimum interval of
-  // the first's completion.
+  // the first's start.
   def shortGap(strict: Boolean): IO[(Group.Id, Observation.Id)] =
     for
       p  <- createProgram
@@ -664,14 +691,14 @@ class groupProgress extends GroupTestSupport:
       _  <- startObservation(o2)
     yield (g, o1)
 
-  test("intervals aren't strict unless set"):
+  test("a cadence isn't strict unless set"):
     for
       p  <- createProgram
-      g  <- group(p, Nil)
+      g  <- group(p, Nil, minI = Some(1.hrTimeSpan))
       js <- strictness(g)
-    yield assertEquals(js.hcursor.downFields("constraints", "strictIntervals").require[Boolean], false)
+    yield assertEquals(js.hcursor.downFields("constraints", "timing", "strict").require[Boolean], false)
 
-  test("a short gap in a group whose intervals aren't strict is permitted"):
+  test("a short gap in a cadence that isn't strict is permitted"):
     for
       (g, o1) <- shortGap(strict = false)
       js      <- strictness(g)
@@ -684,19 +711,19 @@ class groupProgress extends GroupTestSupport:
         json"""[{ "code": "MINIMUM_INTERVAL", "element": { "observationId": $o1 } }]"""
       )
 
-  test("making the intervals strict makes a permitted violation count, and back"):
+  test("making a cadence strict makes a permitted violation count, and back"):
     for
       (g, o1) <- shortGap(strict = false)
-      _       <- setStrictIntervals(g, true)
+      _       <- setStrict(g, true)
       strict  <- strictness(g)
-      _       <- setStrictIntervals(g, false)
+      _       <- setStrict(g, false)
       lenient <- strictness(g)
     yield
       assertEquals(
         strict,
         json"""
           {
-            "constraints": { "strictIntervals": true },
+            "constraints": { "timing": { "strict": true } },
             "progress": {
               "status": "UNSCHEDULABLE",
               "nextWindow": null,
@@ -709,7 +736,7 @@ class groupProgress extends GroupTestSupport:
       assertEquals(lenient.hcursor.downFields("progress", "status").require[String], "ONGOING")
       assertEquals(lenient.hcursor.downFields("progress", "permitted").focus.get.asArray.map(_.size), Some(1))
 
-  test("a missed maximum interval leaves the allowed window open, and ends the preferred one"):
+  test("a missed maximum interval leaves the allowed window open, and is the latest preferred start"):
     for
       p  <- createProgram
       o1 <- newObservation(p)
@@ -717,6 +744,7 @@ class groupProgress extends GroupTestSupport:
       g  <- group(p, List(o1, o2), maxI = Some(1.hrTimeSpan))
       _  <- completeObservation(o1)
       _  <- ageVisits(o1)
+      s  <- startTime(o1)
       t  <- completionTime(o1)
       js <- strictness(g)
     yield assertEquals(
@@ -725,8 +753,8 @@ class groupProgress extends GroupTestSupport:
         {
           "status": "ONGOING",
           "nextWindow": {
-            "preferred": { "start": $t, "end": ${t +| 1.hrTimeSpan} },
-            "allowed":   { "start": $t, "end": null }
+            "preferred": { "startAfter": $t, "startBy": ${s +| 1.hrTimeSpan} },
+            "allowed":   { "startAfter": $t, "startBy": null }
           },
           "violations": [],
           "permitted": [{ "code": "MAXIMUM_INTERVAL", "element": { "observationId": $o1 } }]
