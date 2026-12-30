@@ -137,16 +137,25 @@ trait GroupTestSupport extends ExecutionTestSupportForGmos:
       .map(_.hcursor.downFields("observation", "execution", "timestamps", "startTime").require[Timestamp])
 
   // Moves an observation's execution two hours into the past, as if that much
-  // time had gone by since.  The visit times follow from the events.  Nothing
-  // marks the tree.
+  // time had gone by since.  The visit times follow from the events, but those
+  // of the steps don't.  Nothing marks the tree: the steps are moved without
+  // their triggers, which would.
   def ageVisits(oid: Observation.Id): IO[Unit] =
     withSession: s =>
-      s.execute(sql"""
-        UPDATE t_execution_event
-        SET    c_client_time   = c_client_time   - interval '2 hours',
-               c_recorded_time = c_recorded_time - interval '2 hours'
-        WHERE  c_observation_id = $observation_id
-      """.command)(oid).void
+      s.transaction.surround:
+        s.execute(sql"""
+          UPDATE t_execution_event
+          SET    c_client_time   = c_client_time   - interval '2 hours',
+                 c_recorded_time = c_recorded_time - interval '2 hours'
+          WHERE  c_observation_id = $observation_id
+        """.command)(oid) *>
+        s.execute(sql"SET LOCAL session_replication_role = 'replica'".command) *>
+        s.execute(sql"""
+          UPDATE t_step_execution
+          SET    c_first_event_time = c_first_event_time - interval '2 hours',
+                 c_last_event_time  = c_last_event_time  - interval '2 hours'
+          WHERE  c_observation_id = $observation_id
+        """.command)(oid).void
 
   // Takes the observation's first acquisition step alone, in a new visit.
   def acquireObservation(oid: Observation.Id): IO[Visit.Id] =

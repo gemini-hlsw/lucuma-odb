@@ -263,17 +263,12 @@ object GroupProgressService:
           END,
           COALESCE(
             (
-              SELECT MIN(e.c_effective_time)
-              FROM   t_execution_event e
-              WHERE  e.c_observation_id = o.c_observation_id
-                AND  e.c_step_id = (
-                       SELECT p.c_step_id
-                       FROM   t_step_execution p
-                       WHERE  p.c_observation_id = o.c_observation_id
-                         AND  p.c_sequence_type  = 'science'
-                       ORDER BY p.c_execution_order
-                       LIMIT 1
-                     )
+              SELECT p.c_first_event_time
+              FROM   t_step_execution p
+              WHERE  p.c_observation_id = o.c_observation_id
+                AND  p.c_sequence_type  = 'science'
+              ORDER BY p.c_execution_order
+              LIMIT 1
             ),
             (
               SELECT MIN(v.c_start)
