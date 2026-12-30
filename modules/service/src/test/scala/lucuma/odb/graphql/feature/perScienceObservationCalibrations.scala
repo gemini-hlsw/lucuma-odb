@@ -3881,6 +3881,44 @@ class perScienceObservationCalibrations
       assert(pinExists,   "daytime pinhole must survive telluricType NO_TELLURIC")
       assert(groupExists, "the group still holds the daytime pinhole")
 
+  test("a calibration group is consecutive only while it has tellurics"):
+    for
+      pid     <- createProgramAs(pi)
+      tid     <- createTargetWithProfileAs(pi, pid)
+      _       <- seedGnirsXdSmartGcal
+      oid     <- createGnirsXdObservationAs(pi, pid, tid)
+      _       <- runObscalcUpdate(pid, oid)
+      _       <- recalculateCalibrations(pid, when, oid)
+      groupId <- queryObservation(oid).map(_.groupId.get)
+      timing   = (tag: String) =>
+                   setTelluricType(oid, "gnirsSpectroscopy", tag) *>
+                     recalculateCalibrations(pid, when, oid) *>
+                     queryGroupTiming(groupId)
+      before  <- queryGroupTiming(groupId)
+      off     <- timing("NO_TELLURIC")
+      on      <- timing("HOT")
+    yield assertEquals((before, off, on), (GroupTimingType.Consecutive, GroupTimingType.NoTiming, GroupTimingType.Consecutive))
+
+  test("a calibration group with an observed telluric stays consecutive when the science asks for no more"):
+    for
+      pid      <- createProgramAs(pi)
+      tid      <- createTargetWithProfileAs(pi, pid)
+      _        <- seedGnirsXdSmartGcal
+      oid      <- createGnirsXdObservationAs(pi, pid, tid)
+      _        <- runObscalcUpdate(pid, oid)
+      _        <- recalculateCalibrations(pid, when, oid)
+      _        <- sleep >> resolveTelluricTargets
+      groupId  <- queryObservation(oid).map(_.groupId.get)
+      telluric <- calibrationObservationFor(oid, CalibrationRole.Telluric).map(_.get)
+      _        <- recordVisitAs(serviceUser, telluric)
+      _        <- setTelluricType(oid, "gnirsSpectroscopy", "NO_TELLURIC")
+      _        <- recalculateCalibrations(pid, when, oid)
+      exists   <- queryObservationExists(telluric)
+      timing   <- queryGroupTiming(groupId)
+    yield
+      assert(exists, "the observed telluric stays")
+      assertEquals(timing, GroupTimingType.Consecutive)
+
   // An invalidation that lands while a worker is resolving bumps
   // c_last_invalidation but leaves the row 'calculating' (V1072), The row must go
   // back to 'pending'

@@ -19,6 +19,7 @@ import lucuma.core.enums.GcalContinuum
 import lucuma.core.enums.GcalDiffuser
 import lucuma.core.enums.GcalFilter
 import lucuma.core.enums.GcalShutter
+import lucuma.core.enums.GroupTimingType
 import lucuma.core.enums.ObservationWorkflowState
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
@@ -180,6 +181,27 @@ class calibrations_f2ImagingDaytimeFlat
           }"""
     ).void
 
+  private def switchToFlamingos2LongSlit(oid: Observation.Id): IO[Unit] =
+    query(
+      pi,
+      s"""mutation {
+            updateObservations(input: {
+              WHERE: { id: { EQ: "$oid" } }
+              SET: {
+                observingMode: {
+                  flamingos2LongSlit: {
+                    disperser: R1200_HK
+                    filter: J_LOW
+                    fpu: LONG_SLIT_2
+                  }
+                }
+              }
+            }) {
+              observations { id }
+            }
+          }"""
+    ).void
+
   private def expectSubtitleRefusedFor(user: User, oid: Observation.Id): IO[Unit] =
     expectIor(
       user,
@@ -223,6 +245,26 @@ class calibrations_f2ImagingDaytimeFlat
       assertEquals(flatObs.calibrationRole, Some(CalibrationRole.DaytimeFlat))
       assertEquals(tellurics, Nil)
       assertEquals(asterism, Nil)
+
+  test("a group with only a daytime flat has no timing, until the science needs tellurics"):
+    for
+      (pid, oid, _) <- setup
+      gid           <- queryObservation(oid).map(_.groupId.get)
+      imaging       <- queryGroupTiming(gid)
+      _             <- recalculateCalibrations(pid, when, oid)
+      again         <- queryGroupTiming(gid)
+      _             <- switchToFlamingos2LongSlit(oid)
+      _             <- runObscalcUpdate(pid, oid)
+      _             <- recalculateCalibrations(pid, when, oid)
+      gid2          <- queryObservation(oid).map(_.groupId.get)
+      tellurics     <- calibrationObservationsFor(oid, CalibrationRole.Telluric)
+      longSlit      <- queryGroupTiming(gid2)
+    yield
+      assertEquals(imaging, GroupTimingType.NoTiming)
+      assertEquals(again, GroupTimingType.NoTiming)
+      assert(tellurics.nonEmpty, "long slit science should get a telluric")
+      assertEquals(gid2, gid)
+      assertEquals(longSlit, GroupTimingType.Consecutive)
 
   test("daytime flat carries the science filters"):
     for

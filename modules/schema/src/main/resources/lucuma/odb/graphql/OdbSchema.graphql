@@ -16654,10 +16654,11 @@ that the group uses.  When the last observation is a visitor instrument's, which
 records only its slews, it is taken to have finished if another observation takes
 the telescope, unless it slews back afterwards.
 
-The groups that the ODB creates for the calibrations of an observation are
-checked night by night instead, since the science may take several nights.  Each
-night with science has a sequence of its own, and needs a telluric (if the group
-has any).  A telluric on a night without science is wasted, but breaks nothing.
+The groups that the ODB creates for an observation and its tellurics are checked
+night by night instead, since the science may take several nights.  Each night
+with science has a sequence of its own, and needs a telluric (unless they are all
+declined).  A telluric on a night without science is wasted, but breaks nothing.
+When the observation has only daytime calibrations, its group has no timing.
 """
 type ConsecutiveTiming implements GroupTiming {
   "Always `CONSECUTIVE`."

@@ -92,7 +92,23 @@ CREATE TRIGGER group_standing_visitor_start_mark_trigger
 -- 1. A maximum interval of zero meant consecutive, which has no intervals or
 --    night limits of its own.  (It was never a same-night group too, since a
 --    maximum interval rules that out.)  The minimum can only have been zero
---    or unset.  This includes the per-observation calibration groups.
+--    or unset.
+--
+--    The per-observation calibration groups had one too, but only the tellurics
+--    are taken along with the science.  A group with none has no timing.
+UPDATE t_group g
+SET    c_min_interval = NULL,
+       c_max_interval = NULL
+WHERE  g.c_system
+AND    g.c_max_interval = interval '0'
+AND    NOT EXISTS (
+  SELECT 1
+  FROM   t_observation o
+  WHERE  o.c_group_id         = g.c_group_id
+  AND    o.c_calibration_role = 'telluric'
+  AND    o.c_existence        = 'present'
+);
+
 UPDATE t_group
 SET    c_timing_type       = 'consecutive',
        c_min_interval      = NULL,
