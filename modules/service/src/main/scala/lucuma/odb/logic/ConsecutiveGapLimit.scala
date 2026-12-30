@@ -4,10 +4,11 @@
 package lucuma.odb.logic
 
 import cats.Order.catsKernelOrderingForOrder
-import cats.syntax.all.*
 import lucuma.core.syntax.timespan.*
 import lucuma.core.util.TimeSpan
 import lucuma.core.util.Timestamp
+
+import scala.collection.immutable.SortedMap
 
 /**
  * The longest delay allowed in a consecutive group, beyond the setup of the next
@@ -24,19 +25,27 @@ import lucuma.core.util.Timestamp
  */
 final case class ConsecutiveGapLimit(
   initial: TimeSpan,
-  changes: Map[Timestamp, TimeSpan] = Map.empty
+  changes: SortedMap[Timestamp, TimeSpan] = SortedMap.empty
 ):
 
   /** The limit on a gap that began at `t`. */
   def at(t: Timestamp): TimeSpan =
-    changes.filter((from, _) => from <= t).maxByOption(_._1).fold(initial)(_._2)
+    changes.rangeTo(t).lastOption.fold(initial)(_._2)
 
 object ConsecutiveGapLimit:
 
   /**
    * The limit in use.  To change it, add an entry to `changes` with a time
    * after the change is deployed.  Never edit or remove an existing one, which
-   * would change the results of groups already observed.
+   * would change the results of groups already observed.  For example, for 45
+   * minutes from a time when it is day at both sites, so that no night has two
+   * limits:
+   *
+   * {{{
+   * changes = SortedMap(
+   *   Timestamp.unsafeFromInstantTruncated(Instant.parse("2027-02-01T18:00:00Z")) -> 45.minTimeSpan
+   * )
+   * }}}
    */
   val Current: ConsecutiveGapLimit =
     ConsecutiveGapLimit(initial = 30.minTimeSpan)

@@ -40,6 +40,7 @@ import lucuma.odb.service.TimeAccountingService.nauticalTwilight
 import munit.FunSuite
 
 import java.time.Instant
+import scala.collection.immutable.SortedMap
 
 class GroupProgressEvaluatorSuite extends FunSuite:
 
@@ -1713,9 +1714,12 @@ class GroupProgressEvaluatorSuite extends FunSuite:
     assertEquals(sequence(g(done(3, t0 +| hours(2) +| minutes(10))), t0 +| hours(3), o).progress.located, List(broken(1)))
 
   test("consecutive: each gap is judged by the limit in force when it began"):
-    val limit = ConsecutiveGapLimit(minutes(30), Map(t0 +| hours(2) -> minutes(10)))
+    val limit = ConsecutiveGapLimit(minutes(30), SortedMap(t0 +| hours(2) -> minutes(10)))
     assertEquals(limit.at(t0), minutes(30))
     assertEquals(limit.at(t0 +| hours(2)), minutes(10))
+    val later = limit.copy(changes = limit.changes + (t0 +| hours(1) -> minutes(20)))
+    assertEquals(later.at(t0 +| minutes(90)), minutes(20))
+    assertEquals(later.at(t0 +| hours(3)), minutes(10))
     // Both gaps are 20 minutes; only the second begins after the change.
     val g = consecutive(1, List(done(1, t0), done(2, t0 +| hours(2), start = Some(t0 +| minutes(20))), done(3, t0 +| hours(2) +| minutes(20))))
     assertEquals(sequence(g, t0 +| hours(3), limit = limit).progress.located, List(broken(2)))
