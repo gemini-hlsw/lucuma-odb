@@ -7,8 +7,9 @@ package arb
 
 import cats.data.NonEmptyList
 import eu.timepit.refined.types.numeric.PosInt
-import lucuma.core.enums.FixedGridShape
+import lucuma.core.enums.FixedGridOrder
 import lucuma.core.enums.RandomOffsetShape
+import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
 import lucuma.core.math.arb.ArbAngle
@@ -65,12 +66,16 @@ trait ArbTelescopeConfigGeneratorInput:
   given Arbitrary[TelescopeConfigGeneratorInput.FixedGridInput] =
     Arbitrary:
       val step = Gen.choose(1L, 60_000_000L).map(Angle.signedMicroarcseconds.reverseGet)
+      val size = Gen.choose(1, 6).map(OffsetGenerator.FixedGrid.Size.unsafeFrom)
       for
-        sh <- arbitrary[FixedGridShape]
+        r  <- size
+        n  <- size
         sp <- step
         sq <- step
-        c  <- arbitrary[Option[Offset]]
-      yield TelescopeConfigGeneratorInput.FixedGridInput(sh, sp, sq, c)
+        c  <- arbitrary[Offset]
+        a  <- arbitrary[Boolean]
+        o  <- arbitrary[FixedGridOrder]
+      yield TelescopeConfigGeneratorInput.FixedGridInput(OffsetGenerator.FixedGrid(r, n, sp, sq, c, a, o))
 
   given Arbitrary[TelescopeConfigGeneratorInput] =
     Arbitrary:

@@ -1167,13 +1167,16 @@ class createObservation_GmosImaging extends OdbSuite:
                 generators {
                   generatorType
                   fixedGrid {
-                    shape
+                    rows
+                    columns
                     stepP { arcseconds }
                     stepQ { arcseconds }
                     center {
                       p { arcseconds }
                       q { arcseconds }
                     }
+                    addCenter
+                    order
                   }
                 }
               }
@@ -1203,7 +1206,7 @@ class createObservation_GmosImaging extends OdbSuite:
       }
     """
 
-  test("can create with fixed grid object and sky generators"):
+  test("can create with fixed grid generators, an extra center on an odd grid is dropped"):
     createProgramAs(pi).flatMap: pid =>
       createTargetAs(pi, pid).flatMap: tid =>
         expect(pi, s"""
@@ -1211,8 +1214,8 @@ class createObservation_GmosImaging extends OdbSuite:
             createObservation(input: ${fixedGridImagingInput(
               pid,
               tid,
-              "{ shape: THREE_BY_THREE, stepP: { arcseconds: 15.0 }, stepQ: { arcseconds: 10.0 } }",
-              "{ shape: TWO_BY_TWO_CENTER, stepP: { arcseconds: 30.0 }, stepQ: { arcseconds: 30.0 }, center: { p: { arcseconds: 270.0 }, q: { arcseconds: 270.0 } } }"
+              "{ rows: 3, columns: 3, stepP: { arcseconds: 15.0 }, stepQ: { arcseconds: 10.0 }, addCenter: true }",
+              "{ rows: 2, columns: 2, addCenter: true, stepP: { arcseconds: 30.0 }, stepQ: { arcseconds: 30.0 }, center: { p: { arcseconds: 270.0 }, q: { arcseconds: 270.0 } } }"
             )}) {
               observation { $fixedGridSelection }
             }
@@ -1223,24 +1226,30 @@ class createObservation_GmosImaging extends OdbSuite:
               "observation": ${fixedGridResult(
                 json"""
                   {
-                    "shape": "THREE_BY_THREE",
+                    "rows": 3,
+                    "columns": 3,
                     "stepP": { "arcseconds": 15 },
                     "stepQ": { "arcseconds": 10 },
                     "center": {
                       "p": { "arcseconds": 0 },
                       "q": { "arcseconds": 0 }
-                    }
+                    },
+                    "addCenter": false,
+                    "order": "RINGS"
                   }
                 """,
                 json"""
                   {
-                    "shape": "TWO_BY_TWO_CENTER",
+                    "rows": 2,
+                    "columns": 2,
                     "stepP": { "arcseconds": 30 },
                     "stepQ": { "arcseconds": 30 },
                     "center": {
                       "p": { "arcseconds": 270 },
                       "q": { "arcseconds": 270 }
-                    }
+                    },
+                    "addCenter": true,
+                    "order": "RINGS"
                   }
                 """
               )}
@@ -1259,8 +1268,8 @@ class createObservation_GmosImaging extends OdbSuite:
               createObservation(input: ${fixedGridImagingInput(
                 pid,
                 tid,
-                "{ shape: TWO_BY_TWO, stepP: { arcseconds: 0.0 }, stepQ: { arcseconds: -1.0 } }",
-                "{ shape: TWO_BY_TWO, stepP: { arcseconds: 1.0 }, stepQ: { arcseconds: 1.0 } }"
+                "{ rows: 2, columns: 2, stepP: { arcseconds: 0.0 }, stepQ: { arcseconds: -1.0 } }",
+                "{ rows: 2, columns: 2, stepP: { arcseconds: 1.0 }, stepQ: { arcseconds: 1.0 } }"
               )}) {
                 observation { id }
               }

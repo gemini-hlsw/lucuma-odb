@@ -23,7 +23,7 @@ class imagingSegments extends OdbSuite:
         generators {
           generatorType
           random { seed count }
-          fixedGrid { shape }
+          fixedGrid { rows columns }
           enumerated { values { offset { p { arcseconds } } guiding } }
         }
         segments { generator purpose count guiding }
@@ -96,7 +96,7 @@ class imagingSegments extends OdbSuite:
     json"""{ "generatorType": "RANDOM", "random": { "seed": $seed, "count": $count }, "fixedGrid": null, "enumerated": null }"""
 
   private val Grid: Json =
-    json"""{ "generatorType": "FIXED_GRID", "random": null, "fixedGrid": { "shape": "TWO_BY_TWO" }, "enumerated": null }"""
+    json"""{ "generatorType": "FIXED_GRID", "random": null, "fixedGrid": { "rows": 2, "columns": 2 }, "enumerated": null }"""
 
   private val Listed: Json =
     json"""
@@ -120,7 +120,7 @@ class imagingSegments extends OdbSuite:
   private val FourGenerators: String =
     """
       generators: [
-        { fixedGrid: { shape: TWO_BY_TWO, stepP: { arcseconds: 10 }, stepQ: { arcseconds: 10 } } },
+        { fixedGrid: { rows: 2, columns: 2, stepP: { arcseconds: 10 }, stepQ: { arcseconds: 10 } } },
         { random: { size: { arcseconds: 10 }, seed: 1, count: 3 } },
         { random: { size: { arcseconds: 10 }, center: { p: { arcseconds: 300 }, q: { arcseconds: 0 } }, seed: 2 } },
         { enumerated: { values: [ { offset: { p: { arcseconds: 30 }, q: { arcseconds: 0 } }, guiding: DISABLED } ] } }
@@ -287,8 +287,19 @@ class imagingSegments extends OdbSuite:
   rejected("all on sky", "{ generator: 0, purpose: OBJECT, count: 1 }, { generator: 1, purpose: SKY }", "Only an object segment may take all the positions.")
   rejected("all beside another object segment", "{ generator: 0, purpose: OBJECT }, { generator: 1, purpose: OBJECT, count: 1 }", "When a segment takes all the positions, every other segment must be sky.")
   rejected("guiding on a list of positions", "{ generator: 0, purpose: OBJECT, count: 1 }, { generator: 3, purpose: SKY, count: 1, guiding: ENABLED }", "A segment on an explicit list of positions uses the guide state of each position.")
-  test("invalid: too many positions in a spiral or uniform count"):
+  test("invalid: a fixed grid of more than 100 rows"):
+    for
+      oid <- create("{ grouped: { } }")
+      _   <- expect(
+               pi,
+               updateQuery(oid, "{ grouped: { pattern: { generators: [ { fixedGrid: { rows: 101, columns: 1, stepP: { arcseconds: 1 }, stepQ: { arcseconds: 1 } } } ] segments: [ { generator: 0, purpose: OBJECT, count: 1 } ] } } }"),
+               List("Argument 'input.SET.observingMode.gmosSouthImaging.variant.grouped.pattern.generators' is invalid: at index 0: Argument 'fixedGrid' is invalid: 'fixedGrid' rows must be between 1 and 100.").asLeft
+             )
+    yield ()
+
+  test("invalid: too many positions in a spiral or uniform count, or a fixed grid"):
     List(
+      "fixedGrid: { rows: 40, columns: 30, stepP: { arcseconds: 1 }, stepQ: { arcseconds: 1 } }",
       "spiral: { size: { arcseconds: 10 }, count: 1001 }",
       "uniform: { cornerA: { p: { arcseconds: 1 }, q: { arcseconds: 1 } }, cornerB: { p: { arcseconds: 0 }, q: { arcseconds: 0 } }, count: 1001 }"
     ).traverse_ : generator =>

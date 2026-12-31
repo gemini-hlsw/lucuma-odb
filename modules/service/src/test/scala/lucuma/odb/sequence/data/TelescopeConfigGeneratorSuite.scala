@@ -4,7 +4,7 @@
 package lucuma.odb.sequence.data
 
 import eu.timepit.refined.types.numeric.PosInt
-import lucuma.core.enums.FixedGridShape
+import lucuma.core.enums.FixedGridOrder
 import lucuma.core.enums.RandomOffsetShape
 import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
@@ -22,17 +22,51 @@ class TelescopeConfigGeneratorSuite extends FunSuite:
   ): Offset =
     Offset.signedMicroarcseconds.reverseGet((p * 1_000_000, q * 1_000_000))
 
+  private def size(n: Int): OffsetGenerator.FixedGrid.Size =
+    OffsetGenerator.FixedGrid.Size.unsafeFrom(n)
+
+  private def grid(
+    rows:      Int,
+    columns:   Int,
+    addCenter: Boolean = false,
+    order:     FixedGridOrder = FixedGridOrder.Rings,
+    stepP:     Int = 1,
+    stepQ:     Int = 1,
+    center:    Offset = Offset.Zero
+  ): OffsetGenerator.FixedGrid =
+    OffsetGenerator.FixedGrid(size(rows), size(columns), Angle.fromMicroarcseconds(stepP), Angle.fromMicroarcseconds(stepQ), center, addCenter, order)
+
+  private def gridHash(g: OffsetGenerator.FixedGrid): List[Byte] =
+    (TelescopeConfigGenerator.FixedGrid(g): TelescopeConfigGenerator).hashBytes.toList
+
   test("fixed grid hash depends on every parameter"):
-    val og = OffsetGenerator.FixedGrid(FixedGridShape.ThreeByThree, Angle.fromMicroarcseconds(1), Angle.fromMicroarcseconds(1))
     val hashes = List(
-      og,
-      og.copy(shape = FixedGridShape.TwoByTwo),
-      og.copy(stepP = Angle.fromMicroarcseconds(2)),
-      og.copy(stepQ = Angle.fromMicroarcseconds(2)),
-      og.copy(shape = FixedGridShape.TwoByTwoCenter),
-      og.copy(center = offset(1, 0))
-    ).map(g => (TelescopeConfigGenerator.FixedGrid(g): TelescopeConfigGenerator).md5.toList)
+      grid(3, 3),
+      grid(2, 2),
+      grid(2, 2, addCenter = true),
+      grid(4, 2),
+      grid(2, 4),
+      grid(4, 2, addCenter = true),
+      grid(3, 3, order = FixedGridOrder.Serpentine),
+      grid(3, 3, order = FixedGridOrder.Even),
+      grid(3, 3, stepP = 2),
+      grid(3, 3, stepQ = 2),
+      grid(3, 3, center = offset(1, 0))
+    ).map(gridHash)
     assertEquals(hashes.distinct.size, hashes.size)
+
+  test("a grid that was one of the three shapes keeps its hash"):
+    def old(shape: String): List[Byte] =
+      Array.concat(
+        "lucuma.core.geom.OffsetGenerator$FixedGrid".hashBytes,
+        shape.hashBytes,
+        Angle.fromMicroarcseconds(1).hashBytes,
+        Angle.fromMicroarcseconds(1).hashBytes,
+        Offset.Zero.hashBytes
+      ).toList
+    assertEquals(gridHash(grid(2, 2)), old("two_by_two"))
+    assertEquals(gridHash(grid(2, 2, addCenter = true)), old("two_by_two_center"))
+    assertEquals(gridHash(grid(3, 3)), old("three_by_three"))
 
   test("random hash depends on the shape, which the optics keep"):
     val square: TelescopeConfigGenerator =
