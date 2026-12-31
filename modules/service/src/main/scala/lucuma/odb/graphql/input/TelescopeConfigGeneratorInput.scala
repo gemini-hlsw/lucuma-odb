@@ -96,7 +96,8 @@ object TelescopeConfigGeneratorInput:
   case class SpiralInput(
     size:   Angle,
     center: Option[Offset],
-    seed:   Option[Long]
+    seed:   Option[Long],
+    count:  Option[PosInt] = None
   ) extends TelescopeConfigGeneratorInput:
     override def generatorType: TelescopeConfigGeneratorType =
       TelescopeConfigGeneratorType.Spiral
@@ -104,33 +105,36 @@ object TelescopeConfigGeneratorInput:
     override def _size: Angle        = size
     override def _center: Offset     = center.getOrElse(Offset.Zero)
     override def _seed: Option[Long] = seed
+    override def _count: Option[PosInt] = count
 
   private val SpiralBinding: Matcher[TelescopeConfigGeneratorInput] =
     ObjectFieldsBinding.rmap:
       case List(
         AngleInput.Binding("size", rSize),
         OffsetInput.Binding.Option("center", rCenter),
-        LongBinding.Option("seed", rSeed)
-      ) => (rSize, rCenter, rSeed).parMapN: (size, center, seed) =>
-        SpiralInput(size, center, seed)
+        LongBinding.Option("seed", rSeed),
+        PosIntBinding.Option("count", rCount)
+      ) => (rSize, rCenter, rSeed, rCount).parMapN(SpiralInput.apply)
 
   case class UniformInput(
     cornerA: Offset,
-    cornerB: Offset
+    cornerB: Offset,
+    count:   Option[PosInt] = None
   ) extends TelescopeConfigGeneratorInput:
     override def generatorType: TelescopeConfigGeneratorType =
       TelescopeConfigGeneratorType.Uniform
 
     override def _cornerA: Offset = cornerA
     override def _cornerB: Offset = cornerB
+    override def _count: Option[PosInt] = count
 
   private val UniformBinding: Matcher[TelescopeConfigGeneratorInput] =
     ObjectFieldsBinding.rmap:
       case List(
         OffsetInput.Binding("cornerA", rCornerA),
-        OffsetInput.Binding("cornerB", rCornerB)
-      ) => (rCornerA, rCornerB).parMapN: (a, b) =>
-        UniformInput(a, b)
+        OffsetInput.Binding("cornerB", rCornerB),
+        PosIntBinding.Option("count", rCount)
+      ) => (rCornerA, rCornerB, rCount).parMapN(UniformInput.apply)
 
   case class FixedGridInput(
     shape:  FixedGridShape,

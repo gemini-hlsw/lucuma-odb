@@ -4,21 +4,12 @@
 package lucuma.odb.sequence.data
 
 import cats.Eq
-import cats.Monad
 import cats.data.NonEmptyList
 import cats.derived.*
-import cats.effect.Sync
-import cats.effect.std.Random as CatsRandom
-import cats.syntax.applicative.*
 import cats.syntax.eq.*
-import cats.syntax.flatMap.*
-import cats.syntax.functor.*
 import cats.syntax.option.*
 import eu.timepit.refined.cats.*
-import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
-import lucuma.core.enums.OffsetPurpose
-import lucuma.core.enums.StepGuideState
 import lucuma.core.enums.TelescopeConfigGeneratorType
 import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
@@ -43,8 +34,8 @@ sealed trait TelescopeConfigGenerator:
       case NoGenerator     => TelescopeConfigGeneratorType.NoGenerator
       case Enumerated(_)   => TelescopeConfigGeneratorType.Enumerated
       case Random(_, _, _) => TelescopeConfigGeneratorType.Random
-      case Spiral(_, _)    => TelescopeConfigGeneratorType.Spiral
-      case Uniform(_)      => TelescopeConfigGeneratorType.Uniform
+      case Spiral(_, _, _) => TelescopeConfigGeneratorType.Spiral
+      case Uniform(_, _)   => TelescopeConfigGeneratorType.Uniform
       case FixedGrid(_)    => TelescopeConfigGeneratorType.FixedGrid
 
   def toPatternGenerator: PatternGenerator =
@@ -52,52 +43,9 @@ sealed trait TelescopeConfigGenerator:
       case NoGenerator         => PatternGenerator.NoOffsets
       case Enumerated(values)  => PatternGenerator.Enumerated(values)
       case Random(og, seed, n) => PatternGenerator.Computed(og, seed, n)
-      case Spiral(og, seed)    => PatternGenerator.Computed(og, seed, none)
-      case Uniform(og)         => PatternGenerator.Computed(og, 0L, none)
+      case Spiral(og, seed, n) => PatternGenerator.Computed(og, seed, n)
+      case Uniform(og, n)      => PatternGenerator.Computed(og, 0L, n)
       case FixedGrid(og)       => PatternGenerator.Computed(og, 0L, none)
-
-  /**
-   * Generates `count` positions, all with the given `purpose`: whether a
-   * position is on the object or the sky follows from which generator (object
-   * or sky) produced it.
-   */
-  def generate[F[_]: Sync](
-    count:             NonNegInt,
-    purpose:           OffsetPurpose,
-    defaultGuideState: StepGuideState = StepGuideState.Enabled
-  ): F[List[TelescopeConfig]] =
-    def withSeededRandom(seed: Long)(
-      fa: (Monad[F], CatsRandom[F]) ?=> F[NonEmptyList[Offset]]
-    ): F[List[TelescopeConfig]] =
-      CatsRandom.scalaUtilRandomSeedLong(seed).flatMap: r =>
-        given CatsRandom[F] = r
-        fa.map(_.toList.map(o => TelescopeConfig(o, defaultGuideState, purpose)))
-
-    PosInt.unapply(count.value).fold(List.empty[TelescopeConfig].pure[F]): posN =>
-      this match
-        case NoGenerator     =>
-          List.empty[TelescopeConfig].pure[F]
-
-        case Enumerated(lst) =>
-          // Enumerated positions come with an explicit guide state so the
-          // default is ignored.
-          LazyList.continually(lst.toList).flatten.take(count.value).toList.map(_.copy(purpose = purpose)).pure[F]
-
-        case Random(og, s, n) =>
-          withSeededRandom(s)(og.generate[F](n.getOrElse(posN))).map: ps =>
-            LazyList.continually(ps).flatten.take(count.value).toList
-
-        case Spiral(og, s)   =>
-          withSeededRandom(s):
-            og.generate[F](posN)
-
-        case Uniform(og)     =>
-          withSeededRandom(0L):
-            og.generate[F](posN)
-
-        case FixedGrid(og)   =>
-          withSeededRandom(0L):
-            og.generate[F](posN)
 
 object TelescopeConfigGenerator:
 
@@ -148,7 +96,8 @@ object TelescopeConfigGenerator:
 
   case class Spiral(
     offsetGenerator: OffsetGenerator.Spiral,
-    seed:            Long
+    seed:            Long,
+    count:           Option[PosInt] = None
   ) extends TelescopeConfigGenerator derives Eq
 
   object Spiral:
@@ -159,7 +108,8 @@ object TelescopeConfigGenerator:
           s.offsetGenerator.getClass.getName.hashBytes,
           s.offsetGenerator.size.hashBytes,
           s.offsetGenerator.center.hashBytes,
-          s.seed.hashBytes
+          s.seed.hashBytes,
+          s.count.fold(Array.emptyByteArray)(_.hashBytes)
         )
 
     val offsetGenerator: Lens[Spiral, OffsetGenerator.Spiral] =
@@ -172,7 +122,8 @@ object TelescopeConfigGenerator:
     GenPrism[TelescopeConfigGenerator, Spiral]
 
   case class Uniform(
-    offsetGenerator: OffsetGenerator.Uniform
+    offsetGenerator: OffsetGenerator.Uniform,
+    count:           Option[PosInt] = None
   ) extends TelescopeConfigGenerator derives Eq
 
   object Uniform:
@@ -181,7 +132,8 @@ object TelescopeConfigGenerator:
       def hashBytes(u: Uniform): Array[Byte] =
         Array.concat(
           u.offsetGenerator.cornerA.hashBytes,
-          u.offsetGenerator.cornerB.hashBytes
+          u.offsetGenerator.cornerB.hashBytes,
+          u.count.fold(Array.emptyByteArray)(_.hashBytes)
         )
 
     val offsetGenerator: Lens[Uniform, OffsetGenerator.Uniform] =
@@ -219,23 +171,23 @@ object TelescopeConfigGenerator:
   val size: Optional[TelescopeConfigGenerator, Angle] =
     Optional[TelescopeConfigGenerator, Angle] {
       case Random(g, _, _)                            => g.size.some
-      case Spiral(OffsetGenerator.Spiral(z, _), _)    => z.some
+      case Spiral(g, _, _)                            => g.size.some
       case _                                          => none
     } { z => {
       case r @ Random(g, _, _)                        => r.copy(offsetGenerator = g.copy(size = z))
-      case Spiral(OffsetGenerator.Spiral(_, c), s)    => Spiral(OffsetGenerator.Spiral(z, c), s)
+      case s @ Spiral(g, _, _)                        => s.copy(offsetGenerator = g.copy(size = z))
       case tcg                                        => tcg
     }}
 
   val center: Optional[TelescopeConfigGenerator, Offset] =
     Optional[TelescopeConfigGenerator, Offset] {
       case Random(g, _, _)                            => g.center.some
-      case Spiral(OffsetGenerator.Spiral(_, c), _)    => c.some
+      case Spiral(g, _, _)                            => g.center.some
       case FixedGrid(g)                               => g.center.some
       case _                                          => none
     } { c => {
       case r @ Random(g, _, _)                        => r.copy(offsetGenerator = g.copy(center = c))
-      case Spiral(OffsetGenerator.Spiral(z, _), s)    => Spiral(OffsetGenerator.Spiral(z, c), s)
+      case s @ Spiral(g, _, _)                        => s.copy(offsetGenerator = g.copy(center = c))
       case FixedGrid(g)                               => FixedGrid(g.copy(center = c))
       case tcg                                        => tcg
     }}
@@ -243,11 +195,11 @@ object TelescopeConfigGenerator:
   val seed: Optional[TelescopeConfigGenerator, Long] =
     Optional[TelescopeConfigGenerator, Long] {
       case Random(_, s, _)                            => s.some
-      case Spiral(OffsetGenerator.Spiral(_, _), s)    => s.some
+      case Spiral(_, s, _)                            => s.some
       case _                                          => none
     } { s => {
       case r @ Random(_, _, _)                        => r.copy(seed = s)
-      case Spiral(OffsetGenerator.Spiral(z, c), _)    => Spiral(OffsetGenerator.Spiral(z, c), s)
+      case g @ Spiral(_, _, _)                        => g.copy(seed = s)
       case tcg                                        => tcg
     }}
 
@@ -257,8 +209,8 @@ object TelescopeConfigGenerator:
         case NoGenerator         => Array.empty
         case e @ Enumerated(_)   => e.hashBytes
         case r @ Random(_, _, _) => r.hashBytes
-        case s @ Spiral(_, _)    => s.hashBytes
-        case u @ Uniform(_)      => u.hashBytes
+        case s @ Spiral(_, _, _) => s.hashBytes
+        case u @ Uniform(_, _)   => u.hashBytes
         case f @ FixedGrid(_)    => f.hashBytes
 
   given Eq[TelescopeConfigGenerator] with
@@ -267,7 +219,7 @@ object TelescopeConfigGenerator:
         case (NoGenerator,       NoGenerator)           => true
         case (a @ Enumerated(_), b @ Enumerated(_))     => a === b
         case (a @ Random(_, _, _), b @ Random(_, _, _)) => a === b
-        case (a @ Spiral(_, _),  b @ Spiral(_, _))      => a === b
-        case (a @ Uniform(_),    b @ Uniform(_))        => a === b
+        case (a @ Spiral(_, _, _), b @ Spiral(_, _, _)) => a === b
+        case (a @ Uniform(_, _), b @ Uniform(_, _))     => a === b
         case (a @ FixedGrid(_),  b @ FixedGrid(_))      => a === b
         case _                                          => false

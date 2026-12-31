@@ -1332,6 +1332,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
               p: { arcseconds: 16.0 }
               q: { arcseconds: 17.0 }
             }
+            count: 4
           }
         }
       """ -> json"""
@@ -1345,7 +1346,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
             "cornerB": {
               "p": { "arcseconds":  16 },
               "q": { "arcseconds":  17 }
-            }
+            },
+            "count": 4
           },
           "random": null,
           "spiral": null,
@@ -1416,6 +1418,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
               p: { arcseconds: 22.0 }
               q: { arcseconds: 23.0 }
             }
+            count: 5
           }
         }
       """ -> json"""
@@ -1428,7 +1431,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
             "center": {
               "p": { "arcseconds": 22 },
               "q": { "arcseconds": 23 }
-            }
+            },
+            "count": 5
           },
           "fixedGrid": null
         }
@@ -1515,6 +1519,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
+                                      count
                                     }
                                     random {
                                       size { arcseconds }
@@ -1530,6 +1535,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
+                                      count
                                     }
                                     fixedGrid {
                                       shape
@@ -2033,6 +2039,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
               p: { arcseconds: 16.0 }
               q: { arcseconds: 17.0 }
             }
+            count: 4
           }
         }
       """ -> json"""
@@ -2046,7 +2053,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
             "cornerB": {
               "p": { "arcseconds":  16 },
               "q": { "arcseconds":  17 }
-            }
+            },
+            "count": 4
           },
           "random": null,
           "spiral": null
@@ -2086,6 +2094,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
               p: { arcseconds: 22.0 }
               q: { arcseconds: 23.0 }
             }
+            count: 5
           }
         }
       """ -> json"""
@@ -2098,7 +2107,8 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
             "center": {
               "p": { "arcseconds": 22 },
               "q": { "arcseconds": 23 }
-            }
+            },
+            "count": 5
           }
         }
       """
@@ -2184,6 +2194,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
+                                      count
                                     }
                                     random {
                                       size { arcseconds }
@@ -2199,6 +2210,7 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
+                                      count
                                     }
                                   }
                                 }

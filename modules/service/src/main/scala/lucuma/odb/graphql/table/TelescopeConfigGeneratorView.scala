@@ -30,7 +30,6 @@ trait TelescopeConfigGeneratorView[F[_]] extends BaseMapping[F]:
       val ObservationId: ColumnRef = col("c_random_observation_id", observation_id.embedded)
       val GeneratorIndex: ColumnRef = col("c_random_generator_index", int4.embedded)
       val Seed: ColumnRef          = col("c_random_seed", int8.embedded)
-      val Count: ColumnRef         = col("c_random_count", int4_pos.opt)
       val Shape: ColumnRef         = col("c_random_shape", random_offset_shape)
 
     object Spiral:
@@ -50,6 +49,7 @@ trait TelescopeConfigGeneratorView[F[_]] extends BaseMapping[F]:
       val StepQ: ColumnRef         = col("c_fixed_grid_step_q", angle_µas)
 
     val TelescopeConfigGeneratorType: ColumnRef = col("c_type", telescope_config_generator_type)
+    val Count: ColumnRef                        = col("c_count", int4_pos.opt)
 
     val UniformCornerAP: ColumnRef       = col("c_uniform_corner_a_p", angle_µas)
     val UniformCornerAQ: ColumnRef       = col("c_uniform_corner_a_q", angle_µas)

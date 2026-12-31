@@ -77,7 +77,7 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
       SqlObject("size"),
       SqlObject("center"),
       SqlField("seed",          TelescopeConfigGeneratorView.Random.Seed),
-      SqlField("count",         TelescopeConfigGeneratorView.Random.Count),
+      SqlField("count",         TelescopeConfigGeneratorView.Count),
       SqlField("shape",         TelescopeConfigGeneratorView.Random.Shape)
     )
 
@@ -87,7 +87,8 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
       SqlField("index",         TelescopeConfigGeneratorView.Spiral.GeneratorIndex, key = true, hidden = true),
       SqlObject("size"),
       SqlObject("center"),
-      SqlField("seed",          TelescopeConfigGeneratorView.Spiral.Seed)
+      SqlField("seed",          TelescopeConfigGeneratorView.Spiral.Seed),
+      SqlField("count",         TelescopeConfigGeneratorView.Count)
     )
 
   lazy val UniformTelescopeConfigGeneratorMapping: ObjectMapping =
@@ -95,7 +96,8 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
       SqlField("observationId", TelescopeConfigGeneratorView.Uniform.ObservationId, key = true, hidden = true),
       SqlField("index",         TelescopeConfigGeneratorView.Uniform.GeneratorIndex, key = true, hidden = true),
       SqlObject("cornerA"),
-      SqlObject("cornerB")
+      SqlObject("cornerB"),
+      SqlField("count",         TelescopeConfigGeneratorView.Count)
     )
 
   lazy val FixedGridTelescopeConfigGeneratorMapping: ObjectMapping =

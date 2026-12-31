@@ -8,25 +8,44 @@ import cats.data.Ior
 import cats.effect.IO
 import cats.syntax.either.*
 import cats.syntax.traverse.*
+import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import io.circe.Json
 import io.circe.literal.*
 import io.circe.syntax.*
+import lucuma.core.enums.ChargeClass
 import lucuma.core.enums.ExecutionState
+import lucuma.core.enums.ObservationValidationCode
 import lucuma.core.enums.ObservationWorkflowState
+import lucuma.core.enums.ObserveClass
+import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.SequenceCommand
+import lucuma.core.enums.StepGuideState
 import lucuma.core.enums.StepStage
+import lucuma.core.math.Offset
 import lucuma.core.model.Observation
 import lucuma.core.model.Program
 import lucuma.core.model.Visit
+import lucuma.core.model.sequence.CalibrationDigest
+import lucuma.core.model.sequence.CategorizedTime
 import lucuma.core.model.sequence.ExecutionDigest
+import lucuma.core.model.sequence.SequenceDigest
+import lucuma.core.model.sequence.SetupTime
 import lucuma.core.model.sequence.Step
+import lucuma.core.model.sequence.StepDigest
+import lucuma.core.model.sequence.StepDigests
+import lucuma.core.model.sequence.StepViolation
+import lucuma.core.model.sequence.TelescopeConfig
 import lucuma.core.syntax.string.*
 import lucuma.core.syntax.timespan.*
+import lucuma.core.util.TimeSpan
 import lucuma.itc.IntegrationTime
 import lucuma.odb.data.Md5Hash
 import lucuma.odb.graphql.input.AddStepEventInput
 import lucuma.odb.service.Services
+import skunk.Transaction
+
+import scala.collection.immutable.SortedSet
 
 class executionDigest extends ExecutionTestSupportForGmos {
 
@@ -923,4 +942,52 @@ class executionDigest extends ExecutionTestSupportForGmos {
                 Md5Hash.Zero,
                 ExecutionDigest.Zero
               )(using xa)
+
+  test("insertOrUpdate replaces every value of an existing digest"):
+    def count(n: Int): NonNegInt = NonNegInt.unsafeFrom(n)
+
+    // Every count and time is different.
+    def sequence(base: Int, observeClass: ObserveClass, config: TelescopeConfig, state: ExecutionState): SequenceDigest =
+      def time(n: Int): CategorizedTime =
+        CategorizedTime(
+          ChargeClass.NonCharged -> TimeSpan.unsafeFromMicroseconds(base + n),
+          ChargeClass.Program    -> TimeSpan.unsafeFromMicroseconds(base + n + 10)
+        )
+      def step(n: Int): StepDigest = StepDigest(count(base + n), time(n))
+      SequenceDigest(
+        observeClass,
+        time(0),
+        SortedSet(config),
+        count(base + 6),
+        count(base + 7),
+        StepDigests(step(1), step(2), step(3), step(4), step(5)),
+        state,
+        SortedSet(StepViolation(ObservationValidationCode.ConfigurationError, s"violation $base"))
+      )
+
+    val updated = ExecutionDigest(
+      SetupTime(16.minTimeSpan, 5.minTimeSpan),
+      count(2),
+      count(3),
+      CalibrationDigest.Zero,
+      sequence(100, ObserveClass.Acquisition, TelescopeConfig(Offset.Zero, StepGuideState.Disabled, OffsetPurpose.Sky), ExecutionState.Completed),
+      sequence(200, ObserveClass.Science, TelescopeConfig(Offset.microarcseconds.reverseGet((10L, 20L)), StepGuideState.Enabled, OffsetPurpose.Object), ExecutionState.Ongoing)
+    )
+    val updatedHash = Md5Hash.unsafeFromByteArray(Array.fill(16)(1.toByte))
+
+    for
+      pid <- createProgramAs(pi)
+      oid <- createObservationAs(pi, pid)
+      res <- withServices(pi): services =>
+               Services.asSuperUser:
+                 services.session.transaction.use: xa =>
+                   given Transaction[IO] = xa
+                   val digests = services.executionDigestService
+                   for
+                     _ <- digests.insertOrUpdate(oid, Md5Hash.Zero, ExecutionDigest.Zero)
+                     a <- digests.selectOne(oid, Md5Hash.Zero)
+                     _ <- digests.insertOrUpdate(oid, updatedHash, updated)
+                     b <- digests.selectOne(oid, updatedHash)
+                   yield (a, b)
+    yield assertEquals(res, (Some(ExecutionDigest.Zero), Some(updated)))
 }
