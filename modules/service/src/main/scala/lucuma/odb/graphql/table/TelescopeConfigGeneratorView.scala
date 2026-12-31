@@ -4,12 +4,15 @@
 package lucuma.odb.graphql
 package table
 
+import eu.timepit.refined.types.numeric.PosInt
 import lucuma.odb.util.Codecs.angle_µas
-import lucuma.odb.util.Codecs.fixed_grid_shape
+import lucuma.odb.util.Codecs.fixed_grid_order
 import lucuma.odb.util.Codecs.int4_pos
 import lucuma.odb.util.Codecs.observation_id
 import lucuma.odb.util.Codecs.random_offset_shape
 import lucuma.odb.util.Codecs.telescope_config_generator_type
+import skunk.codec.boolean.bool
+import skunk.codec.numeric.int2
 import skunk.codec.numeric.int4
 import skunk.codec.numeric.int8
 import skunk.codec.text.text
@@ -42,9 +45,13 @@ trait TelescopeConfigGeneratorView[F[_]] extends BaseMapping[F]:
       val GeneratorIndex: ColumnRef = col("c_uniform_generator_index", int4.embedded)
 
     object FixedGrid:
+      private val size             = int2.eimap(n => PosInt.from(n.toInt))(_.value.toShort)
       val ObservationId: ColumnRef = col("c_fixed_grid_observation_id", observation_id.embedded)
       val GeneratorIndex: ColumnRef = col("c_fixed_grid_generator_index", int4.embedded)
-      val Shape: ColumnRef         = col("c_fixed_grid_shape", fixed_grid_shape)
+      val Rows: ColumnRef          = col("c_fixed_grid_rows", size)
+      val Columns: ColumnRef       = col("c_fixed_grid_columns", size)
+      val AddCenter: ColumnRef     = col("c_fixed_grid_add_center", bool)
+      val Order: ColumnRef         = col("c_fixed_grid_order", fixed_grid_order)
       val StepP: ColumnRef         = col("c_fixed_grid_step_p", angle_µas)
       val StepQ: ColumnRef         = col("c_fixed_grid_step_q", angle_µas)
 

@@ -5290,33 +5290,45 @@ input UniformTelescopeConfigGeneratorInput {
   count: PosInt
 }
 
-enum FixedGridShape {
-  "2×2 grid without the center."
-  TWO_BY_TWO
+"The order in which the positions of a fixed grid are taken."
+enum FixedGridOrder {
+  """
+  The center first, if it is a position, then each ring of the grid from the
+  inside outward, each clockwise from its largest p and q corner.
+  """
+  RINGS
 
-  "2×2 grid with the center observed first."
-  TWO_BY_TWO_CENTER
+  "Row by row from the largest p and q corner, turning round on every row."
+  SERPENTINE
 
-  "3×3 grid, center first."
-  THREE_BY_THREE
+  "An order in which the first few positions already cover the grid evenly."
+  EVEN
 }
 
 """
-A fixed 2×2 or 3×3 grid of offsets spaced by `stepP` and `stepQ` around
-`center`.  The center, when the shape includes it, comes first, then the outer
-ring clockwise from the largest p and q corner.  If the integration time
-calculator prescribes more steps than grid positions the pattern repeats; if
-fewer, it is truncated.
+A fixed grid of `rows` × `columns` offsets spaced by `stepP` and `stepQ` around
+`center`.  If the integration time calculator prescribes more steps than grid
+positions the pattern repeats; if fewer, it is truncated.
 """
 type FixedGridTelescopeConfigGenerator {
-  shape: FixedGridShape!
+  rows: PosInt!
+  columns: PosInt!
   stepP: Angle!
   stepQ: Angle!
   center: Offset!
+
+  "Whether `center` is taken first as an extra position."
+  addCenter: Boolean!
+
+  order: FixedGridOrder!
 }
 
 input FixedGridTelescopeConfigGeneratorInput {
-  shape: FixedGridShape!
+  "Number of rows, from 1 to 100."
+  rows: PosInt!
+
+  "Number of columns, from 1 to 100."
+  columns: PosInt!
 
   "Grid spacing in p.  Must be positive."
   stepP: AngleInput!
@@ -5326,6 +5338,15 @@ input FixedGridTelescopeConfigGeneratorInput {
 
   "Center of the grid.  Defaults to (0, 0)."
   center: OffsetInput
+
+  """
+  Takes `center` first as an extra position.  Defaults to false.  Ignored when
+  rows and columns are both odd, as the center is a grid position then.
+  """
+  addCenter: Boolean
+
+  "Defaults to RINGS."
+  order: FixedGridOrder
 }
 
 """

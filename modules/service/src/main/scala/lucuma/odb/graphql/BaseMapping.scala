@@ -429,7 +429,7 @@ trait BaseMapping[F[_]]
   lazy val QueryType                               = schema.ref("Query")
   lazy val QueueType                               = schema.ref("Queue")
   lazy val RadialVelocityType                      = schema.ref("RadialVelocity")
-  lazy val FixedGridShapeType                      = schema.ref("FixedGridShape")
+  lazy val FixedGridOrderType                      = schema.ref("FixedGridOrder")
   lazy val FixedGridTelescopeConfigGeneratorType   = schema.ref("FixedGridTelescopeConfigGenerator")
   lazy val RandomOffsetShapeType                   = schema.ref("RandomOffsetShape")
   lazy val RandomTelescopeConfigGeneratorType      = schema.ref("RandomTelescopeConfigGenerator")

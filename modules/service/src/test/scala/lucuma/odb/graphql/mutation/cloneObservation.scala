@@ -1384,13 +1384,16 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
       s"""
         {
           fixedGrid: {
-            shape: THREE_BY_THREE
+            rows: 4
+            columns: 2
             stepP: { arcseconds: 3.0 }
             stepQ: { arcseconds: 4.0 }
             center: {
               p: { arcseconds: 24.0 }
               q: { arcseconds: 25.0 }
             }
+            addCenter: true
+            order: SERPENTINE
           }
         }
       """ -> json"""
@@ -1400,13 +1403,16 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
           "random": null,
           "spiral": null,
           "fixedGrid": {
-            "shape": "THREE_BY_THREE",
+            "rows": 4,
+            "columns": 2,
             "stepP": { "arcseconds": 3 },
             "stepQ": { "arcseconds": 4 },
             "center": {
               "p": { "arcseconds": 24 },
               "q": { "arcseconds": 25 }
-            }
+            },
+            "addCenter": true,
+            "order": "SERPENTINE"
           }
         }
       """,
@@ -1538,13 +1544,16 @@ class cloneObservation extends OdbSuite with ObservingModeSetupOperations with M
                                       count
                                     }
                                     fixedGrid {
-                                      shape
+                                      rows
+                                      columns
                                       stepP { arcseconds }
                                       stepQ { arcseconds }
                                       center {
                                         p { arcseconds }
                                         q { arcseconds }
                                       }
+                                      addCenter
+                                      order
                                     }
                                   }
                                 }
