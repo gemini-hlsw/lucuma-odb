@@ -22,6 +22,7 @@ import lucuma.core.enums.ImagingCapability
 import lucuma.core.enums.ImagingVariantType
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.ProposalSummaryGenerationState
+import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
 import lucuma.core.math.BoundedInterval
 import lucuma.core.math.Coordinates
@@ -509,8 +510,11 @@ trait Codecs extends CoreCodecs {
   val telescope_config_generator_type: Codec[TelescopeConfigGeneratorType] =
     enumerated(Type("e_offset_generator_type"))
 
-  val fixed_grid_shape: Codec[FixedGridShape] =
-    enumerated(Type("e_fixed_grid_shape"))
+  val fixed_grid_size: Codec[OffsetGenerator.FixedGrid.Size] =
+    int2.eimap(n => OffsetGenerator.FixedGrid.Size.from(n.toInt))(_.value.toShort)
+
+  val fixed_grid_order: Codec[FixedGridOrder] =
+    enumerated(Type("e_fixed_grid_order"))
 
   val random_offset_shape: Codec[RandomOffsetShape] =
     enumerated(Type("e_random_offset_shape"))

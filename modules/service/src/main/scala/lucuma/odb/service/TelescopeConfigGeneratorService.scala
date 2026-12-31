@@ -7,7 +7,7 @@ import cats.data.NonEmptyList
 import cats.effect.Concurrent
 import cats.syntax.all.*
 import eu.timepit.refined.types.numeric.PosInt
-import lucuma.core.enums.FixedGridShape
+import lucuma.core.enums.FixedGridOrder
 import lucuma.core.enums.OffsetPurpose
 import lucuma.core.enums.RandomOffsetShape
 import lucuma.core.enums.StepGuideState
@@ -25,7 +25,8 @@ import lucuma.odb.graphql.input.TelescopeConfigGeneratorInput
 import lucuma.odb.sequence.data.TelescopeConfigGenerator
 import lucuma.odb.sequence.imaging.OffsetPattern
 import lucuma.odb.util.Codecs.angle_µas
-import lucuma.odb.util.Codecs.fixed_grid_shape
+import lucuma.odb.util.Codecs.fixed_grid_order
+import lucuma.odb.util.Codecs.fixed_grid_size
 import lucuma.odb.util.Codecs.guide_state
 import lucuma.odb.util.Codecs.int4_pos
 import lucuma.odb.util.Codecs.observation_id
@@ -35,6 +36,7 @@ import lucuma.odb.util.Codecs.random_offset_shape
 import lucuma.odb.util.Codecs.telescope_config
 import lucuma.odb.util.Codecs.telescope_config_generator_type
 import skunk.*
+import skunk.codec.boolean.bool
 import skunk.codec.numeric.int4
 import skunk.codec.numeric.int8
 import skunk.implicits.*
@@ -192,19 +194,22 @@ object TelescopeConfigGeneratorService:
         offset                *:  // cornerA
         offset                *:  // cornerB
         int8                  *:  // seed
-        fixed_grid_shape      *:
+        fixed_grid_size       *:  // rows
+        fixed_grid_size       *:  // columns
+        bool                  *:  // addCenter
+        fixed_grid_order      *:
         angle_µas             *:  // stepP
         angle_µas             *:  // stepQ
         int4_pos.opt          *:  // count
         random_offset_shape
-      ).imap[Either[Unit, TelescopeConfigGenerator]] { (genType, z, c, a, b, s, sh, sp, sq, n, rs) =>
+      ).imap[Either[Unit, TelescopeConfigGenerator]] { (genType, z, c, a, b, s, gr, gc, ac, go, sp, sq, n, rs) =>
           genType match
             case TelescopeConfigGeneratorType.NoGenerator => TelescopeConfigGenerator.NoGenerator.asRight
             case TelescopeConfigGeneratorType.Enumerated  => ().asLeft
             case TelescopeConfigGeneratorType.Random      => TelescopeConfigGenerator.Random(OffsetGenerator.Random(z, c, rs), s, n).asRight
             case TelescopeConfigGeneratorType.Spiral      => TelescopeConfigGenerator.Spiral(OffsetGenerator.Spiral(z, c), s, n).asRight
             case TelescopeConfigGeneratorType.Uniform     => TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(a, b), n).asRight
-            case TelescopeConfigGeneratorType.FixedGrid   => TelescopeConfigGenerator.FixedGrid(OffsetGenerator.FixedGrid(sh, sp, sq, c)).asRight
+            case TelescopeConfigGeneratorType.FixedGrid   => TelescopeConfigGenerator.FixedGrid(OffsetGenerator.FixedGrid(gr, gc, sp, sq, c, ac, go)).asRight
       } {
         case Right(TelescopeConfigGenerator.NoGenerator)                                             =>
           row(TelescopeConfigGeneratorType.NoGenerator)
@@ -214,8 +219,8 @@ object TelescopeConfigGeneratorService:
           row(TelescopeConfigGeneratorType.Spiral, size = z, center = c, seed = s, count = n)
         case Right(TelescopeConfigGenerator.Uniform(OffsetGenerator.Uniform(a, b), n))               =>
           row(TelescopeConfigGeneratorType.Uniform, cornerA = a, cornerB = b, count = n)
-        case Right(TelescopeConfigGenerator.FixedGrid(OffsetGenerator.FixedGrid(sh, sp, sq, c)))     =>
-          row(TelescopeConfigGeneratorType.FixedGrid, center = c, shape = sh, stepP = sp, stepQ = sq)
+        case Right(TelescopeConfigGenerator.FixedGrid(g))                                            =>
+          row(TelescopeConfigGeneratorType.FixedGrid, center = g.center, rows = g.rows, columns = g.columns, addCenter = g.addCenter, order = g.order, stepP = g.stepP, stepQ = g.stepQ)
         case Left(()) | Right(TelescopeConfigGenerator.Enumerated(_))                                =>
           row(TelescopeConfigGeneratorType.Enumerated)
       }
@@ -227,13 +232,16 @@ object TelescopeConfigGeneratorService:
       cornerA:       Offset         = Offset.Zero,
       cornerB:       Offset         = Offset.Zero,
       seed:          Long           = 0L,
-      shape:         FixedGridShape = FixedGridShape.ThreeByThree,
+      rows:          OffsetGenerator.FixedGrid.Size = OffsetGenerator.FixedGrid.Size.unsafeFrom(3),
+      columns:       OffsetGenerator.FixedGrid.Size = OffsetGenerator.FixedGrid.Size.unsafeFrom(3),
+      addCenter:     Boolean        = false,
+      order:         FixedGridOrder = FixedGridOrder.Rings,
       stepP:         Angle          = Angle.Angle0,
       stepQ:         Angle          = Angle.Angle0,
       count:         Option[PosInt] = None,
       randomShape:   RandomOffsetShape = RandomOffsetShape.Square
-    ): (TelescopeConfigGeneratorType, Angle, Offset, Offset, Offset, Long, FixedGridShape, Angle, Angle, Option[PosInt], RandomOffsetShape) =
-      (generatorType, size, center, cornerA, cornerB, seed, shape, stepP, stepQ, count, randomShape)
+    ): (TelescopeConfigGeneratorType, Angle, Offset, Offset, Offset, Long, OffsetGenerator.FixedGrid.Size, OffsetGenerator.FixedGrid.Size, Boolean, FixedGridOrder, Angle, Angle, Option[PosInt], RandomOffsetShape) =
+      (generatorType, size, center, cornerA, cornerB, seed, rows, columns, addCenter, order, stepP, stepQ, count, randomShape)
 
     val segment: Codec[Segment] =
       (int4 *: offset_purpose *: guide_state.opt *: int4_pos.opt *: int4_pos.opt).to[Segment]
@@ -254,7 +262,10 @@ object TelescopeConfigGeneratorService:
           c_uniform_corner_b_p,
           c_uniform_corner_b_q,
           c_seed,
-          c_fixed_grid_shape,
+          c_fixed_grid_rows,
+          c_fixed_grid_columns,
+          c_fixed_grid_add_center,
+          c_fixed_grid_order,
           c_fixed_grid_step_p,
           c_fixed_grid_step_q,
           c_count,
@@ -363,7 +374,10 @@ object TelescopeConfigGeneratorService:
             $angle_µas,
             $angle_µas,
             $angle_µas,
-            $fixed_grid_shape,
+            $fixed_grid_size,
+            $fixed_grid_size,
+            $bool,
+            $fixed_grid_order,
             $angle_µas,
             $angle_µas,
             ${int4_pos.opt},
@@ -379,7 +393,10 @@ object TelescopeConfigGeneratorService:
             ogi._size,
             ogi._center.p.toAngle,
             ogi._center.q.toAngle,
-            ogi._shape,
+            ogi._rows,
+            ogi._columns,
+            ogi._addCenter,
+            ogi._order,
             ogi._stepP,
             ogi._stepQ,
             ogi._count,
@@ -398,7 +415,10 @@ object TelescopeConfigGeneratorService:
           c_size,
           c_center_offset_p,
           c_center_offset_q,
-          c_fixed_grid_shape,
+          c_fixed_grid_rows,
+          c_fixed_grid_columns,
+          c_fixed_grid_add_center,
+          c_fixed_grid_order,
           c_fixed_grid_step_p,
           c_fixed_grid_step_q,
           c_count,
@@ -456,7 +476,10 @@ object TelescopeConfigGeneratorService:
           c_size,
           c_center_offset_p,
           c_center_offset_q,
-          c_fixed_grid_shape,
+          c_fixed_grid_rows,
+          c_fixed_grid_columns,
+          c_fixed_grid_add_center,
+          c_fixed_grid_order,
           c_fixed_grid_step_p,
           c_fixed_grid_step_q,
           c_count,
@@ -474,7 +497,10 @@ object TelescopeConfigGeneratorService:
           c_size,
           c_center_offset_p,
           c_center_offset_q,
-          c_fixed_grid_shape,
+          c_fixed_grid_rows,
+          c_fixed_grid_columns,
+          c_fixed_grid_add_center,
+          c_fixed_grid_order,
           c_fixed_grid_step_p,
           c_fixed_grid_step_q,
           c_count,

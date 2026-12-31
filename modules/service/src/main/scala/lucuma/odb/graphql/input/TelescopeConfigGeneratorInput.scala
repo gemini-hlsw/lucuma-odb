@@ -10,9 +10,10 @@ import cats.syntax.parallel.*
 import eu.timepit.refined.types.numeric.PosInt
 import grackle.Result
 import grackle.syntax.*
-import lucuma.core.enums.FixedGridShape
+import lucuma.core.enums.FixedGridOrder
 import lucuma.core.enums.RandomOffsetShape
 import lucuma.core.enums.TelescopeConfigGeneratorType
+import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
 import lucuma.core.math.Offset
 import lucuma.core.model.sequence.TelescopeConfigSpec
@@ -28,7 +29,10 @@ sealed trait TelescopeConfigGeneratorInput:
   def _cornerB:       Offset         = Offset.Zero
   def _seed:          Option[Long]   = None
   def _count:         Option[PosInt] = None
-  def _shape:         FixedGridShape = FixedGridShape.ThreeByThree
+  def _rows:          OffsetGenerator.FixedGrid.Size = OffsetGenerator.FixedGrid.Size.unsafeFrom(3)
+  def _columns:       OffsetGenerator.FixedGrid.Size = OffsetGenerator.FixedGrid.Size.unsafeFrom(3)
+  def _addCenter:     Boolean        = false
+  def _order:         FixedGridOrder = FixedGridOrder.Rings
   def _randomShape:   RandomOffsetShape = RandomOffsetShape.Square
   def _stepP:         Angle          = Angle.Angle0
   def _stepQ:         Angle          = Angle.Angle0
@@ -137,21 +141,31 @@ object TelescopeConfigGeneratorInput:
       ) => (rCornerA, rCornerB, rCount).parMapN(UniformInput.apply)
 
   case class FixedGridInput(
-    shape:  FixedGridShape,
-    stepP:  Angle,
-    stepQ:  Angle,
-    center: Option[Offset]
+    grid: OffsetGenerator.FixedGrid
   ) extends TelescopeConfigGeneratorInput:
     override def generatorType: TelescopeConfigGeneratorType =
       TelescopeConfigGeneratorType.FixedGrid
 
-    override def _shape: FixedGridShape = shape
-    override def _stepP: Angle          = stepP
-    override def _stepQ: Angle          = stepQ
-    override def _center: Offset        = center.getOrElse(Offset.Zero)
+    override def _rows: OffsetGenerator.FixedGrid.Size    = grid.rows
+    override def _columns: OffsetGenerator.FixedGrid.Size = grid.columns
+    override def _stepP: Angle                            = grid.stepP
+    override def _stepQ: Angle                            = grid.stepQ
+    override def _center: Offset                          = grid.center
+    override def _addCenter: Boolean                      = grid.addCenter
+    override def _order: FixedGridOrder                   = grid.order
 
-  private val FixedGridShapeBinding: Matcher[FixedGridShape] =
-    enumeratedBinding[FixedGridShape]
+    def positionCount: Long =
+      grid.rows.value.toLong * grid.columns.value + (if grid.addCenter then 1 else 0)
+
+  private val FixedGridOrderBinding: Matcher[FixedGridOrder] =
+    enumeratedBinding[FixedGridOrder]
+
+  private def gridSize(name: String, r: Result[PosInt]): Result[OffsetGenerator.FixedGrid.Size] =
+    r.flatMap: n =>
+      OffsetGenerator.FixedGrid.Size.from(n.value).fold(
+        _ => Result.failure(s"'fixedGrid' $name must be between 1 and 100."),
+        _.success
+      )
 
   private def positiveStep(name: String, r: Result[Angle]): Result[Angle] =
     r.flatMap: a =>
@@ -161,12 +175,32 @@ object TelescopeConfigGeneratorInput:
   private val FixedGridBinding: Matcher[TelescopeConfigGeneratorInput] =
     ObjectFieldsBinding.rmap:
       case List(
-        FixedGridShapeBinding("shape", rShape),
+        PosIntBinding("rows", rRows),
+        PosIntBinding("columns", rColumns),
         AngleInput.Binding("stepP", rStepP),
         AngleInput.Binding("stepQ", rStepQ),
-        OffsetInput.Binding.Option("center", rCenter)
-      ) => (rShape, positiveStep("stepP", rStepP), positiveStep("stepQ", rStepQ), rCenter).parMapN:
-        FixedGridInput.apply
+        OffsetInput.Binding.Option("center", rCenter),
+        BooleanBinding.Option("addCenter", rAddCenter),
+        FixedGridOrderBinding.Option("order", rOrder)
+      ) => (
+        gridSize("rows", rRows),
+        gridSize("columns", rColumns),
+        positiveStep("stepP", rStepP),
+        positiveStep("stepQ", rStepQ),
+        rCenter,
+        rAddCenter,
+        rOrder
+      ).parMapN: (rows, columns, stepP, stepQ, center, addCenter, order) =>
+        FixedGridInput:
+          OffsetGenerator.FixedGrid(
+            rows,
+            columns,
+            stepP,
+            stepQ,
+            center.getOrElse(Offset.Zero),
+            addCenter.getOrElse(false),
+            order.getOrElse(FixedGridOrder.Rings)
+          )
 
   val Binding: Matcher[TelescopeConfigGeneratorInput] =
     OneOfOrDefaultBinding(NoGeneratorInput)(

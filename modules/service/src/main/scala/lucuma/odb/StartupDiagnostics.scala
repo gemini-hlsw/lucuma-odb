@@ -103,7 +103,7 @@ object StartupDiagnostics:
           checkPostgresEnum(observing_mode_type),
           checkPostgresEnum(offset_purpose),
           checkPostgresEnum(telescope_config_generator_type),
-          checkPostgresEnum(fixed_grid_shape),
+          checkPostgresEnum(fixed_grid_order),
           checkPostgresEnum(random_offset_shape),
           checkPostgresEnum(pac_mode),
           checkPostgresEnum(partner_link_type),

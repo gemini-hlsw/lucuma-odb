@@ -10,6 +10,7 @@ import cats.syntax.eq.*
 import cats.syntax.option.*
 import eu.timepit.refined.cats.*
 import eu.timepit.refined.types.numeric.PosInt
+import lucuma.core.enums.FixedGridOrder
 import lucuma.core.enums.TelescopeConfigGeneratorType
 import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
@@ -148,11 +149,20 @@ object TelescopeConfigGenerator:
 
   object FixedGrid:
 
+    // A grid that one of the three original shapes described hashes as it
+    // did then.  The guide star override hash depends upon it.
+    private def shapeHash(g: OffsetGenerator.FixedGrid): Array[Byte] =
+      (g.rows.value, g.columns.value, g.addCenter, g.order) match
+        case (2, 2, false, FixedGridOrder.Rings) => "two_by_two".hashBytes
+        case (2, 2, true, FixedGridOrder.Rings)  => "two_by_two_center".hashBytes
+        case (3, 3, _, FixedGridOrder.Rings)     => "three_by_three".hashBytes
+        case (r, c, a, o)                        => Array.concat(r.hashBytes, c.hashBytes, a.hashBytes, o.tag.hashBytes)
+
     given HashBytes[FixedGrid] with
       def hashBytes(g: FixedGrid): Array[Byte] =
         Array.concat(
           g.offsetGenerator.getClass.getName.hashBytes,
-          g.offsetGenerator.shape.tag.hashBytes,
+          shapeHash(g.offsetGenerator),
           g.offsetGenerator.stepP.hashBytes,
           g.offsetGenerator.stepQ.hashBytes,
           g.offsetGenerator.center.hashBytes
@@ -188,7 +198,7 @@ object TelescopeConfigGenerator:
     } { c => {
       case r @ Random(g, _, _)                        => r.copy(offsetGenerator = g.copy(center = c))
       case s @ Spiral(g, _, _)                        => s.copy(offsetGenerator = g.copy(center = c))
-      case FixedGrid(g)                               => FixedGrid(g.copy(center = c))
+      case FixedGrid(g)                               => FixedGrid(OffsetGenerator.FixedGrid.center.replace(c)(g))
       case tcg                                        => tcg
     }}
 

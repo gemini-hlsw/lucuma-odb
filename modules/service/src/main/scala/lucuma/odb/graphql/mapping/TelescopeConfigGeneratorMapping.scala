@@ -104,10 +104,13 @@ trait TelescopeConfigGeneratorMapping[F[_]] extends TelescopeConfigGeneratorView
     ObjectMapping(FixedGridTelescopeConfigGeneratorType)(
       SqlField("observationId", TelescopeConfigGeneratorView.FixedGrid.ObservationId, key = true, hidden = true),
       SqlField("index",         TelescopeConfigGeneratorView.FixedGrid.GeneratorIndex, key = true, hidden = true),
-      SqlField("shape",         TelescopeConfigGeneratorView.FixedGrid.Shape),
+      SqlField("rows",          TelescopeConfigGeneratorView.FixedGrid.Rows),
+      SqlField("columns",       TelescopeConfigGeneratorView.FixedGrid.Columns),
       SqlObject("stepP"),
       SqlObject("stepQ"),
-      SqlObject("center")
+      SqlObject("center"),
+      SqlField("addCenter",     TelescopeConfigGeneratorView.FixedGrid.AddCenter),
+      SqlField("order",         TelescopeConfigGeneratorView.FixedGrid.Order)
     )
 
   lazy val TelescopeConfigGeneratorMapping: ObjectMapping =
