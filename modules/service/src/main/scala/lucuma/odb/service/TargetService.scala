@@ -698,7 +698,7 @@ object TargetService {
         WHERE s.c_target_id          = $target_id
           AND d.c_program_id         = $program_id
           AND d.c_existence          = 'present'
-          AND d.c_target_disposition = 'science'
+          AND d.c_target_disposition IN ('science', 'calibration')
           AND d.c_source_profile     = $jsonb
         ORDER BY gid_index(d.c_target_id)
         LIMIT 1
