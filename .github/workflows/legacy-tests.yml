@@ -10,6 +10,10 @@ on:
     - cron: "0 2 * * *" # Daily at 2 AM UTC
   workflow_dispatch:
 
+env:
+  # sbt-lucuma only adds the GitHub Packages resolver when this is set.
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
 jobs:
   legacy-tests:
     name: ITC Legacy Tests (shard ${{ matrix.shard }})
