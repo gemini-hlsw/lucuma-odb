@@ -243,6 +243,7 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
       c3  <- sweep("2027-02-15")
       of   = copies.map(_.filter(_._2 === std.some).map(_._1))
       cs3 <- of
+      t3  <- targets
       _   <- sql(s"UPDATE t_observation SET c_workflow_user_state = NULL WHERE c_observation_id = '$std'")
       _   <- sweep("2027-02-15")
       cs4 <- of
@@ -252,6 +253,7 @@ class PhotometricStandardsServiceSuite extends OdbSuite:
     yield
       assertEquals((c2.length, c3), (1, Nil))
       assertEquals(cs3, List(c1.last, c2.head))
+      assertEquals(t3.count(_ === "Started"), 1)
       assertEquals(cs4, List(c1.last))
       assertEquals(cs5, List(c1.last))
 
