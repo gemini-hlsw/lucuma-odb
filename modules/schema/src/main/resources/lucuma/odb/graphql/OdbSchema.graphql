@@ -5169,8 +5169,16 @@ input EnumeratedTelescopeConfigGeneratorInput {
   values: [TelescopeConfigInput!]!
 }
 
-# The random offset pattern is defined by the limiting `size` and
-# the `center` point.  The offsets are random, but non-repeating.
+enum RandomOffsetShape {
+  "Offsets fill a square whose side is `size`."
+  SQUARE
+
+  "Offsets fill a circle whose diameter is `size`."
+  CIRCLE
+}
+
+# The random offset pattern is defined by the limiting `size`, the `shape` it
+# fills and the `center` point.  The offsets are random, but non-repeating.
 type RandomTelescopeConfigGenerator {
   size: Angle!
   center: Offset!
@@ -5178,10 +5186,12 @@ type RandomTelescopeConfigGenerator {
 
   "When set, this many positions are generated once and then repeat."
   count: PosInt
+
+  shape: RandomOffsetShape!
 }
 
 input RandomTelescopeConfigGeneratorInput {
-  "Radius defining the circular area in which all offsets will be placed."
+  "Side of the square, or diameter of the circle, in which all offsets will be placed."
   size: AngleInput!
 
   "Center of the random pattern.  Defaults to (0, 0)."
@@ -5195,6 +5205,9 @@ input RandomTelescopeConfigGeneratorInput {
   every position is new.
   """
   count: PosInt
+
+  "Area the offsets fill.  Defaults to SQUARE."
+  shape: RandomOffsetShape
 }
 
 # A Fermat spiral pattern limited by the given size.

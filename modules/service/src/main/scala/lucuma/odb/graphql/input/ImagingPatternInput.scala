@@ -66,7 +66,7 @@ object ImagingPatternInput:
 
     // Counts size the lists the expansion builds, so they are bounded here.
     val positions = segments.foldMap(_.count.foldMap(_.value.toLong)) max
-      generators.collect { case TelescopeConfigGeneratorInput.RandomInput(_, _, _, Some(n)) => n.value.toLong }.maxOption.orEmpty
+      generators.collect { case TelescopeConfigGeneratorInput.RandomInput(_, _, _, Some(n), _) => n.value.toLong }.maxOption.orEmpty
 
     Pattern.from(kinds, segments) match
       case Left(msg)                                 =>

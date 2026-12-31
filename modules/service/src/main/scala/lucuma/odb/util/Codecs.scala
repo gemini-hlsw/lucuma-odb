@@ -512,6 +512,9 @@ trait Codecs extends CoreCodecs {
   val fixed_grid_shape: Codec[FixedGridShape] =
     enumerated(Type("e_fixed_grid_shape"))
 
+  val random_offset_shape: Codec[RandomOffsetShape] =
+    enumerated(Type("e_random_offset_shape"))
+
   val configuration_request_id: Codec[ConfigurationRequest.Id] =
     gid[ConfigurationRequest.Id]
 

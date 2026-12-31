@@ -10,6 +10,7 @@ import eu.timepit.refined.types.numeric.NonNegInt
 import eu.timepit.refined.types.numeric.PosInt
 import lucuma.core.enums.FixedGridShape
 import lucuma.core.enums.OffsetPurpose
+import lucuma.core.enums.RandomOffsetShape
 import lucuma.core.enums.StepGuideState
 import lucuma.core.geom.OffsetGenerator
 import lucuma.core.math.Angle
@@ -158,6 +159,22 @@ class TelescopeConfigGeneratorSuite extends CatsEffectSuite with ScalaCheckEffec
       val offsets = lst.map(_.offset)
       assertEquals(offsets, List.tabulate(7)(i => offsets(i % 3)))
       assertEquals(offsets.distinct.size, 3)
+
+  test("random hash depends on the shape, which the optics keep"):
+    val square: TelescopeConfigGenerator =
+      TelescopeConfigGenerator.Random(OffsetGenerator.Random(Angle.fromMicroarcseconds(1), Offset.Zero), 0)
+    val circle: TelescopeConfigGenerator =
+      TelescopeConfigGenerator.Random(OffsetGenerator.Random(Angle.fromMicroarcseconds(1), Offset.Zero, RandomOffsetShape.Circle), 0)
+    assertNotEquals(square.md5.toList, circle.md5.toList)
+
+    val edited =
+      TelescopeConfigGenerator.size.replace(Angle.fromMicroarcseconds(2))
+        .andThen(TelescopeConfigGenerator.center.replace(offset(1, 0)))
+        .andThen(TelescopeConfigGenerator.seed.replace(1L))(circle)
+    assertEquals(
+      edited,
+      TelescopeConfigGenerator.Random(OffsetGenerator.Random(Angle.fromMicroarcseconds(2), offset(1, 0), RandomOffsetShape.Circle), 1)
+    )
 
   test("spiral"):
     randomGeneratorTest(

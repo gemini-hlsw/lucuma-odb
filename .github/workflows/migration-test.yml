@@ -8,6 +8,8 @@ on:
 
 env:
   HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+  # sbt-lucuma only adds the GitHub Packages resolver when this is set.
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   PG_HOST: localhost
   PG_USER: jimmy
   PG_DATABASE: lucuma-odb
